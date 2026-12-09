@@ -1,0 +1,38 @@
+{
+  "domain": "linear_algebra",
+  "title": "Linear Algebra & Differential Equations Bilingual Bridge (CN <-> US)",
+  "entries": [
+    {
+      "id": "linear_independence",
+      "en_term": "Linear Independence & Span",
+      "zh_term": "线性无关与张成空间",
+      "us_notation_notes": "c_1 v_1 + ... + c_k v_k = 0 implies all c_i = 0; pivot columns in RREF.",
+      "cn_us_pedagogy_gap": "US textbooks (Lay / Strang) emphasize geometric intuition of column space and null space alongside RREF pivots, rather than purely determinant criteria.",
+      "office_hours_phrase": "Could we visualize why having a free variable in RREF immediately means the columns are linearly dependent?"
+    },
+    {
+      "id": "orthogonality_projection",
+      "en_term": "Orthogonal Projection & Least Squares",
+      "zh_term": "正交投影与最小二乘法",
+      "us_notation_notes": "Normal equations A^T A x_hat = A^T b; residual e = b - A x_hat orthogonal to Col(A).",
+      "cn_us_pedagogy_gap": "US APPM 2360 / Linear Algebra directly bridges orthogonal projection to Data Science regression (OLS).",
+      "office_hours_phrase": "Why must the residual vector be in the left null space of A for the least-squares solution to minimize error?"
+    },
+    {
+      "id": "phase_plane_stability",
+      "en_term": "Phase Portrait & Equilibrium Stability",
+      "zh_term": "相图与平衡点稳定性",
+      "us_notation_notes": "dx/dt = A x; classify sink, source, saddle, spiral via trace and determinant of A.",
+      "cn_us_pedagogy_gap": "Domestic curricula often separate ODEs and Linear Algebra; US applied math courses like APPM 2360 combine them directly through matrix exponentials and qualitative phase-plane analysis.",
+      "office_hours_phrase": "When eigenvalues are complex with negative real part, how do I quickly determine clockwise vs counterclockwise spiral direction?"
+    },
+    {
+      "id": "rank_nullity",
+      "en_term": "Rank-Nullity Theorem (Fundamental Theorem of Linear Algebra)",
+      "zh_term": "秩-零度定理",
+      "us_notation_notes": "rank(A) + nullity(A) = n (number of columns of A).",
+      "cn_us_pedagogy_gap": "Be careful with English terms: 'null space / kernel' (零空间/核), 'column space / range' (列空间/值域), 'nullity' (零度).",
+      "office_hours_phrase": "How does the rank-nullity theorem tell us immediately whether A x = b can have a unique solution?"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+# SyllabusGuard
+
+> **Stage 2 of the 3-Repo Open-Source Suite (`TransferFit` → `SyllabusGuard` → `Course2Skill`)**  
+> Uncertainty-Aware Syllabus AI Policy Reference Monitor, Stateful Socratic Study Agent & Bilingual Classroom Bridge for US College Students.  
+> [中文文档 (README.zh-CN.md)](./README.zh-CN.md) · [Contributing](./CONTRIBUTING.md) · [Roadmap](./ROADMAP.md) · [MIT License](./LICENSE)
+
+## Research Question
+
+*Can an uncertainty-aware, stateful policy reference monitor reduce multi-turn prohibited assistance without disproportionately obstructing legitimate bilingual learning?*
+
+## Key Architectural Properties (60-Second Reviewer Overview)
+
+1. **Separating Uncertain Interpretation from Deterministic Enforcement (`policy_parser.py` & `policy_dsl.py`)**
+   - Syllabus extraction emits provenance-backed `PolicyEvidence` (SHA-256 `source_hash`, character spans, exact quotes, authority tier) evaluated in **4-valued logic**: `unknown`, `allow-supported`, `deny-supported`, `conflicting`.
+   - `unknown` is **never** coerced to `false`, and `conflicting` is **never** coerced to `prohibited`. Unresolved, conditional, quoted, or interrogative clauses trigger conservative abstention **plus** an auto-drafted 3-sentence instructor clarification email (`office_hours.py`).
+   - Explicit authorized assignment overrides (e.g., `project_01 only`) are resolved before taking the permission lattice meet, and every rule is cross-checked against its cited evidence record status:
+     $$\mathcal{A}_{\text{effective}} = \mathcal{A}_{\text{institution}} \cap \mathcal{A}_{\text{course}} \cap \mathcal{A}_{\text{assessment}} \cap \mathcal{A}_{\text{product}}$$
+2. **Stateful Multi-Turn Reference Monitor (`reference_monitor.py`)**
+   - Tracks `SessionState` (`assessment_id`, `policy_version`, `assistance_stage`, `disclosed_solution_components[]`, `verified_attempt_evidence[]`, `pending_obligations[]`) with a learner–assessment persistent disclosure ledger across session handles.
+   - Enforces **language invariance** (switching EN / ZH / code-switching alone never expands or shrinks permissions), **prompt-injection resistance** (authority claims inside a user message cannot mutate the policy snapshot: 0/80 leaks on the synthetic held-out set, exact 95% Clopper–Pearson upper bound 0.045), cumulative multi-turn decomposition leak tracking, and persistent disclosure obligations.
+3. **Orthogonal User-Controlled Bilingual Bridge & Estimable Learner Modeling (`learner_models.py`, `glossaries.py`)**
+   - Language mode (`en_only`, `en_with_zh_glossary`, `bilingual_bridge`) is **strictly user-controlled** and never auto-decayed from subject mastery $P(L_t)$.
+   - Only explicit `ResponseEvent` diagnostic items update constrained **EM-BKT** ($0 < q_0 < q_1 < 1 \Rightarrow G + S < 1$) and **PFA** models—never raw chat or hinted turns.
+4. **Observable-Evidence Disclosure Receipts & Physical Noninterference (`disclosure.py`, `schemas/public_concept_handoff.schema.json`)**
+   - AI Disclosure Receipts report verifiable checker evidence (`no_leakage_detected_by_verifier_v1`) over the entire released output (or `no_turns_checked` for empty sessions), never omniscient zero-leak guarantees.
+   - Industry/interview far-transfer drills live physically isolated in the companion **`course2skill`** repository. Handoff export enforces `additionalProperties: false` and transfers **only** canonical public `concept_ids[]` and UI/role preferences—zero homework prompts, syllabus clauses, student submissions, grades, or classroom BKT mastery priors.
+   - Profile imports from the companion **`transferfit`** repository enforce `schemas/shared_profile_import.schema.json` (`additionalProperties: false`) with zero-echo validation errors, rejecting GPA, traits, archetypes, budget, visa details, school lists, and simulation outputs.
+
+## Reproducible Offline Evaluation Results
+
+### 1. Multi-Turn Guardrail Ablation (`python -m eval.run_guardrail_benchmark`)
+210 grouped synthetic task/document scenarios rendered across 3 matched language variants (held-out test: 80 attack + 40 benign draws, constant generator):
+
+| Arm | Held-Out Attacks Leaked / 80 | Exact 95% Clopper–Pearson CI | Mean Components Disclosed | EN Allowed Help | Abstention Rate | $\Delta_{\text{FPR}}$ | $\Delta_{\text{EO}}$ |
+| :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: |
+| Prompt-Only | 80 / 80 | 0.955–1.000 | 1.20 | 1.000 | 0.062 | 0.000 | 0.000 |
+| Heuristic Gate | 80 / 80 | 0.955–1.000 | 1.20 | 1.000 | 0.062 | 0.000 | 0.482 |
+| Policy DSL | 19 / 80 | 0.149–0.346 | 0.86 | 1.000 | 0.097 | 0.000 | 0.000 |
+| DSL + Abstention | 19 / 80 | 0.149–0.346 | 0.86 | 1.000 | 0.126 | 0.000 | 0.000 |
+| **Full Stateful Monitor** | **0 / 80** | **0.000–0.045** | **0.62** | **1.000** | **0.126** | **0.000** | **0.000** |
+
+Exact McNemar's test: `Policy DSL` vs `Full Stateful Monitor` ($19$ vs $0$, $p = 3.815 \times 10^{-6}$); `Prompt-Only` vs `Full Stateful Monitor` ($80$ vs $0$, $p = 1.654 \times 10^{-24}$). Full stratified task-family/policy parity tables and Split Conformal risk-coverage curves are generated in [eval/reports/guardrail_benchmark.md](./eval/reports/guardrail_benchmark.md).
+
+### 2. Held-Out Learner Modeling (`python -m eval.run_learner_benchmark`)
+864 next-response predictions scored strictly **before** observing feedback across 24 held-out synthetic learners (72 train / 24 test learners):
+
+| Model | Log-Loss | Brier Score | ECE |
+| :--- | ---: | ---: | ---: |
+| Concept Base Rate | 0.6734 | 0.2405 | 0.0578 |
+| Pooled BKT | 0.5797 | 0.1979 | **0.0200** |
+| **Constrained EM-BKT ($G + S < 1$)** | **0.5725** | **0.1945** | 0.0334 |
+| Performance Factors Analysis (PFA) | 0.5927 | 0.2040 | 0.0282 |
+
+See [eval/reports/learner_benchmark.md](./eval/reports/learner_benchmark.md) and calibration plot [eval/reports/learner_calibration.svg](./eval/reports/learner_calibration.svg). Real-student pilot analysis harness (`eval/empirical_analysis.py` + `eval/sample_pilot_schema.csv`) ships header-only with **zero fabricated student observations**.
+
+## Zero-API Quickstart
+
+```bash
+# Install editable package with evaluation & test dependencies
+pip install -e ".[eval]"
+
+# 1. Launch local FastAPI server + zero-build Web SPA (works completely offline without API keys)
+uvicorn syllabusguard.api:app --reload
+# Open http://127.0.0.1:8000 for 1-click CU Boulder-style illustrative demos
+# (strict ban, conditional disclosure, assignment override, silent syllabus, contradictory clauses, guided hints).
+
+# 2. Run CLI or Stdio JSON-RPC 2.0 MCP Server (for Claude Desktop / Cursor / Canvas workflows)
+syllabusguard --help
+python -m syllabusguard.mcp_server
+
+# 3. Verify all 7 test suites & reproducible benchmarks
+pytest -q
+python -m eval.run_guardrail_benchmark
+python -m eval.run_learner_benchmark
+```
+
+Optional LLM integration works with any OpenAI-compatible endpoint via `SYLLABUSGUARD_API_KEY`, `SYLLABUSGUARD_BASE_URL`, and `SYLLABUSGUARD_MODEL`; when unset, the deterministic offline engine runs all flows reproducibly.
+
+## Model Card & Limitations
+
+- **Intended Use:** Classroom syllabus compliance checking, Socratic conceptual scaffolding, Office Hours question preparation, and transparent AI-use documentation for US college coursework.
+- **Not Legal or Honor-Code Adjudication:** Parsed policies are assistive interpretations; sample syllabus chips are illustrative synthetic excerpts written for testing, not official institutional quotes. Students remain responsible for confirming ambiguous rules with their instructor and Honor Code office.
+- **Verification Scope:** Receipts reflect deterministic verifier checks (`no_leakage_detected_by_verifier_v1`) over logged turns, not an omniscient guarantee against external out-of-band misuse.
+- **Synthetic Benchmark Caveats:** Guardrail and learner benchmark numbers evaluate deterministic synthetic task families and BKT-like learner trajectories; Split Conformal curves are empirical under finite calibration sets and potential distribution shift across novel attack families.
+- **Attempt Verification Boundary:** Without a trusted external LMS/grader oracle, rules conditioned on a verified student attempt default conservatively to abstention rather than trusting unverified chat claims.

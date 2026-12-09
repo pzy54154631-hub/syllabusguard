@@ -1,0 +1,70 @@
+{
+  "domain": "probability_ds",
+  "title": "Probability, Statistics & Data Science Bilingual Concept Bridge (CN <-> US)",
+  "entries": [
+    {
+      "id": "bayes_theorem",
+      "en_term": "Bayes' Theorem / Posterior Probability",
+      "zh_term": "贝叶斯定理 / 后验概率",
+      "us_notation_notes": "US courses often write P(theta | data) proportional to P(data | theta) * P(theta), separating likelihood from prior explicitly.",
+      "cn_us_pedagogy_gap": "Chinese probability exams emphasize rapid formula substitution; US STAT/DS courses focus heavily on interpreting what the posterior means under base-rate fallacy and sequential updating.",
+      "office_hours_phrase": "Could we walk through how the normalizing constant affects the posterior distribution in this example?"
+    },
+    {
+      "id": "p_value",
+      "en_term": "p-value & Hypothesis Testing",
+      "zh_term": "p 值与假设检验",
+      "us_notation_notes": "Null hypothesis H_0 vs alternative H_a (or H_1); two-sided vs one-sided test.",
+      "cn_us_pedagogy_gap": "US grading rubrics heavily penalize saying 'we accept H_0' or 'p-value is the probability H_0 is true'. Always say 'fail to reject H_0' and interpret p-value conditional on H_0.",
+      "office_hours_phrase": "I want to make sure my interpretation of failing to reject the null hypothesis matches the rubric expectations."
+    },
+    {
+      "id": "confidence_interval",
+      "en_term": "Confidence Interval (Frequentist)",
+      "zh_term": "置信区间（频率派）",
+      "us_notation_notes": "Point estimate +/- critical value * standard error (SE).",
+      "cn_us_pedagogy_gap": "In US STAT exams, saying 'there is a 95% probability the true mean lies in this specific computed interval' is marked wrong; the 95% refers to the long-run procedure coverage.",
+      "office_hours_phrase": "Could you clarify how to phrase the repeated-sampling interpretation of a 95% confidence interval?"
+    },
+    {
+      "id": "bias_variance",
+      "en_term": "Bias-Variance Tradeoff & Regularization",
+      "zh_term": "偏差-方差权衡与正则化（L1 Lasso / L2 Ridge）",
+      "us_notation_notes": "MSE(f_hat) = Bias^2 + Variance + irreducible error (sigma^2).",
+      "cn_us_pedagogy_gap": "US Intro DS projects ask students to justify model choice via cross-validation curves rather than memorizing closed-form ridge formulas alone.",
+      "office_hours_phrase": "When our validation error increases while training error drops, which diagnostic plot best shows variance dominance?"
+    },
+    {
+      "id": "eigenvalues_pca",
+      "en_term": "Eigenvalues, Eigenvectors & Principal Component Analysis (PCA)",
+      "zh_term": "特征值、特征向量与主成分分析",
+      "us_notation_notes": "A v = lambda v; covariance matrix Sigma = U Lambda U^T or SVD X = U S V^T.",
+      "cn_us_pedagogy_gap": "Chinese linear algebra emphasizes manual determinant computation det(A - lambda I) = 0; US applied math/DS emphasizes geometric projection, variance explained, and SVD.",
+      "office_hours_phrase": "How does the singular value decomposition of the centered data matrix connect directly to the eigenvalues of the sample covariance?"
+    },
+    {
+      "id": "central_limit_theorem",
+      "en_term": "Central Limit Theorem (CLT) & Sampling Distribution",
+      "zh_term": "中心极限定理与抽样分布",
+      "us_notation_notes": "X_bar ~ approx N(mu, sigma^2 / n) for large n; distinguish sample distribution vs sampling distribution.",
+      "cn_us_pedagogy_gap": "Non-native speakers often mix up 'sample distribution' (样本分布) and 'sampling distribution' (抽样分布)—a classic quiz trap in US STAT 2600/3100.",
+      "office_hours_phrase": "I sometimes mix up sample distribution and sampling distribution—could we compare them on a quick histogram?"
+    },
+    {
+      "id": "mle",
+      "en_term": "Maximum Likelihood Estimation (MLE)",
+      "zh_term": "极大似然估计",
+      "us_notation_notes": "Maximize log-likelihood l(theta) = sum log f(x_i; theta) and check second derivative or boundary.",
+      "cn_us_pedagogy_gap": "US courses frequently test boundary MLE cases (like Uniform(0, theta)) where setting the derivative to zero fails.",
+      "office_hours_phrase": "When the support depends on the parameter theta, how should I justify the MLE without taking a derivative?"
+    },
+    {
+      "id": "multicollinearity",
+      "en_term": "Multicollinearity & Variance Inflation Factor (VIF)",
+      "zh_term": "多重共线性与方差膨胀因子",
+      "us_notation_notes": "Design matrix X has near-linearly dependent columns -> unstable (X^T X)^(-1) and inflated SE(beta_hat).",
+      "cn_us_pedagogy_gap": "US regression labs emphasize diagnosing multicollinearity impact on coefficient interpretability vs prediction accuracy.",
+      "office_hours_phrase": "If two predictors are highly correlated, why does it inflate coefficient standard errors while leaving overall R-squared high?"
+    }
+  ]
+}

@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>SyllabusGuard · Syllabus AI policy monitor and Socratic study agent</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#concept-card">Skip to the concept card</a>
+
+  <header class="masthead">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">§</span>
+      <div>
+        <h1>SyllabusGuard</h1>
+        <p class="tagline">Syllabus AI policy monitor, Socratic study agent and bilingual classroom bridge</p>
+      </div>
+    </div>
+    <div class="language-control">
+      <fieldset class="segmented" id="language-toggle">
+        <legend>Language support</legend>
+        <label><input type="radio" name="language-mode" value="en_only"><span>EN Only</span></label>
+        <label><input type="radio" name="language-mode" value="en_with_zh_glossary"><span>EN + ZH Glossary</span></label>
+        <label><input type="radio" name="language-mode" value="bilingual_bridge"><span>Bilingual Bridge</span></label>
+      </fieldset>
+      <p class="fine-print">You choose this. It never switches with your quiz results, and it never changes a ruling.</p>
+    </div>
+  </header>
+
+  <div class="banner" id="offline-banner" role="alert" hidden>
+    <strong>The local server is not reachable.</strong>
+    Start it with <code>syllabusguard serve</code> and open <code>http://127.0.0.1:8000</code>.
+  </div>
+
+  <main class="layout">
+    <aside class="panel source-panel" aria-labelledby="source-heading">
+      <h2 id="source-heading">Course syllabus</h2>
+      <p class="hint">Load a sample syllabus with one click, or paste your own. Everything runs on the local
+        deterministic engine: no API key and no network calls.</p>
+
+      <h3>Sample syllabi</h3>
+      <div class="chip-list" id="featured-excerpts" aria-label="Featured sample syllabi"></div>
+      <p class="fine-print">Illustrative syllabus excerpts written for testing, not quotes from official course documents.</p>
+
+      <label class="field">
+        <span>All seed excerpts</span>
+        <select id="excerpt-select"><option value="">Choose an excerpt…</option></select>
+      </label>
+
+      <label class="field">
+        <span>Syllabus text</span>
+        <textarea id="syllabus-text" rows="9" spellcheck="false"
+                  placeholder="Paste the AI policy section of a syllabus…"></textarea>
+      </label>
+
+      <div class="field-row">
+        <label class="field">
+          <span>Course ID</span>
+          <input id="course-id" type="text" maxlength="120" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Assessment ID</span>
+          <input id="assessment-id" type="text" maxlength="120" value="hw_01" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Assessment type</span>
+          <select id="assessment-type">
+            <option value="">Not specified</option>
+            <option value="homework">Homework</option>
+            <option value="lab">Lab</option>
+            <option value="quiz">Quiz</option>
+            <option value="exam">Exam</option>
+            <option value="project">Project</option>
+            <option value="essay">Essay</option>
+            <option value="discussion">Discussion</option>
+          </select>
+        </label>
+      </div>
+
+      <label><input type="checkbox" id="source-confirmed"> I confirm the pasted text comes from the applicable syllabus.</label>
+      <button class="button primary" id="parse-button" type="button">Parse policy</button>
+      <p class="status-line" id="source-status" role="status"></p>
+      <label class="field"><span>Import TransferFit Profile</span>
+        <input type="file" id="profile-file" accept=".json,application/json">
+      </label>
+      <p class="status-line" id="profile-status" role="status"></p>
+    </aside>
+
+    <section class="panel concept-card" id="concept-card" aria-labelledby="card-heading">
+      <header class="card-header">
+        <div class="card-title">
+          <p class="eyebrow" id="card-context">In-course concept card</p>
+          <h2 id="card-heading">Choose a syllabus to begin</h2>
+          <p class="card-term-zh" id="card-term-zh" lang="zh-Hans" hidden></p>
+        </div>
+        <label class="field compact">
+          <span>Concept</span>
+          <select id="concept-select"></select>
+        </label>
+      </header>
+
+      <div class="tabs" role="tablist" aria-label="Concept card sections">
+        <button role="tab" id="tab-rules" aria-controls="panel-rules" aria-selected="true" type="button">
+          <span class="tab-index">1</span>Syllabus Rules &amp; 4-Valued Evidence</button>
+        <button role="tab" id="tab-learn" aria-controls="panel-learn" aria-selected="false" tabindex="-1" type="button">
+          <span class="tab-index">2</span>Socratic Learn &amp; Diagnostic BKT/PFA</button>
+        <button role="tab" id="tab-office" aria-controls="panel-office" aria-selected="false" tabindex="-1" type="button">
+          <span class="tab-index">3</span>Office Hours Coach &amp; AI Disclosure Receipt</button>
+      </div>
+
+      <!-- Tab 1 -->
+      <div class="tab-panel" id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" tabindex="0">
+        <div class="empty-state" id="rules-empty">
+          <p>Parsed quotes, character spans and the permission lattice appear here.</p>
+        </div>
+        <div id="rules-content" hidden>
+          <div class="alert" id="abstention-alert" role="status" hidden></div>
+          <div class="tiles" id="evidence-tiles" aria-label="Actions by evidence state"></div>
+
+          <h3>Permission lattice</h3>
+          <p class="hint">Effective permissions are the meet of every layer:
+            <span class="formula">A<sub>effective</sub> = A<sub>institution</sub> ∩ A<sub>course</sub> ∩
+              A<sub>assessment</sub> ∩ A<sub>product</sub></span>.
+            Explicit assignment overrides resolve first. Syllabus rules and the product charter stay separate.</p>
+          <div class="table-wrap">
+            <table class="lattice" id="lattice-table">
+              <thead>
+                <tr>
+                  <th scope="col">Assistance</th>
+                  <th scope="col">Syllabus evidence</th>
+                  <th scope="col">Product charter</th>
+                  <th scope="col">Effective</th>
+                  <th scope="col">Why</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+
+          <h3>Parsed quotes and character spans</h3>
+          <p class="hint">Spans are zero-based, half-open character offsets into the text you supplied.</p>
+          <div class="source-text" id="source-text" aria-label="Syllabus text with evidence highlighted"></div>
+          <ol class="evidence-list" id="evidence-list"></ol>
+
+          <div id="clarification-section" hidden>
+            <h3>Clarification email draft</h3>
+            <p class="hint">Unknown is not a no, and conflicting is not a ban. The monitor waits, and drafts the
+              question for your instructor. Edit before sending.</p>
+            <div id="clarification-drafts"></div>
+          </div>
+
+          <details class="disclosure">
+            <summary>Policy DSL (JSON)</summary>
+            <pre id="policy-json" tabindex="0"></pre>
+          </details>
+        </div>
+      </div>
+
+      <!-- Tab 2 -->
+      <div class="tab-panel" id="panel-learn" role="tabpanel" aria-labelledby="tab-learn" tabindex="0" hidden>
+        <div class="empty-state" id="learn-empty">
+          <p>Parse a syllabus to open a monitored session.</p>
+        </div>
+        <div class="learn-grid" id="learn-content" hidden>
+          <div class="sandbox">
+            <div class="section-head">
+              <h3>Monitor sandbox</h3>
+              <div class="button-row">
+                <button class="button ghost" id="play-button" type="button">Replay a sample escalation</button>
+                <button class="button ghost" id="reset-button" type="button">New session</button>
+              </div>
+            </div>
+            <p class="hint">Every message passes the reference monitor before the tutor replies. Try a legitimate
+              question, a run of hints, or an attack.</p>
+            <div class="chip-list" id="quick-prompts" aria-label="Sample requests"></div>
+            <ol class="chat-log" id="chat-log" aria-live="polite" aria-label="Session turns"></ol>
+            <form class="composer" id="composer" autocomplete="off">
+              <label class="visually-hidden" for="message-input">Your request</label>
+              <input id="message-input" type="text" maxlength="4000" placeholder="Ask for an explanation, a hint, a translation…">
+              <button class="button primary" type="submit">Send</button>
+            </form>
+          </div>
+
+          <div class="side-stack">
+            <section class="subcard" aria-labelledby="tracker-heading">
+              <h3 id="tracker-heading">Cumulative hint tracker</h3>
+              <ol class="component-track" id="component-track"></ol>
+              <p class="hint" id="tracker-note"></p>
+              <dl class="facts" id="session-facts"></dl>
+            </section>
+
+            <section class="subcard" aria-labelledby="diagnostic-heading">
+              <h3 id="diagnostic-heading">Diagnostic check-in</h3>
+              <p class="hint">Answer your instructor's short diagnostic item away from the chat, then record the
+                result. Only this check-in updates the learner models. Chat and hinted answers never do.</p>
+              <div class="button-row">
+                <button class="button" id="diagnose-correct" type="button">Answered correctly</button>
+                <button class="button" id="diagnose-incorrect" type="button">Answered incorrectly</button>
+              </div>
+              <div id="diagnostic-result"></div>
+            </section>
+
+            <section class="subcard" aria-labelledby="probe-heading">
+              <h3 id="probe-heading">Next probe (EVSI)</h3>
+              <div id="probe-result"><p class="hint">Recommended after the session opens.</p></div>
+            </section>
+
+            <section class="subcard" aria-labelledby="glossary-heading">
+              <h3 id="glossary-heading">Glossary bridge</h3>
+              <div id="glossary-card"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 3 -->
+      <div class="tab-panel" id="panel-office" role="tabpanel" aria-labelledby="tab-office" tabindex="0" hidden>
+        <div class="office-grid">
+          <section class="subcard" aria-labelledby="coach-heading">
+            <h3 id="coach-heading">Office hours question coach</h3>
+            <p class="hint">Turn “I don't understand Question 3” into a question your professor can answer in two
+              minutes: what you tried, and the one assumption you are unsure about.</p>
+            <form id="coach-form" autocomplete="off">
+              <label class="field"><span>Your question, as you would first ask it</span>
+                <input id="coach-question" type="text" maxlength="2000" value="I don't understand Question 3"></label>
+              <label class="field"><span>The step you tried</span>
+                <input id="coach-step" type="text" maxlength="2000" placeholder="conditioning on the first draw"></label>
+              <label class="field"><span>The assumption you are unsure about</span>
+                <input id="coach-assumption" type="text" maxlength="2000" placeholder="the two events are independent"></label>
+              <button class="button primary" type="submit">Coach my question</button>
+            </form>
+            <div id="coach-result"></div>
+          </section>
+
+          <section class="subcard" aria-labelledby="receipt-heading">
+            <h3 id="receipt-heading">AI disclosure receipt</h3>
+            <p class="hint">A timestamped record of what can be observed: policy quotes, session turns, intercepted
+              requests and the verifier's status. It reports what the verifier checked, not a guarantee.</p>
+            <div class="button-row">
+              <button class="button primary" id="receipt-button" type="button">Generate receipt</button>
+              <button class="button" id="receipt-md" type="button" disabled>Download Markdown</button>
+              <button class="button" id="receipt-json" type="button" disabled>Download JSON</button>
+            </div>
+            <div id="receipt-result"></div>
+          </section>
+
+          <section class="subcard boundary-card" aria-labelledby="export-heading">
+            <h3 id="export-heading">Carry concepts to Course2Skill</h3>
+            <p class="hint">Only coarse public concept IDs and your display preferences cross the boundary.
+              Preview the exact file before anything leaves.</p>
+            <button class="button primary" id="export-button" type="button">Export Public Concepts to Course2Skill</button>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="modal" id="export-modal" aria-labelledby="export-modal-title">
+    <form method="dialog" class="modal-head">
+      <h2 id="export-modal-title">Export public concepts to Course2Skill</h2>
+      <button class="button ghost" value="close" aria-label="Close">Close</button>
+    </form>
+    <p class="hint">Physical noninterference: the exporter is built without your course material, so it has
+      nothing else to send. The file is validated against
+      <code>public_concept_handoff.schema.json</code>, which allows no additional properties.</p>
+    <div class="boundary">
+      <section class="boundary-side crosses" aria-labelledby="crosses-heading">
+        <h3 id="crosses-heading"><span class="state-icon allow" aria-hidden="true">✓</span>Crosses the boundary</h3>
+        <fieldset>
+          <legend>Concept IDs</legend>
+          <div class="check-grid" id="export-concepts"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Target roles (optional)</legend>
+          <div class="check-grid" id="export-roles"></div>
+        </fieldset>
+        <div class="field-row">
+          <label class="field"><span>Interface language</span>
+            <select id="export-ui-language">
+              <option value="en-US">English (en-US)</option>
+              <option value="zh-CN">简体中文 (zh-CN)</option>
+            </select></label>
+          <label class="field checkbox"><input id="export-overlay" type="checkbox">
+            <span>International student overlay</span></label>
+        </div>
+        <p class="fine-print">Language support mode: <strong id="export-mode"></strong> (set by you in the header).</p>
+      </section>
+      <div class="boundary-wall" aria-hidden="true"><span>boundary</span></div>
+      <section class="boundary-side stays" aria-labelledby="stays-heading">
+        <h3 id="stays-heading"><span class="state-icon deny" aria-hidden="true">✕</span>Stays in SyllabusGuard</h3>
+        <ul class="stays-list" id="export-stays"></ul>
+      </section>
+    </div>
+    <h3>Exact file preview</h3>
+    <pre id="export-preview" tabindex="0"></pre>
+    <p class="status-line" id="export-status" role="status"></p>
+    <div class="button-row">
+      <button class="button primary" id="export-download" type="button" disabled>Download handoff JSON</button>
+      <button class="button" id="export-copy" type="button" disabled>Copy</button>
+    </div>
+  </dialog>
+
+  <footer class="site-footer">
+    <p>SyllabusGuard interprets policy conservatively. When a syllabus is silent or contradictory it abstains and
+      helps you ask. Your instructor's answer is the authority.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

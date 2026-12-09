@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://syllabusguard.local/schemas/shared_profile_import.schema.json",
+  "title": "SyllabusGuard Strict Allowlisted Profile Import",
+  "description": "Exact mirror of TransferFit export schema. Rejects traits, archetypes, GPA, finances, visa details, school lists, and simulation results.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "created_at",
+    "expires_at",
+    "consent_scopes",
+    "ui_language",
+    "bilingual_mode"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "expires_at": { "type": "string", "format": "date-time" },
+    "consent_scopes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "presentation_preferences",
+          "course_setup",
+          "review_topic_suggestions",
+          "career_transfer_scenarios",
+          "communication_drills",
+          "study_schedule"
+        ]
+      }
+    },
+    "ui_language": { "type": "string", "enum": ["en-US", "zh-CN"] },
+    "bilingual_mode": { "type": "string", "enum": ["en_only", "en_with_zh_glossary", "bilingual_bridge"] },
+    "target_term": { "type": "string" },
+    "planned_courses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "title", "status"],
+        "properties": {
+          "code": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "type": "string", "enum": ["planned", "enrolled", "pending_equivalency"] }
+        }
+      }
+    },
+    "completed_courses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "term"],
+        "properties": {
+          "code": { "type": "string" },
+          "term": { "type": "string" }
+        }
+      }
+    },
+    "career_paths": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["us_ds_ml_industry", "us_quant_analytics", "us_swe", "us_phd_research", "global_industry", "undecided"]
+      }
+    },
+    "communication_goals": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "office_hours_clarification",
+          "technical_interview_followup",
+          "non_technical_stakeholder",
+          "workplace_standup_pr_review",
+          "research_outreach_email",
+          "work_authorization_recruiter_qa"
+        ]
+      }
+    },
+    "weekly_study_hours": { "type": "number", "minimum": 1, "maximum": 80 },
+    "reminder_preference": { "type": "string", "enum": ["none", "weekly_digest", "deadline_alerts"] }
+  }
+}

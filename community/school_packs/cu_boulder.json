@@ -1,0 +1,58 @@
+{
+  "school_id": "cu_boulder",
+  "school_name": "University of Colorado Boulder",
+  "lms": "Canvas",
+  "calendar": "semester",
+  "f1_min_undergrad_credits": 12,
+  "honor_code_url": "https://www.colorado.edu/sccr/honor-code",
+  "campus_resources": [
+    {
+      "id": "writing_center",
+      "name": "CU Boulder Writing Center",
+      "category": "writing",
+      "url": "https://www.colorado.edu/program/writing-center/",
+      "when_to_recommend": "Academic essay structure, thesis clarity, citation conventions, and non-native English academic prose feedback."
+    },
+    {
+      "id": "isas",
+      "name": "International Student Academic Success (ISAS)",
+      "category": "international_academic",
+      "url": "https://www.colorado.edu/isss/",
+      "when_to_recommend": "Transitioning to US classroom expectations, International 101 workshops, and peer English academic tutoring."
+    },
+    {
+      "id": "isss",
+      "name": "International Student and Scholar Services (ISSS / MyISSS)",
+      "category": "immigration_compliance",
+      "url": "https://www.colorado.edu/isss/",
+      "when_to_recommend": "F-1 full-time credit load rules (12+ undergrad credits), Reduced Course Load (RCL) authorization before dropping a class, CPT/OPT compliance."
+    },
+    {
+      "id": "sasc_math_help",
+      "name": "APPM Help Room & MARC / Student Academic Success Center",
+      "category": "stem_tutoring",
+      "url": "https://www.colorado.edu/amath/academics/help-rooms",
+      "when_to_recommend": "Walk-in conceptual help for APPM Calculus, Differential Equations & Linear Algebra, and Statistics & Data Science."
+    },
+    {
+      "id": "fcq",
+      "name": "Faculty Course Questionnaire (FCQ) Public Dashboard",
+      "category": "course_planning",
+      "url": "https://www.colorado.edu/fcq/",
+      "when_to_recommend": "Checking historical course workload hours and instructor teaching styles prior to registration."
+    }
+  ],
+  "transfer_specific_notes": [
+    "Check Buff Portal Degree Audit early for CD (Course Description) and EQS (Equivalency Syllabus) transfer flags so APPM/STAT prerequisites are cleared before registration.",
+    "F-1 undergraduate students must maintain at least 12 credits per fall/spring semester unless pre-approved for a Reduced Course Load by ISSS."
+  ],
+  "gateway_courses": [
+    { "code": "APPM 1350", "title": "Calculus 1 for Engineers", "domain": "calculus" },
+    { "code": "APPM 1360", "title": "Calculus 2 for Engineers", "domain": "calculus" },
+    { "code": "APPM 2350", "title": "Calculus 3 for Engineers", "domain": "calculus" },
+    { "code": "APPM 2360", "title": "Introduction to Differential Equations with Linear Algebra", "domain": "linear_algebra" },
+    { "code": "STAT 2600", "title": "Introduction to Data Science", "domain": "probability_ds" },
+    { "code": "STAT 3100", "title": "Applied Probability", "domain": "probability_ds" },
+    { "code": "STAT 3400", "title": "Applied Statistics", "domain": "probability_ds" }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "domain": "calculus",
+  "title": "Calculus & US Hidden Curriculum Bilingual Bridge (CN <-> US)",
+  "entries": [
+    {
+      "id": "epsilon_delta",
+      "en_term": "Epsilon-Delta Definition of a Limit",
+      "zh_term": "极限的 ε-δ 定义",
+      "us_notation_notes": "For every epsilon > 0, there exists delta > 0 such that 0 < |x - a| < delta => |f(x) - L| < epsilon.",
+      "cn_us_pedagogy_gap": "US APPM Calculus stresses writing clear quantifier order ('given epsilon > 0, choose delta = ...') and justifying each algebraic inequality.",
+      "office_hours_phrase": "In my epsilon-delta scratch work, how should I bound |x + a| cleanly before writing the formal proof?"
+    },
+    {
+      "id": "chain_rule_multivariable",
+      "en_term": "Multivariable Chain Rule & Gradient",
+      "zh_term": "多元链式法则与梯度",
+      "us_notation_notes": "nabla f(x, y) points in the direction of steepest ascent; directional derivative D_u f = nabla f dot u (unit vector u).",
+      "cn_us_pedagogy_gap": "Common trap in US exams: forgetting to normalize the direction vector u to a unit vector before computing the directional derivative.",
+      "office_hours_phrase": "Could we double-check when the direction vector must be normalized before dotting with the gradient?"
+    },
+    {
+      "id": "taylor_remainder",
+      "en_term": "Taylor Polynomial & Lagrange Error Bound",
+      "zh_term": "泰勒多项式与拉格朗日余项估计",
+      "us_notation_notes": "|R_n(x)| <= M |x - a|^(n+1) / (n+1)! where M = max |f^(n+1)(c)|.",
+      "cn_us_pedagogy_gap": "US APPM 1360 tests bounding the maximum error M rigorously over an interval rather than only computing the Taylor series expansion.",
+      "office_hours_phrase": "How do I choose a valid upper bound M on the (n+1)-th derivative without finding its exact maximum?"
+    },
+    {
+      "id": "office_hours_etiquette",
+      "en_term": "Office Hours & Discussion Participation",
+      "zh_term": "教授答疑时间与课堂参与度",
+      "us_notation_notes": "Not a 'remediation punishment'—it is built into US grading and mentorship culture.",
+      "cn_us_pedagogy_gap": "Many international students wait until right before finals to visit Office Hours. Bring 1 specific attempted step + 1 pinpoint question early in the semester.",
+      "office_hours_phrase": "Hi Professor, I tried step 1 and 2 on this concept from Tuesday's lecture, and I got stuck specifically on why this assumption holds."
+    }
+  ]
+}

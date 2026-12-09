@@ -1,0 +1,30 @@
+{
+  "school_id": "example_university",
+  "school_name": "Example University (Template for Community PRs)",
+  "lms": "Canvas",
+  "calendar": "semester",
+  "f1_min_undergrad_credits": 12,
+  "honor_code_url": "https://example.edu/honor-code",
+  "campus_resources": [
+    {
+      "id": "writing_center",
+      "name": "Campus Writing Center",
+      "category": "writing",
+      "url": "https://example.edu/writing",
+      "when_to_recommend": "Academic writing structure and citation guidance."
+    },
+    {
+      "id": "isss",
+      "name": "International Student Services Office",
+      "category": "immigration_compliance",
+      "url": "https://example.edu/isss",
+      "when_to_recommend": "F-1 full-time enrollment and Reduced Course Load authorization."
+    }
+  ],
+  "transfer_specific_notes": [
+    "Submit English course syllabi early for departmental prerequisite petitions."
+  ],
+  "gateway_courses": [
+    { "code": "MATH 101", "title": "Calculus I", "domain": "calculus" }
+  ]
+}

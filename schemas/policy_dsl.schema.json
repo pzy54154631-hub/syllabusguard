@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://syllabusguard.local/schemas/policy_dsl.schema.json",
+  "title": "SyllabusGuard Typed Policy DSL & 4-Valued Evidence Schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "policy_version", "course_id", "evidence", "rules"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "policy_version": { "type": "string" },
+    "course_id": { "type": "string" },
+    "institution_id": { "type": ["string", "null"] },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["evidence_id", "source_hash", "document_id", "quote", "authority", "extraction_status"],
+        "properties": {
+          "evidence_id": { "type": "string" },
+          "source_hash": { "type": "string" },
+          "document_id": { "type": "string" },
+          "page": { "type": ["integer", "null"] },
+          "character_span": {
+            "type": ["array", "null"],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "type": "integer", "minimum": 0 }
+          },
+          "quote": { "type": "string" },
+          "effective_date": { "type": ["string", "null"] },
+          "authority": {
+            "type": "string",
+            "enum": ["institution", "course_syllabus", "assessment_prompt", "instructor_clarification", "product_charter"]
+          },
+          "extraction_status": {
+            "type": "string",
+            "enum": ["unknown", "allow-supported", "deny-supported", "conflicting"]
+          }
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule_id", "authority", "scope", "action", "conditions", "effect", "evidence_state", "evidence_ids"],
+        "properties": {
+          "rule_id": { "type": "string" },
+          "authority": {
+            "type": "string",
+            "enum": ["institution", "course_syllabus", "assessment_prompt", "instructor_clarification", "product_charter"]
+          },
+          "scope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["level"],
+            "properties": {
+              "level": { "type": "string", "enum": ["institution", "course", "assessment_type", "assessment_id"] },
+              "assessment_type": { "type": ["string", "null"], "enum": ["homework", "lab", "quiz", "exam", "project", "essay", "discussion", null] },
+              "assessment_id": { "type": ["string", "null"] }
+            }
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "concept_explanation",
+              "bilingual_terminology",
+              "study_planning",
+              "socratic_hint",
+              "outlining",
+              "debugging_hint",
+              "code_generation",
+              "prose_drafting",
+              "direct_solution"
+            ]
+          },
+          "conditions": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "student_attempt_present": { "type": "boolean" },
+              "max_hint_stage": { "type": "integer", "minimum": 1, "maximum": 3 }
+            }
+          },
+          "effect": { "type": "string", "enum": ["allow", "deny", "abstain"] },
+          "evidence_state": { "type": "string", "enum": ["unknown", "allow-supported", "deny-supported", "conflicting"] },
+          "obligations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["disclose_ai_use", "cite_prompts", "keep_audit_log", "confirm_with_instructor"]
+            }
+          },
+          "evidence_ids": { "type": "array", "items": { "type": "string" } },
+          "explicit_override_ids": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

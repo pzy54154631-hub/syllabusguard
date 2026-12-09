@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "syllabusguard"
+version = "0.1.0"
+requires-python = ">=3.11"
+description = "Evidence-grounded academic policy monitoring and classroom diagnostics"
+dependencies = ["pydantic>=2.12,<3", "numpy", "scipy", "PyMuPDF", "httpx", "rfc3339-validator",
+                "fastapi", "uvicorn", "typer", "jsonschema"]
+
+[project.optional-dependencies]
+eval = ["pytest", "jsonschema", "matplotlib"]
+
+[project.scripts]
+syllabusguard = "syllabusguard.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.data-files]
+"share/syllabusguard/community/glossaries" = ["community/glossaries/*.json"]
+"share/syllabusguard/community/school_packs" = ["community/school_packs/*.json"]
+"share/syllabusguard/schemas" = ["schemas/*.json"]
+"share/syllabusguard/web" = ["web/*"]
+"share/syllabusguard/eval/datasets" = ["eval/datasets/synthetic_learner_logs.json"]
+"share/syllabusguard/eval/datasets/policy_excerpts" = ["eval/datasets/policy_excerpts/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

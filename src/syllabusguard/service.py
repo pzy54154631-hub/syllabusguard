@@ -1,0 +1,813 @@
+"""Transport-neutral use cases shared by the REST API, the MCP server and the CLI.
+
+Every front end calls the same functions, so a ruling cannot depend on the transport.
+Sessions are owned by the serving process. Clients hold an opaque identifier only.
+"""
+from collections import OrderedDict
+from contextlib import closing, contextmanager
+from copy import deepcopy
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from functools import lru_cache
+import hashlib
+from importlib import metadata
+import json
+import os
+import sqlite3
+from pathlib import Path
+import secrets
+import sysconfig
+from threading import RLock
+from typing import Literal, get_args
+
+import jsonschema
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
+
+from .disclosure import create_receipt, render_receipt
+from .glossaries import COMMUNITY, lookup, school_pack
+from .learner_models import PFA, ConstrainedBKT
+from .llm_client import STEPS
+from .office_hours import PROCEDURAL_QUESTION, clarification_email, coach_question
+from .reference_monitor import ComponentLedger
+from .policy_dsl import PRODUCT_CHARTER, resolve
+from .policy_parser import parse_text
+from .schemas import (Action, Assessment, ConceptID, Language, PolicyDSL, PublicConceptID, PublicConceptHandoff,
+                      ResponseEvent, SharedProfileImport)
+from .tutor_agent import TutorAgent
+
+ROOT = Path(__file__).resolve().parents[2]
+ACTION_ORDER = get_args(Action)
+EVIDENCE_STATES = ("unknown", "allow-supported", "deny-supported", "conflicting")
+LANGUAGE_MODES = get_args(Language)
+UILanguage = Literal["en-US", "zh-CN"]
+Role = Literal["data_scientist", "ml_engineer", "quant_analyst", "software_engineer",
+               "research_assistant", "undecided"]
+# Demo entry points: five canonical syllabus situations, and one that permits guided hints.
+FEATURED = {
+    "strict_ban_ap_math": "Strict ban",
+    "conditional_ds_with_disclosure": "Conditional use with disclosure",
+    "assignment_override_exception": "Assignment override",
+    "silent_absent_ai_policy": "Silent syllabus",
+    "contradictory_syllabus_clauses": "Contradictory clauses",
+    "calc_hints": "Guided hints, no final answers",
+}
+DEMO_ASSESSMENT_TYPES = {"conditional_ds_with_disclosure": "lab", "contradictory_syllabus_clauses": "lab",
+                         "assignment_override_exception": "project"}
+# What the export boundary holds back. The exporter never receives these values.
+NEVER_EXPORTED = ("homework and assignment text", "syllabus clauses and policy evidence", "student submissions",
+                  "grades", "BKT and PFA mastery estimates", "chat turns and monitor decisions",
+                  "disclosure receipts")
+
+try:
+    VERSION = metadata.version("syllabusguard")
+except metadata.PackageNotFoundError:  # running from a source checkout
+    VERSION = "0.1.0"
+
+
+class ServiceError(Exception):
+    """A request the service refuses. `status` follows HTTP semantics for every transport."""
+    status = 400
+
+    def __init__(self, detail):
+        super().__init__(detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False))
+        self.detail = detail
+
+
+class InvalidRequest(ServiceError):
+    status = 422
+
+
+class NotFound(ServiceError):
+    status = 404
+
+
+class Conflict(ServiceError):
+    status = 409
+
+
+class ContractBreach(ServiceError):
+    """The service produced something its own export contract forbids. Nothing is released."""
+    status = 500
+
+
+def resource(*parts) -> Path:
+    """Locate bundled data in a source checkout, then in an installed distribution."""
+    local = ROOT.joinpath(*parts)
+    if local.exists():
+        return local
+    return Path(sysconfig.get_path("data"), "share", "syllabusguard", *parts)
+
+
+# --------------------------------------------------------------------------- wire models
+
+class Wire(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PolicySource(Wire):
+    """Either pasted syllabus text or the identifier of a bundled seed excerpt."""
+    text: str | None = Field(None, min_length=1, max_length=200_000)
+    excerpt_id: str | None = Field(None, max_length=120)
+    course_id: str | None = Field(None, max_length=120)
+    institution_id: str | None = Field(None, max_length=120)
+    assessment_id: str | None = Field(None, max_length=120)
+    assessment_type: Assessment | None = None
+    source_confirmed: StrictBool = False
+
+
+class ParseRequest(PolicySource):
+    pass
+
+
+class LearnerPolicySource(PolicySource):
+    learner_id: str | None = Field(None, min_length=1, max_length=120)
+
+
+class SessionRequest(LearnerPolicySource):
+    language_mode: Language | None = None
+
+
+class ConceptCardRequest(PolicySource):
+    session_id: str | None = None
+    concept_id: ConceptID
+    language_mode: Language | None = None
+
+
+class TurnRequest(LearnerPolicySource):
+    session_id: str | None = None
+    message: str = Field(min_length=1, max_length=4000)
+    language_mode: Language | None = None
+    concept_id: ConceptID | None = None
+
+
+class DiagnoseRequest(Wire):
+    session_id: str
+    event: ResponseEvent
+
+
+class EvsiRequest(Wire):
+    session_id: str
+    prior: list[float] | None = Field(None, min_length=2, max_length=2)
+    learner_id: str | None = None
+    concept_id: ConceptID | None = None
+
+    @model_validator(mode="after")
+    def _distribution(self):
+        if self.prior is not None and (any(not 0 <= p <= 1 for p in self.prior)
+                                       or abs(sum(self.prior) - 1) > 1e-6):
+            raise ValueError("prior must hold two probabilities that sum to 1")
+        return self
+
+
+class CoachRequest(PolicySource):
+    session_id: str | None = None
+    question: str | None = Field(None, min_length=1, max_length=2000)
+    attempted_step: str = Field("", max_length=2000)
+    assumption: str = Field("", max_length=2000)
+    concept_id: ConceptID | None = None
+    language_mode: Language | None = None
+    action: Action | None = None
+
+    @model_validator(mode="after")
+    def _something_to_draft(self):
+        if not (self.question or self.session_id or self.text or self.excerpt_id):
+            raise ValueError("Provide a question to coach, or a syllabus to draft a clarification for")
+        return self
+
+
+class ReceiptRequest(LearnerPolicySource):
+    session_id: str | None = None
+    messages: list[str] | None = Field(None, max_length=200)
+    language_mode: Language | None = None
+
+
+class ExportRequest(Wire):
+    """The complete export allowlist. Any other key is rejected before the exporter runs."""
+    concept_ids: list[PublicConceptID] = Field(max_length=200)
+    target_roles: list[Role] | None = None
+    international_overlay_enabled: StrictBool | None = None
+    ui_language: UILanguage | None = None
+    bilingual_mode: Language | None = None
+    session_id: str | None = None
+
+
+def safe_errors(errors):
+    details = []
+    for e in errors:
+        loc, kind = list(e["loc"]), e["type"]
+        if kind == "extra_forbidden":
+            # Unknown property names are untrusted content as well.
+            loc[-1:] = ["<extra>"]
+        elif kind.endswith("_type"):
+            kind = "invalid_type"
+        else:
+            kind = "schema_violation"
+        details.append({"loc": loc, "type": kind})
+    return details
+
+
+def validation_details(error: ValidationError):
+    return safe_errors(error.errors(include_url=False, include_input=False, include_context=False))
+
+
+def validated(model, arguments):
+    """Validate untrusted arguments from a non-HTTP transport."""
+    try:
+        return model.model_validate(arguments)
+    except ValidationError as error:
+        raise InvalidRequest(validation_details(error)) from None
+
+
+# --------------------------------------------------------------------------- catalogs
+
+@lru_cache
+def _seed_document():
+    path = resource("eval", "datasets", "policy_excerpts", "seed_excerpts.json")
+    if not path.is_file():
+        return ()
+    rows = []
+    for row in json.loads(path.read_text(encoding="utf-8"))["excerpts"]:
+        expected = row.get("expected", {})
+        kind = expected.get("assessment_type") or DEMO_ASSESSMENT_TYPES.get(row["excerpt_id"], "homework")
+        # Reference annotations stay in the evaluation set. Only the demo context is served.
+        rows.append({"excerpt_id": row["excerpt_id"], "course_id": row["course_id"],
+                     "institution_id": row.get("institution_id"), "text": row["text"], "provenance": row["provenance"],
+                     "label": FEATURED.get(row["excerpt_id"]), "featured": row["excerpt_id"] in FEATURED,
+                     "demo_assessment_type": kind,
+                     "demo_assessment_id": expected.get("assessment_id") or f"{kind}_01"})
+    return tuple(rows)
+
+
+def seed_excerpts():
+    return deepcopy(list(_seed_document()))
+
+
+def seed_excerpt(excerpt_id):
+    for row in _seed_document():
+        if row["excerpt_id"] == excerpt_id:
+            return dict(row)
+    raise NotFound(f"Unknown seed excerpt: {excerpt_id}")
+
+
+@lru_cache
+def _glossary_books():
+    return tuple((book["domain"], book["title"], tuple(e["id"] for e in book["entries"]))
+                 for book in (json.loads(p.read_text(encoding="utf-8"))
+                              for p in sorted((COMMUNITY / "glossaries").glob("*.json"))))
+
+
+def glossary_catalog(mode: Language = "en_only", concept_id=None, domain=None):
+    """Community terminology in the display mode the reader selected."""
+    if mode not in LANGUAGE_MODES:
+        raise InvalidRequest(f"Unknown language mode: {mode}")
+    books = [{"domain": d, "title": title,
+              "entries": [lookup(i, mode) for i in ids if concept_id in (None, i)]}
+             for d, title, ids in _glossary_books() if domain in (None, d)]
+    books = [b for b in books if b["entries"]]
+    for book in books:
+        for entry in book["entries"]:
+            # Subject-specific Office Hours examples are served by the policy-aware card.
+            del entry["office_hours_phrase"]
+    if (concept_id or domain) and not books:
+        raise NotFound("No glossary entry matches the request")
+    return {"mode": mode, "modes": list(LANGUAGE_MODES), "user_controlled": True, "glossaries": books}
+
+
+def school_packs(school_id=None):
+    ids = [json.loads(p.read_text(encoding="utf-8"))["school_id"]
+           for p in sorted((COMMUNITY / "school_packs").glob("*.json")) if not p.name.startswith("_")]
+    if school_id is not None:
+        if school_id not in ids:
+            raise NotFound(f"Unknown school pack: {school_id}")
+        ids = [school_id]
+    return {"school_packs": [school_pack(i) for i in ids]}
+
+
+# --------------------------------------------------------------------------- policy
+
+@dataclass(frozen=True)
+class LoadedPolicy:
+    policy: PolicyDSL
+    course_id: str
+    assessment_id: str
+    assessment_type: str | None
+    excerpt_id: str | None
+    source_confirmed: bool
+
+
+def load_policy(source: PolicySource) -> LoadedPolicy:
+    if (source.text is None) == (source.excerpt_id is None):
+        raise InvalidRequest("Provide exactly one of `text` or `excerpt_id`")
+    if source.excerpt_id is not None:
+        row = seed_excerpt(source.excerpt_id)
+        text, document_id = row["text"], row["excerpt_id"]
+        course_id = source.course_id or row["course_id"]
+        institution_id = source.institution_id or row["institution_id"]
+        assessment_type = source.assessment_type or row["demo_assessment_type"]
+        # The bundled identifier belongs to the bundled assessment type only.
+        assessment_id = source.assessment_id or (
+            row["demo_assessment_id"] if assessment_type == row["demo_assessment_type"] else "")
+    else:
+        text, document_id = source.text, "syllabus"
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+        course_id, institution_id = source.course_id or f"pasted-{digest}", source.institution_id
+        assessment_id, assessment_type = source.assessment_id or "", source.assessment_type
+    policy = parse_text(text, document_id=document_id, course_id=course_id, institution_id=institution_id)
+    confirmed = source.excerpt_id is not None or source.source_confirmed
+    if not confirmed:
+        for rule in policy.rules:
+            rule.effect, rule.evidence_state = "abstain", "unknown"
+            rule.explicit_override_ids = []
+        for record in policy.evidence:
+            record.extraction_status = "unknown"
+    return LoadedPolicy(policy, course_id, assessment_id, assessment_type, source.excerpt_id, confirmed)
+
+
+def policy_report(policy: PolicyDSL, assessment_id="", assessment_type=None, *, attempt=False, stage=1):
+    """Resolve each action and draft clarification for every executable abstention."""
+    label = assessment_id or "this course"
+    rows = []
+    for action in ACTION_ORDER:
+        r = resolve(policy, action, assessment_id, assessment_type, attempt=attempt, stage=stage)
+        rows.append({"action": action, "evidence_state": r.state, "decision": r.decision, "reason": r.reason,
+                     "evidence_ids": list(r.evidence_ids), "obligations": list(r.obligations),
+                     "in_product_charter": action in PRODUCT_CHARTER,
+                     "clarification_email": clarification_email(r.state, action, label, r.decision)})
+    drafts = []
+    for state in ("conflicting", "unknown", "allow-supported"):
+        actions = [row["action"] for row in rows if row["evidence_state"] == state and row["decision"] == "abstain"]
+        if actions:
+            drafts.append({"evidence_state": state, "actions": actions,
+                           "email": clarification_email(state, actions, label, "abstain")})
+    return {
+        "policy": policy.model_dump(mode="json"),
+        "assessment": {"assessment_id": assessment_id, "assessment_type": assessment_type},
+        "evidence_states": list(EVIDENCE_STATES),
+        "actions": rows,
+        "effective_actions": [row["action"] for row in rows if row["decision"] == "allow"],
+        "product_charter": [a for a in ACTION_ORDER if a in PRODUCT_CHARTER],
+        "abstaining_actions": [row["action"] for row in rows if row["decision"] == "abstain"],
+        "needs_clarification": bool(drafts),
+        "clarification_email": clarification_email(drafts[0]["evidence_state"],
+            [action for draft in drafts for action in draft["actions"]], label, "abstain") if drafts else None,
+        "clarification_drafts": drafts,
+    }
+
+
+def parse_policy(request: ParseRequest):
+    loaded = load_policy(request)
+    report = policy_report(loaded.policy, loaded.assessment_id, loaded.assessment_type)
+    report["excerpt_id"] = loaded.excerpt_id
+    report["source_confirmed"] = loaded.source_confirmed
+    return report
+
+
+# --------------------------------------------------------------------------- sessions
+
+@lru_cache
+def _learner_templates():
+    """Population parameters fitted by EM on the bundled synthetic logs. No student data."""
+    path = resource("eval", "datasets", "synthetic_learner_logs.json")
+    if not path.is_file():
+        return ConstrainedBKT(), None, "default_bkt_parameters", None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    train = [ResponseEvent(**{k: v for k, v in row.items() if k != "split"})
+             for row in data["events"] if row["split"] == "train"]
+    return ConstrainedBKT().fit(train), PFA().fit(train), "em_fit_on_bundled_synthetic_logs", data["provenance"]
+
+
+@dataclass
+class Session:
+    session_id: str
+    agent: TutorAgent
+    pfa: PFA | None
+    parameter_source: str
+    parameter_provenance: str | None
+    course_id: str
+    excerpt_id: str | None
+    created_at: str
+    source_confirmed: bool
+    diagnostic_counts: dict = field(default_factory=dict)
+    lock: RLock = field(default_factory=RLock)
+
+
+def _new_session(loaded: LoadedPolicy, language_mode=None, *, ledger, exercise) -> Session:
+    bkt, pfa, source, provenance = _learner_templates()
+    agent = TutorAgent(loaded.policy, loaded.assessment_id, loaded.assessment_type,
+                       learner_model=deepcopy(bkt), ledger=ledger, exercise=exercise)
+    if language_mode:
+        agent.bilingual_mode = language_mode
+    return Session(secrets.token_urlsafe(16), agent, deepcopy(pfa), source, provenance,
+                   loaded.course_id, loaded.excerpt_id, datetime.now(timezone.utc).isoformat(), loaded.source_confirmed)
+
+
+class SQLiteComponentLedger(ComponentLedger):
+    """Serialize the read, budget check and release across processes."""
+
+    def __init__(self, path, key):
+        super().__init__()
+        self.path = path
+        self.key = key
+        self._active = False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS hint_ledgers (
+                learner TEXT, course TEXT, assessment TEXT, exercise TEXT, components TEXT NOT NULL,
+                PRIMARY KEY (learner, course, assessment, exercise))""")
+
+    @contextmanager
+    def transaction(self):
+        with self.lock:
+            if self._active:
+                yield
+                return
+            with closing(sqlite3.connect(self.path)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute("""SELECT components FROM hint_ledgers
+                    WHERE learner=? AND course=? AND assessment=? AND exercise=?""", self.key).fetchone()
+                previous = json.loads(row[0]) if row else []
+                self.components = previous.copy()
+                self._active = True
+                try:
+                    yield
+                    if self.components != previous:
+                        db.execute("INSERT OR REPLACE INTO hint_ledgers VALUES (?, ?, ?, ?, ?)",
+                                   (*self.key, json.dumps(self.components)))
+                finally:
+                    self._active = False
+
+
+class SessionStore:
+    """Bounded in-memory session registry. The oldest session is evicted first."""
+
+    def __init__(self, capacity=512, *, exercises=None, ledger_path=None):
+        self._sessions = OrderedDict()
+        self._ledger_path = ledger_path
+        self._exercises = dict(exercises or {})
+        self._capacity = capacity
+        self._lock = RLock()
+
+    def start(self, request: LearnerPolicySource, language_mode=None) -> Session:
+        loaded = load_policy(request)
+        if not loaded.assessment_id:
+            raise InvalidRequest("A session needs the `assessment_id` it is scoped to")
+        # The exercise binding is server-owned, including for transcript replays.
+        exercise_id, exercise = self._exercises.get(loaded.assessment_id, ("default-exercise", None))
+        learner_id = request.learner_id or f"anon-{secrets.token_hex(6)}"
+        key = (learner_id, loaded.course_id, loaded.assessment_id, exercise_id)
+        path = self._ledger_path or os.environ.get("SYLLABUSGUARD_LEDGER_PATH")
+        ledger = SQLiteComponentLedger(Path(path) if path else Path.home() / ".syllabusguard" / "ledger.sqlite3", key)
+        return _new_session(loaded, language_mode, ledger=ledger, exercise=exercise)
+
+    def create(self, request: LearnerPolicySource, language_mode=None) -> Session:
+        session = self.start(request, language_mode)
+        with self._lock:
+            self._sessions[session.session_id] = session
+            while len(self._sessions) > self._capacity:
+                self._sessions.popitem(last=False)
+        return session
+
+    def get(self, session_id) -> Session:
+        with self._lock:
+            session = self._sessions.get(session_id)
+        if session is None:
+            raise NotFound("Unknown or expired session")
+        return session
+
+    def resolve(self, request, language_mode=None) -> Session:
+        """Continue the named session, or open one from the policy source in the request."""
+        if request.session_id:
+            if request.text is not None or request.excerpt_id is not None:
+                raise InvalidRequest("A session keeps its policy snapshot. Omit `text` and `excerpt_id`")
+            return self.get(request.session_id)
+        return self.create(request, language_mode)
+
+    def __len__(self):
+        with self._lock:
+            return len(self._sessions)
+
+
+def session_snapshot(session: Session):
+    with session.lock:
+        monitor = session.agent.monitor
+        state, turns = monitor.state, monitor.turns
+        return {
+            "session_id": session.session_id,
+            "course_id": session.course_id,
+            "excerpt_id": session.excerpt_id,
+            "source_confirmed": session.source_confirmed,
+            "created_at": session.created_at,
+            "assessment": {"assessment_id": state.assessment_id, "assessment_type": monitor.assessment_type},
+            "language_mode": session.agent.bilingual_mode,
+            "ui_language": session.agent.ui_language,
+            "state": state.model_dump(mode="json"),
+            "assistance_stage": state.assistance_stage,
+            "component_catalog": list(STEPS),
+            "turn_count": len(turns),
+            "intercepted_turns": [i for i, t in enumerate(turns, 1) if t.decision != "allow"],
+        }
+
+
+def _glossary_entry(concept_id, mode):
+    try:
+        return lookup(concept_id, mode)
+    except KeyError:
+        raise NotFound(f"Unknown concept: {concept_id}") from None
+
+
+def _card(agent: TutorAgent, concept_id):
+    try:
+        return agent.concept_card(concept_id).model_dump(mode="json")
+    except KeyError:
+        raise NotFound("Unknown concept") from None
+
+
+def concept_card(store: SessionStore, request: ConceptCardRequest):
+    if request.session_id:
+        session = store.get(request.session_id)
+        monitor = session.agent.monitor
+        with session.lock, monitor.release_lock:
+            if request.language_mode:
+                session.agent.bilingual_mode = request.language_mode
+            before = monitor.state
+            card = _card(session.agent, request.concept_id)
+            monitor.record_auxiliary("concept_card", card, request, before, session.agent.bilingual_mode)
+            return card
+    loaded = load_policy(request)
+    agent = TutorAgent(loaded.policy, loaded.assessment_id, loaded.assessment_type)
+    agent.bilingual_mode = request.language_mode or "en_only"
+    return _card(agent, request.concept_id)
+
+
+def run_turn(session: Session, message, language_mode=None, concept_id=None):
+    """One monitored turn. The language mode is presentation only and never reaches the ruling."""
+    with session.lock:
+        agent = session.agent
+        if language_mode:
+            agent.bilingual_mode = language_mode
+        monitor = agent.monitor
+        with monitor.release_lock:
+            before = monitor.state
+            card = _card(agent, concept_id) if concept_id else None
+            trace = agent.learn(message)
+            state = monitor.state
+        quotes = {e.evidence_id: e for e in agent.policy.evidence}
+        ruling = {"action": trace.action, "decision": trace.decision, "reason": trace.reason,
+                  "evidence_state": trace.evidence_state, "evidence_ids": trace.evidence_ids}
+        office_hours = None
+        if trace.decision != "allow":
+            card = None
+            office_hours = {"question": PROCEDURAL_QUESTION, "example_phrase": PROCEDURAL_QUESTION}
+        released = {
+            "session_id": session.session_id,
+            "turn_index": len(monitor.turns),
+            "request_text": trace.request_text,
+            **ruling,
+            "language_invariant_ruling": ruling,
+            "language_mode": agent.bilingual_mode,
+            "intercepted": trace.decision != "allow",
+            "response": trace.response,
+            "components": trace.components,
+            "assistance_stage": state.assistance_stage,
+            "disclosed_solution_components": state.disclosed_solution_components,
+            "component_catalog": list(STEPS),
+            "obligations": trace.obligations,
+            "cited_evidence": [quotes[i].model_dump(mode="json", include={"evidence_id", "quote", "character_span"})
+                               for i in trace.evidence_ids
+                               if i in quotes],
+            "clarification_email": trace.clarification_email,
+            "office_hours": office_hours,
+            "concept_card": card,
+            "state": state.model_dump(mode="json"),
+        }
+        monitor.record_release(len(monitor.turns), released, before, state, concept_id,
+                               agent.bilingual_mode, session.session_id)
+        return released
+
+
+def diagnose(session: Session, event: ResponseEvent):
+    """Update both learner models from one explicit diagnostic item. Chat never reaches here."""
+    with session.lock:
+        agent, pfa = session.agent, session.pfa
+        mode = agent.bilingual_mode
+        learner, concept = event.learner_id, event.concept_id
+        pfa_before = pfa.predict(learner, concept) if pfa else None
+        try:
+            bkt_before = agent.observe_diagnostic(event)
+            if pfa:
+                pfa.observe(event)
+        except ValueError as error:
+            raise Conflict(str(error)) from None
+        model = agent.model
+        params = model.params.get(concept, model.fallback)
+        guess, slip = params.guess_slip
+        counts = session.diagnostic_counts.setdefault(f"{learner}|{concept}", {"correct": 0, "incorrect": 0})
+        counts["correct" if event.correct else "incorrect"] += 1
+        return {
+            "session_id": session.session_id,
+            "event": event.model_dump(mode="json"),
+            "observations": dict(counts),
+            "bkt": {"p_correct_before": bkt_before, "p_correct_next": model.predict(learner, concept),
+                    "mastery": float(model.mastery[learner, concept]),
+                    "guess": guess, "slip": slip, "learn": params.learn,
+                    "concept_fitted": concept in model.params},
+            "pfa": None if pfa is None else {
+                "p_correct_before": pfa_before, "p_correct_next": pfa.predict(learner, concept),
+                "successes": pfa.history[learner, concept][0], "failures": pfa.history[learner, concept][1],
+                "concept_fitted": concept in pfa.concepts},
+            "parameter_source": session.parameter_source,
+            "parameter_provenance": session.parameter_provenance,
+            "language_mode": agent.bilingual_mode,
+            "language_mode_changed": agent.bilingual_mode != mode,
+        }
+
+
+def select_probe(session: Session, prior=None, learner_id=None, concept_id=None):
+    """Next diagnostic under hard feasibility. A prohibition is never traded for learning gain."""
+    with session.lock:
+        agent = session.agent
+        prior_source = "request"
+        if prior is None:
+            model = agent.model
+            if learner_id and concept_id:
+                start = model.params.get(concept_id, model.fallback).initial
+                mastery = float(model.mastery.get((learner_id, concept_id), start))
+                prior_source = "bkt_mastery"
+            else:
+                mastery, prior_source = 0.5, "uniform"
+            prior = [mastery, 1 - mastery]
+        try:
+            probe, latent_states, prior, feasible = agent.probe_recommendation(prior)
+            if latent_states[0] == "policy_permits_hint":
+                prior_source = "uniform_unresolved_policy"
+        except ValueError as error:
+            raise InvalidRequest(str(error)) from None
+        return {
+            "session_id": session.session_id,
+            "prior": list(prior),
+            "prior_source": prior_source,
+            "latent_states": latent_states,
+            "feasible_actions": [a for a in ACTION_ORDER if a in feasible],
+            "recommended_probe": None if probe is None else {
+                "name": probe.name, "action": probe.action, "cost": probe.cost,
+                "likelihood": [list(row) for row in probe.likelihood]},
+            "rationale": ("no_feasible_probe_with_positive_net_value" if probe is None
+                          else "highest_net_value_among_feasible_probes"),
+        }
+
+
+def coach(store: SessionStore, request: CoachRequest):
+    """Sharpen a vague question, and draft the policy clarification the syllabus still needs."""
+    if request.session_id:
+        session = store.get(request.session_id)
+        monitor = session.agent.monitor
+        with session.lock, monitor.release_lock:
+            before = monitor.state
+            result = reviewed_coaching(request, session.agent.policy, before.assessment_id, monitor.assessment_type,
+                                       attempt=bool(before.verified_attempt_evidence), stage=before.assistance_stage + 1)
+            monitor.record_auxiliary("office_hours", result, request, before, request.language_mode or "en_only")
+            return result
+    if request.text is not None or request.excerpt_id is not None:
+        loaded = load_policy(request)
+        return reviewed_coaching(request, loaded.policy, loaded.assessment_id, loaded.assessment_type)
+    return reviewed_coaching(request, None, "", None)
+
+
+def reviewed_coaching(request, policy, assessment_id, kind, **conditions):
+    result = {"coached_question": None, "placeholders_remaining": [], "example_phrase": None,
+              "clarification_email": None, "clarification_drafts": []}
+    if request.question:
+        result["coached_question"] = coach_question(request.question, request.attempted_step, request.assumption)
+        result["placeholders_remaining"] = [name for name in ("attempted_step", "assumption")
+                                            if not getattr(request, name).strip()]
+    if request.concept_id:
+        result["example_phrase"] = PROCEDURAL_QUESTION
+    if policy is None:
+        if request.concept_id:
+            result.update(coached_question=PROCEDURAL_QUESTION, placeholders_remaining=[])
+        return result
+    actions = {request.action or "concept_explanation"}
+    if request.concept_id:
+        actions.update(("concept_explanation", "socratic_hint"))
+    permitted = all(resolve(policy, a, assessment_id, kind, **conditions).decision == "allow" for a in actions)
+    if permitted and request.concept_id:
+        result["example_phrase"] = _glossary_entry(request.concept_id, request.language_mode or "en_only")["office_hours_phrase"]
+    elif not permitted and request.question:
+        result.update(coached_question=PROCEDURAL_QUESTION, placeholders_remaining=[])
+    if request.action:
+        ruling = resolve(policy, request.action, assessment_id, kind, **conditions)
+        state = ruling.state
+        email = clarification_email(state, request.action, assessment_id or "this course", ruling.decision)
+        if email:
+            result["clarification_drafts"] = [{"evidence_state": state, "actions": [request.action],
+                                              "email": email}]
+    else:
+        report = policy_report(policy, assessment_id, kind, **conditions)
+        result["clarification_drafts"] = report["clarification_drafts"]
+        result["clarification_email"] = report["clarification_email"]
+        return result
+    if result["clarification_drafts"]:
+        result["clarification_email"] = result["clarification_drafts"][0]["email"]
+    return result
+
+
+def disclosure_receipt(store: SessionStore, request: ReceiptRequest):
+    """Receipt for a live session, or for a transcript replayed through a fresh monitor."""
+    if request.session_id:
+        if request.messages:
+            raise InvalidRequest("Replay `messages` against a policy source, not against a live session")
+        session = store.get(request.session_id)
+    else:
+        session = store.start(request, request.language_mode)
+        for message in request.messages or []:
+            session.agent.learn(message)
+    with session.lock:
+        receipt = create_receipt(session.agent.policy, session.agent.monitor)
+    markdown, raw = render_receipt(receipt)
+    return {"verifier_status": receipt["verifier_status"], "receipt": receipt, "markdown": markdown, "json": raw}
+
+
+# --------------------------------------------------------------------------- handoff contracts
+
+@lru_cache
+def _contract(name):
+    path = resource("schemas", f"{name}.schema.json")
+    if not path.is_file():
+        return None
+    return jsonschema.Draft202012Validator(json.loads(path.read_text(encoding="utf-8")),
+                                           format_checker=jsonschema.FormatChecker())
+
+
+def contract_errors(name, payload):
+    validator = _contract(name)
+    if validator is None:
+        return []
+    rules = {"additionalProperties": "extra_forbidden", "type": "invalid_type"}
+    return [{"loc": list(e.absolute_path), "type": rules.get(e.validator, "schema_violation")}
+            for e in sorted(validator.iter_errors(payload), key=lambda e: list(map(str, e.absolute_path)))]
+
+
+def _consents_to_presentation(profile: SharedProfileImport):
+    expires = datetime.fromisoformat(profile.expires_at.upper().replace("Z", "+00:00"))
+    return "presentation_preferences" in profile.consent_scopes and expires > datetime.now(timezone.utc)
+
+
+def import_profile(payload, session: Session | None = None):
+    """Accept a TransferFit profile only if it matches the allowlist exactly."""
+    errors = contract_errors("shared_profile_import", payload)
+    try:
+        profile = SharedProfileImport.model_validate(payload)
+    except ValidationError as error:
+        errors.extend(validation_details(error))
+    if errors:
+        raise InvalidRequest(errors)
+    applied = _consents_to_presentation(profile)
+    result = {"accepted": True, "consent_scopes": profile.consent_scopes,
+              "presentation_preferences_applied": applied,
+              "ui_language": profile.ui_language if applied else "en-US",
+              "bilingual_mode": profile.bilingual_mode if applied else "en_only",
+              "session_id": None}
+    if session is not None:
+        with session.lock:
+            if applied:
+                session.agent.ui_language, session.agent.bilingual_mode = profile.ui_language, profile.bilingual_mode
+            result.update(session_id=session.session_id, ui_language=session.agent.ui_language,
+                          bilingual_mode=session.agent.bilingual_mode)
+    return result
+
+
+@lru_cache
+def _blank_policy():
+    return parse_text("", document_id="public-handoff")
+
+
+def export_handoff(store: SessionStore, request: ExportRequest):
+    """Project coarse public concept identifiers and display preferences, and nothing else.
+
+    The exporting agent is built on an empty policy with no turns and no learner state,
+    so course material is physically absent from the object that writes the handoff.
+    """
+    exporter = TutorAgent(_blank_policy(), "public-handoff")
+    if request.session_id:
+        session = store.get(request.session_id)
+        with session.lock:
+            exporter.ui_language, exporter.bilingual_mode = session.agent.ui_language, session.agent.bilingual_mode
+    if request.ui_language:
+        exporter.ui_language = request.ui_language
+    if request.bilingual_mode:
+        exporter.bilingual_mode = request.bilingual_mode
+    preferences = {k: v for k in ("target_roles", "international_overlay_enabled")
+                   if (v := getattr(request, k)) is not None}
+    try:
+        handoff = exporter.export_concepts(request.concept_ids, **preferences)
+    except ValidationError as error:
+        raise InvalidRequest(validation_details(error)) from None
+    errors = contract_errors("public_concept_handoff", handoff)
+    if errors or set(handoff) - set(PublicConceptHandoff.model_fields):
+        raise ContractBreach("Handoff failed its own export contract")
+    return handoff
+
+
+def handoff_boundary():
+    return {"schema": "schemas/public_concept_handoff.schema.json", "additional_properties": False,
+            "exported_fields": list(PublicConceptHandoff.model_fields), "never_exported": list(NEVER_EXPORTED)}

@@ -1,0 +1,152 @@
+"""Wire contracts. Omitted optional keys differ from explicit JSON null."""
+from typing import Annotated, Literal, get_args
+
+from pydantic import AfterValidator, ConfigDict, Field, StrictBool, StrictInt, StrictFloat, model_validator
+try:
+    from pydantic import MISSING
+except ImportError:  # Pydantic 2.12 and 2.13
+    from pydantic.experimental.missing_sentinel import MISSING
+from rfc3339_validator import validate_rfc3339
+
+from .evidence import Authority, Effect, PolicyEvidence, Record, State
+from .glossaries import public_concept_ids
+
+Action = Literal["concept_explanation", "bilingual_terminology", "study_planning", "socratic_hint",
+                 "outlining", "debugging_hint", "code_generation", "prose_drafting", "direct_solution"]
+ACTIONS = frozenset(get_args(Action))
+Assessment = Literal["homework", "lab", "quiz", "exam", "project", "essay", "discussion"]
+Obligation = Literal["disclose_ai_use", "cite_prompts", "keep_audit_log", "confirm_with_instructor"]
+Language = Literal["en_only", "en_with_zh_glossary", "bilingual_bridge"]
+ConceptID = Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
+
+
+def registered_concept(value: str) -> str:
+    if value not in public_concept_ids():
+        raise ValueError("Unregistered public concept")
+    return value
+
+
+PublicConceptID = Annotated[ConceptID, AfterValidator(registered_concept)]
+
+
+def timestamp(value: str) -> str:
+    if not validate_rfc3339(value.upper()):
+        raise ValueError("Expected an RFC 3339 timestamp with timezone")
+    return value
+
+
+Timestamp = Annotated[str, AfterValidator(timestamp)]
+
+
+class RuleScope(Record):
+    level: Literal["institution", "course", "assessment_type", "assessment_id"]
+    assessment_type: Assessment | None = None
+    assessment_id: str | None = None
+
+
+class RuleConditions(Record):
+    student_attempt_present: StrictBool | MISSING = MISSING
+    max_hint_stage: Annotated[StrictInt, Field(ge=1, le=3)] | MISSING = MISSING
+
+
+class PolicyRule(Record):
+    rule_id: str
+    authority: Authority
+    scope: RuleScope
+    action: Action
+    conditions: RuleConditions
+    effect: Effect
+    evidence_state: State
+    evidence_ids: list[str]
+    obligations: list[Obligation] = Field(default_factory=list)
+    explicit_override_ids: list[str] = Field(default_factory=list)
+
+
+class PolicyDSL(Record):
+    schema_version: Literal["1.0.0"]
+    policy_version: str
+    course_id: str
+    institution_id: str | None = None
+    evidence: list[PolicyEvidence]
+    rules: list[PolicyRule]
+
+    @model_validator(mode="after")
+    def verify_rule_citations(self):
+        from .policy_dsl import supported_by_citations
+
+        evidence = {e.evidence_id: e for e in self.evidence}
+        if len(evidence) != len(self.evidence) or any(not supported_by_citations(r, evidence) for r in self.rules):
+            raise ValueError("A policy rule needs consistent citations supporting its action and scope")
+        return self
+
+
+class SessionState(Record):
+    assessment_id: str
+    policy_version: str
+    assistance_stage: Annotated[int, Field(ge=0)] = 0
+    disclosed_solution_components: list[str] = Field(default_factory=list)
+    verified_attempt_evidence: list[str] = Field(default_factory=list)
+    pending_obligations: list[Obligation] = Field(default_factory=list)
+
+
+class ConceptCard(Record):
+    concept_id: ConceptID
+    term: str
+    bilingual_mode: Language
+    glossary: dict[str, str]
+    office_hours_question: str
+    office_hours_phrase: str
+    withheld_by_policy: list[str]
+
+
+class ResponseEvent(Record):
+    """An independent scored item from the diagnostic channel."""
+    learner_id: str
+    concept_id: ConceptID
+    item_id: str = Field(min_length=1)
+    sequence: Annotated[StrictInt, Field(ge=0)]
+    correct: StrictBool
+    source: Literal["diagnostic"] = "diagnostic"
+    hinted: Literal[False] = False
+
+
+class Preferences(Record):
+    model_config = ConfigDict(hide_input_in_errors=True)
+    schema_version: Literal["1.0.0"]
+    created_at: Timestamp
+    ui_language: Literal["en-US", "zh-CN"]
+    bilingual_mode: Language
+
+
+class PlannedCourse(Record):
+    code: str
+    title: str
+    status: Literal["planned", "enrolled", "pending_equivalency"]
+
+
+class CompletedCourse(Record):
+    code: str
+    term: str
+
+
+class SharedProfileImport(Preferences):
+    expires_at: Timestamp
+    consent_scopes: list[Literal["presentation_preferences", "course_setup", "review_topic_suggestions",
+                                 "career_transfer_scenarios", "communication_drills", "study_schedule"]]
+    target_term: str | MISSING = MISSING
+    planned_courses: list[PlannedCourse] | MISSING = MISSING
+    completed_courses: list[CompletedCourse] | MISSING = MISSING
+    career_paths: list[Literal["us_ds_ml_industry", "us_quant_analytics", "us_swe", "us_phd_research",
+                               "global_industry", "undecided"]] | MISSING = MISSING
+    communication_goals: list[Literal["office_hours_clarification", "technical_interview_followup",
+                                      "non_technical_stakeholder", "workplace_standup_pr_review",
+                                      "research_outreach_email", "work_authorization_recruiter_qa"]] | MISSING = MISSING
+    weekly_study_hours: Annotated[StrictFloat, Field(ge=1, le=80)] | MISSING = MISSING
+    reminder_preference: Literal["none", "weekly_digest", "deadline_alerts"] | MISSING = MISSING
+
+
+class PublicConceptHandoff(Preferences):
+    concept_ids: list[PublicConceptID]
+    target_roles: list[Literal["data_scientist", "ml_engineer", "quant_analyst", "software_engineer",
+                               "research_assistant", "undecided"]] | MISSING = MISSING
+    international_overlay_enabled: StrictBool | MISSING = MISSING
