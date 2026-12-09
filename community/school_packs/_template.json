@@ -25,6 +25,15 @@
     "Submit English course syllabi early for departmental prerequisite petitions."
   ],
   "gateway_courses": [
-    { "code": "MATH 101", "title": "Calculus I", "domain": "calculus" }
-  ]
+    {
+      "code": "MATH 101",
+      "title": "Calculus I",
+      "domain": "calculus"
+    }
+  ],
+  "audit": {
+    "checked_on": "YYYY-MM-DD",
+    "method": "Describe how each link and fact was checked against the official site.",
+    "verified": []
+  }
 }

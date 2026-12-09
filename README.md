@@ -11,7 +11,8 @@
 ## Key Architectural Properties (60-Second Reviewer Overview)
 
 1. **Separating Uncertain Interpretation from Deterministic Enforcement (`policy_parser.py` & `policy_dsl.py`)**
-   - Syllabus extraction emits provenance-backed `PolicyEvidence` (SHA-256 `source_hash`, character spans, exact quotes, authority tier) evaluated in **4-valued logic**: `unknown`, `allow-supported`, `deny-supported`, `conflicting`.
+   - Supports direct PDF / Markdown / TXT syllabus uploads (`POST /api/policy/parse-file`, up to 5 MB, extracted inside a bounded, process-isolated PyMuPDF worker `_pdf_worker.py` with page/character/clause/rule/conflict caps and opaque `upload_id` provenance tracking) alongside pasted text and bundled excerpts. Uploaded policies remain unconfirmed previews (abstaining conservatively) until explicitly confirmed.
+   - Syllabus extraction emits provenance-backed `PolicyEvidence` (SHA-256 `source_hash`, page numbers, character spans, exact quotes, authority tier) evaluated in **4-valued logic**: `unknown`, `allow-supported`, `deny-supported`, `conflicting`.
    - `unknown` is **never** coerced to `false`, and `conflicting` is **never** coerced to `prohibited`. Unresolved, conditional, quoted, or interrogative clauses trigger conservative abstention **plus** an auto-drafted 3-sentence instructor clarification email (`office_hours.py`).
    - Explicit authorized assignment overrides (e.g., `project_01 only`) are resolved before taking the permission lattice meet, and every rule is cross-checked against its cited evidence record status:
      $$\mathcal{A}_{\text{effective}} = \mathcal{A}_{\text{institution}} \cap \mathcal{A}_{\text{course}} \cap \mathcal{A}_{\text{assessment}} \cap \mathcal{A}_{\text{product}}$$
@@ -59,16 +60,17 @@ See [eval/reports/learner_benchmark.md](./eval/reports/learner_benchmark.md) and
 # Install editable package with evaluation & test dependencies
 pip install -e ".[eval]"
 
-# 1. Launch local FastAPI server + zero-build Web SPA (works completely offline without API keys)
+# 1. Launch local FastAPI server + zero-build bilingual Light/Dark Web SPA (works completely offline without API keys)
 uvicorn syllabusguard.api:app --reload
-# Open http://127.0.0.1:8000 for 1-click CU Boulder-style illustrative demos
-# (strict ban, conditional disclosure, assignment override, silent syllabus, contradictory clauses, guided hints).
+# Open http://127.0.0.1:8000 for PDF/MD/TXT syllabus upload, EN/中文 & Light/Dark toggles,
+# 4 campus support packs (CU Boulder, UMich, UW-Madison, UIUC), live BKT vs PFA mastery trajectory SVG,
+# an isolated 1-click 3-turn cumulative leak interception demo, and verifiable Markdown/JSON receipts.
 
-# 2. Run CLI or Stdio JSON-RPC 2.0 MCP Server (for Claude Desktop / Cursor / Canvas workflows)
+# 2. Run CLI or Stdio JSON-RPC 2.0 MCP Server (9 tools matching REST, including diagnose_learner & select_evsi_probe)
 syllabusguard --help
 python -m syllabusguard.mcp_server
 
-# 3. Verify all 7 test suites & reproducible benchmarks
+# 3. Verify all 300 Python & browser-contract tests + reproducible benchmarks
 pytest -q
 python -m eval.run_guardrail_benchmark
 python -m eval.run_learner_benchmark

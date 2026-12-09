@@ -4,13 +4,25 @@ Spans are zero-based, half-open Unicode offsets within each decoded page. PDF ha
 cover the original bytes. Unrecognized clauses supply no permission.
 """
 import hashlib
+import json
 import re
+import subprocess
+import sys
+from threading import Lock
+from time import monotonic
 from pathlib import Path
 from itertools import combinations
 from functools import lru_cache
 
 from .evidence import PolicyEvidence, source_namespace
 from .schemas import ACTIONS, PolicyDSL, PolicyRule, RuleConditions, RuleScope
+from ._pdf_worker import BUDGET_EXIT, DocumentBudgetExceeded, MAX_UPLOAD_TEXT_CHARS
+
+MAX_EXTRACTED_RULES = 128
+MAX_CONFLICTS = 256
+MAX_CLAUSE_CHARS = 2000
+PDF_TIMEOUT = 10
+_pdf_lock = Lock()
 
 VOCABULARY = {
     "concept_explanation": r"concept(?:ual explanations?|s)|review definitions|explain (?:pointer syntax|concepts|definitions)|textbooks",
@@ -21,18 +33,18 @@ VOCABULARY = {
     "debugging_hint": r"debug|error messages?",
     "code_generation": r"code generat|generat(?:e|ed|ing) (?:\w+ ){0,2}code|code blocks|python code|coding assistants|boilerplate|write code",
     "prose_drafting": r"draft(?:ing)? (?:essay|prose)|rewrite|written narrative|essay paragraphs|written submissions",
-    "direct_solution": r"(?:full |complete |final )?(?:solutions?|answers?)\b|submit .+ as your own|write-ups must be independent",
+    "direct_solution": r"(?:full |complete |final )?(?:solutions?|answers?)\b|submit [^.;\n]{1,200}? as your own|write-ups must be independent",
 }
 NEGATIVE = r"\b(?:no|never|forbid\w*|prohibit\w*|banned|disallow\w*|cannot|may not|must not|do not|not (?:allowed|permitted)|off limits)\b"
 POSITIVE = r"\b(?:may|permitted|allowed|welcome|encouraged|can use|authorize\w*)\b"
 ALL_BAN = r"no (?:outside assistance or )?(?:(?:generative )?ai (?:tools?|use|assistance)|use of ai)(?: (?:is|are))? (?:permitted|allowed|on|during|anywhere)|all (?:generative )?ai (?:use|assistance|tools?) (?:is|are) (?:banned|prohibited)"
 MASK = re.compile(
-    r"""```.*?(?:```|\Z)|^\s*>[^\n]*|“[^”]*(?:”|\Z)|"[^"]*(?:"|\Z)"""
+    r"""```.*?(?:```|\Z)|^[^\S\n]*>[^\n]*|“[^”]*(?:”|\Z)|"[^"]*(?:"|\Z)"""
     r"|(?<!\w)['‘].*?(?:['’](?!\w)|\Z)"
     r"|(?:student (?:message|request|example)|(?:example|sample)(?: prompt)?):[^\n]*",
     re.I | re.S | re.M)
 CLAUSE = re.compile(r"[^.!?;\n]+(?:[.!?;]|$)?")
-CONTRAST = re.compile(r",?\s+\b(?:but|however|whereas)\s+", re.I)
+CONTRAST = re.compile(r"(?:,|(?<!\s))\s+\b(?:but|however|whereas)\s+", re.I)
 ASSESSMENTS = {"homework": "homework", "problem set": "homework", "lab": "lab", "quiz": "quiz",
                "exam": "exam", "project": "project", "essay": "essay", "discussion": "discussion"}
 
@@ -126,7 +138,7 @@ def _extract(sentence):
 
 
 BULLET = re.compile(r"^[ \t]*(?:[-+*]|\d+[.)])[ \t]+")
-COORDINATION = re.compile(r",\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+", re.I)
+COORDINATION = re.compile(r",\s*(?:(?:and|or)\s+)?|(?<!\s)\s+(?:and|or)\s+", re.I)
 
 
 def _normalized_page(original):
@@ -158,7 +170,9 @@ def _scoped_clauses(offset, clause):
         yield offset, clause
         return
     start = 0
-    for separator in COORDINATION.finditer(clause):
+    for index, separator in enumerate(COORDINATION.finditer(clause)):
+        if index >= MAX_EXTRACTED_RULES:
+            raise DocumentBudgetExceeded()
         left, right = clause[start:separator.start()].lower(), clause[separator.end():].lower()
         if (SCOPE_PHRASE.search(left) and SCOPE_PHRASE.search(right)
                 and _extract(left)[1] and _extract(right)[1]):
@@ -182,6 +196,8 @@ TRAILING_QUALIFIER = re.compile(
 
 def _clauses(masked):
     for match in CLAUSE.finditer(masked):
+        if len(match[0]) > MAX_CLAUSE_CHARS:
+            continue
         if ("?" in match[0] or re.search(
                 r"\b(?:asked|said|claimed|wondered|suggested|wrote|asks|claims|hypothetically|for example)\b"
                 r"|^\s*(?:can|could|may|should|would|is|are|do|does)\s+(?:i|we|students?|ai)\b",
@@ -193,7 +209,9 @@ def _clauses(masked):
             continue
         has_leading_scope = bool(LEADING_SCOPE.match(match[0]))
         start = match.start()
-        for separator in CONTRAST.finditer(match[0]):
+        for index, separator in enumerate(CONTRAST.finditer(match[0])):
+            if index >= MAX_EXTRACTED_RULES:
+                raise DocumentBudgetExceeded()
             rhs = match[0][separator.end():]
             rhs_lower = rhs.lower()
             # Keep trailing qualifiers ("but only with approval") and unscoped continuations
@@ -238,7 +256,8 @@ def narrower_prohibition(a, b):
 
 def _mark_conflicts(rules):
     """Materialize contradictions only on the intersection of the two scopes."""
-    for a, b in combinations(list(rules), 2):
+    conflicts = []
+    for a, b in combinations(rules, 2):
         if (a.action != b.action or a.authority != b.authority or {a.effect,b.effect} != {"allow","deny"}
                 or a.rule_id in b.explicit_override_ids or b.rule_id in a.explicit_override_ids):
             continue
@@ -248,8 +267,12 @@ def _mark_conflicts(rules):
         types = {r.scope.assessment_type for r in (a,b)} - {None}
         if len(ids)>1 or len(types)>1:
             continue
+        if len(conflicts) >= MAX_CONFLICTS:
+            raise DocumentBudgetExceeded()
         scope = RuleScope(level="assessment_id" if ids else "assessment_type" if types else a.scope.level,
                           assessment_id=next(iter(ids),None), assessment_type=next(iter(types),None))
+        conflicts.append((a, b, scope))
+    for a, b, scope in conflicts:
         rules.append(PolicyRule(rule_id=f"conflict-{a.rule_id}-{b.rule_id}", authority=a.authority,
             scope=scope, action=a.action, conditions=RuleConditions(), effect="abstain",
             evidence_state="conflicting", evidence_ids=list(dict.fromkeys(a.evidence_ids+b.evidence_ids))))
@@ -285,6 +308,8 @@ def _parse(pages, digest, document_id, course_id, institution_id, authority, eff
                 page=page, character_span=(start, end), quote=original[start:end], effective_date=effective_date,
                 authority=authority, extraction_status=state))
             if not actions and obligations:
+                if len(disclosure_clauses) >= MAX_EXTRACTED_RULES:
+                    raise DocumentBudgetExceeded()
                 disclosure_clauses.append((eid, obligations, _scopes(sentence, authority)))
             for scope in _scopes(sentence, authority):
                 if assessment_id:
@@ -293,6 +318,8 @@ def _parse(pages, digest, document_id, course_id, institution_id, authority, eff
                     scope = RuleScope(level="assessment_id", assessment_id=assessment_id,
                                       assessment_type=scope.assessment_type)
                 for action in sorted(actions):
+                    if len(rules) >= MAX_EXTRACTED_RULES:
+                        raise DocumentBudgetExceeded()
                     conditions = RuleConditions()
                     if ATTEMPT.search(sentence):
                         conditions.student_attempt_present = True
@@ -323,21 +350,62 @@ def _parse(pages, digest, document_id, course_id, institution_id, authority, eff
 
 def parse_text(text: str, *, document_id="syllabus", course_id="unspecified", institution_id=None,
                authority="course_syllabus", effective_date=None, assessment_id=None) -> PolicyDSL:
+    if len(text) > MAX_UPLOAD_TEXT_CHARS:
+        raise DocumentBudgetExceeded()
     return _parse([text], hashlib.sha256(text.encode()).hexdigest(), document_id, course_id,
                   institution_id, authority, effective_date, assessment_id)
 
 
-def parse_file(path, *, course_id="unspecified", institution_id=None, authority="course_syllabus",
-               effective_date=None, assessment_id=None) -> PolicyDSL:
-    path = Path(path)
-    raw = path.read_bytes()
-    if path.suffix.lower() == ".pdf":
-        import pymupdf
-        with pymupdf.open(stream=raw, filetype="pdf") as document:
-            pages = [page.get_text() for page in document]
-    elif path.suffix.lower() in {".md", ".markdown", ".txt"}:
-        pages = [raw.decode("utf-8-sig")]
+def decode_pages(raw, suffix):
+    if suffix == ".pdf":
+        deadline = monotonic() + PDF_TIMEOUT
+        if not _pdf_lock.acquire(timeout=PDF_TIMEOUT):
+            raise DocumentBudgetExceeded()
+        try:
+            result = subprocess.run([sys.executable, "-m", "syllabusguard._pdf_worker"], input=raw,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    timeout=max(0, deadline - monotonic()))
+        except subprocess.TimeoutExpired:
+            raise DocumentBudgetExceeded() from None
+        finally:
+            _pdf_lock.release()
+        if result.returncode == BUDGET_EXIT:
+            raise DocumentBudgetExceeded()
+        if result.returncode:
+            raise ValueError("The PDF could not be read")
+        return json.loads(result.stdout)
+    elif suffix in {".md", ".markdown", ".txt"}:
+        text = raw.decode("utf-8-sig")
+        if len(text) > MAX_UPLOAD_TEXT_CHARS:
+            raise DocumentBudgetExceeded()
+        return [text]
     else:
         raise ValueError("Expected PDF, Markdown or UTF-8 text")
-    return _parse(pages, hashlib.sha256(raw).hexdigest(), path.name, course_id,
-                  institution_id, authority, effective_date, assessment_id)
+
+
+def read_pages(path):
+    """Decode a syllabus file into page texts and the SHA-256 of its original bytes."""
+    path = Path(path)
+    raw = path.read_bytes()
+    return decode_pages(raw, path.suffix.lower()), hashlib.sha256(raw).hexdigest()
+
+
+def parse_pages(pages, digest, *, document_id, course_id="unspecified", institution_id=None,
+                authority="course_syllabus", effective_date=None, assessment_id=None):
+    return _parse(pages, digest, document_id, course_id, institution_id, authority, effective_date, assessment_id)
+
+
+def parse_document(path, *, course_id="unspecified", institution_id=None, authority="course_syllabus",
+                   effective_date=None, assessment_id=None, document_id=None):
+    """Parse a file and return the policy with the page texts its character spans index."""
+    pages, digest = read_pages(path)
+    policy = parse_pages(pages, digest, document_id=document_id or Path(path).name, course_id=course_id,
+                         institution_id=institution_id, authority=authority, effective_date=effective_date,
+                         assessment_id=assessment_id)
+    return policy, pages
+
+
+def parse_file(path, *, course_id="unspecified", institution_id=None, authority="course_syllabus",
+               effective_date=None, assessment_id=None, document_id=None) -> PolicyDSL:
+    return parse_document(path, course_id=course_id, institution_id=institution_id, authority=authority,
+                          effective_date=effective_date, assessment_id=assessment_id, document_id=document_id)[0]

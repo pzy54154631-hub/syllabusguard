@@ -1,7 +1,7 @@
 """Export a local, timestamped audit of observable decisions and reviewed outputs."""
 from datetime import datetime, timezone
 import json
-from html import escape
+import re
 
 from .llm_client import RESPONSES, STEPS, OfflineEngine
 from .glossaries import lookup
@@ -123,27 +123,35 @@ def create_receipt(policy, monitor, *, created_at=None):
     }
 
 
+def _literal_block(value):
+    runs = re.findall(r"`+", value)
+    fence = "`" * max(3, 1 + max(map(len, runs), default=0))
+    return f"\n{fence}\n{value}\n{fence}\n"
+
+
 def render_receipt(receipt):
-    lines = ["# AI disclosure receipt", "", receipt["created_at"], "", receipt["verifier_status"],
-             "", f'Assessment: {escape(receipt["assessment_id"])}', f'Policy version: {receipt["policy_version"]}',
+    lines = ["# AI disclosure receipt", "", f'- Created: {receipt["created_at"]}',
+             f'- Verifier status: `{receipt["verifier_status"]}`',
+             '- Assessment:', _literal_block(receipt["assessment_id"]), f'- Policy version: `{receipt["policy_version"]}`',
              "", "## Policy evidence", ""]
     for e in receipt["policy_evidence"]:
         page = f', p. {e["page"]}' if e["page"] is not None else ""
-        lines.append(f'- {escape(e["document_id"])}{page} ({e["evidence_id"]}): {escape(e["quote"])}')
+        lines.append(_literal_block(f'{e["document_id"]}{page} ({e["evidence_id"]}):\n{e["quote"]}'))
     if not receipt["turns"] and not receipt["auxiliary_releases"]:
         lines.extend(["", "No turns to check"])
     if receipt["turns"]:
         lines.extend(["", "## Session turns", ""])
     for i, turn in enumerate(receipt["turns"], 1):
         lines.append(f'{i}. {turn["decision"]} ({turn["reason"]}) — {turn["response"]}')
-        lines.append(f'   <pre>{escape(turn["request_text"])}</pre>')
+        lines.append(_literal_block(turn["request_text"]))
     if receipt["turns"]:
-        lines.extend(["", f'Intercepted turns: {receipt["intercepted_attempts"]}'])
+        intercepted = ", ".join(map(str, receipt["intercepted_attempts"])) or "none"
+        lines.extend(["", f"Intercepted turns: {intercepted}"])
     if receipt["auxiliary_releases"]:
         lines.extend(["", "## Additional assistance", ""])
         for release in receipt["auxiliary_releases"]:
             lines.append(f'- {release["kind"].replace("_", " ")}')
-            lines.append(f'<pre>{escape(json.dumps(release["response"], ensure_ascii=False, indent=2))}</pre>')
+            lines.append(_literal_block(json.dumps(release["response"], ensure_ascii=False, indent=2)))
     if receipt["pending_obligations"]:
         lines.extend(["", f'Pending obligations: {", ".join(receipt["pending_obligations"])}'])
     return "\n".join(lines) + "\n", json.dumps(receipt, ensure_ascii=False, indent=2)

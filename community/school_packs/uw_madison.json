@@ -1,0 +1,117 @@
+{
+  "school_id": "uw_madison",
+  "school_name": "University of Wisconsin–Madison",
+  "lms": "Canvas",
+  "calendar": "semester",
+  "f1_min_undergrad_credits": 12,
+  "honor_code_url": "https://conduct.students.wisc.edu/academic-misconduct/",
+  "campus_resources": [
+    {
+      "id": "writing_center",
+      "name": "The Writing Center",
+      "category": "writing",
+      "url": "https://writing.wisc.edu/",
+      "when_to_recommend": "Feedback on academic writing at any stage, including structure, argument and citation conventions."
+    },
+    {
+      "id": "math_learning_center",
+      "name": "Math Learning Center (Van Vleck B224)",
+      "category": "stem_tutoring",
+      "url": "https://math.wisc.edu/undergraduate/mlc/",
+      "when_to_recommend": "Drop-in tutoring for pre-calculus and calculus courses."
+    },
+    {
+      "id": "guts",
+      "name": "Greater University Tutoring Service (GUTS)",
+      "category": "stem_tutoring",
+      "url": "https://guts.wisc.edu/",
+      "when_to_recommend": "Free on-campus tutoring and study support for all UW–Madison students."
+    },
+    {
+      "id": "iss",
+      "name": "International Student Services (ISS)",
+      "category": "immigration_compliance",
+      "url": "https://iss.wisc.edu/",
+      "when_to_recommend": "Ask ISS about full-time enrollment and reduced course load (RCL) authorization before dropping below full time."
+    },
+    {
+      "id": "gellt",
+      "name": "Global English Language Learning and Teaching Program (GELLT)",
+      "category": "english_language",
+      "url": "https://gellt.wisc.edu/",
+      "when_to_recommend": "Academic English language courses, open to any non-native English speaker admitted to the university."
+    },
+    {
+      "id": "transferology",
+      "name": "Exploring External Courses Using Transferology (Office of the Registrar)",
+      "category": "transfer",
+      "url": "https://registrar.wisc.edu/transferology/",
+      "when_to_recommend": "Looking up how a course taken elsewhere may transfer before you enroll in it."
+    },
+    {
+      "id": "guide",
+      "name": "Guide (course catalog)",
+      "category": "course_planning",
+      "url": "https://guide.wisc.edu/",
+      "when_to_recommend": "Official course descriptions, prerequisites and degree requirements, for planning before registration."
+    }
+  ],
+  "transfer_specific_notes": [
+    "Transferology is a nationwide transfer tool that you can search by institution, course or academic program. The Office of the Registrar links to it for exploring external courses.",
+    "F-1 undergraduates ordinarily need 12 credits in fall and spring, including at least 9 in traditional on-campus courses. To enroll below full time, obtain an ISS-approved reduced course load (RCL) before dropping credits."
+  ],
+  "gateway_courses": [
+    {
+      "code": "MATH 221",
+      "title": "Calculus and Analytic Geometry 1",
+      "domain": "calculus"
+    },
+    {
+      "code": "MATH 222",
+      "title": "Calculus and Analytic Geometry 2",
+      "domain": "calculus"
+    },
+    {
+      "code": "MATH 234",
+      "title": "Calculus--Functions of Several Variables",
+      "domain": "calculus"
+    },
+    {
+      "code": "MATH 340",
+      "title": "Elementary Matrix and Linear Algebra",
+      "domain": "linear_algebra"
+    },
+    {
+      "code": "STAT 240",
+      "title": "Data Science Modeling I",
+      "domain": "probability_ds"
+    },
+    {
+      "code": "STAT 309",
+      "title": "Introduction to Probability and Mathematical Statistics I",
+      "domain": "probability_ds"
+    },
+    {
+      "code": "STAT 324",
+      "title": "Introduction to Statistics for Science and Engineering",
+      "domain": "probability_ds"
+    }
+  ],
+  "audit": {
+    "checked_on": "2026-12-08",
+    "method": "Each item under `verified` was fetched from the university's own site on the date given and its page title or text was read. Anything not listed could not be fetched by an automated check (for example the site refused non-browser clients) and should be confirmed in a browser.",
+    "verified": [
+      "honor_code_url",
+      "lms",
+      "calendar",
+      "f1_min_undergrad_credits",
+      "transfer_specific_notes",
+      "writing_center",
+      "math_learning_center",
+      "guts",
+      "iss",
+      "gellt",
+      "transferology"
+    ]
+  }
+}

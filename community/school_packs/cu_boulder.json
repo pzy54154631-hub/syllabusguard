@@ -4,13 +4,13 @@
   "lms": "Canvas",
   "calendar": "semester",
   "f1_min_undergrad_credits": 12,
-  "honor_code_url": "https://www.colorado.edu/sccr/honor-code",
+  "honor_code_url": "https://www.colorado.edu/sccr/students/honor-code-and-student-code-conduct",
   "campus_resources": [
     {
       "id": "writing_center",
       "name": "CU Boulder Writing Center",
       "category": "writing",
-      "url": "https://www.colorado.edu/program/writing-center/",
+      "url": "https://www.colorado.edu/program/writingcenter/",
       "when_to_recommend": "Academic essay structure, thesis clarity, citation conventions, and non-native English academic prose feedback."
     },
     {
@@ -28,11 +28,11 @@
       "when_to_recommend": "F-1 full-time credit load rules (12+ undergrad credits), Reduced Course Load (RCL) authorization before dropping a class, CPT/OPT compliance."
     },
     {
-      "id": "sasc_math_help",
-      "name": "APPM Help Room & MARC / Student Academic Success Center",
+      "id": "appm_learning_centers",
+      "name": "Applied Mathematics Learning Centers",
       "category": "stem_tutoring",
-      "url": "https://www.colorado.edu/amath/academics/help-rooms",
-      "when_to_recommend": "Walk-in conceptual help for APPM Calculus, Differential Equations & Linear Algebra, and Statistics & Data Science."
+      "url": "https://www.colorado.edu/amath/resources/applied-mathematics-learning-centers",
+      "when_to_recommend": "Office-hour rooms staffed for specific APPM courses such as Calculus and Differential Equations with Linear Algebra. They are course-specific, not open tutoring for any subject, so check the schedule for your own course."
     },
     {
       "id": "fcq",
@@ -47,12 +47,51 @@
     "F-1 undergraduate students must maintain at least 12 credits per fall/spring semester unless pre-approved for a Reduced Course Load by ISSS."
   ],
   "gateway_courses": [
-    { "code": "APPM 1350", "title": "Calculus 1 for Engineers", "domain": "calculus" },
-    { "code": "APPM 1360", "title": "Calculus 2 for Engineers", "domain": "calculus" },
-    { "code": "APPM 2350", "title": "Calculus 3 for Engineers", "domain": "calculus" },
-    { "code": "APPM 2360", "title": "Introduction to Differential Equations with Linear Algebra", "domain": "linear_algebra" },
-    { "code": "STAT 2600", "title": "Introduction to Data Science", "domain": "probability_ds" },
-    { "code": "STAT 3100", "title": "Applied Probability", "domain": "probability_ds" },
-    { "code": "STAT 3400", "title": "Applied Statistics", "domain": "probability_ds" }
-  ]
+    {
+      "code": "APPM 1350",
+      "title": "Calculus 1 for Engineers",
+      "domain": "calculus"
+    },
+    {
+      "code": "APPM 1360",
+      "title": "Calculus 2 for Engineers",
+      "domain": "calculus"
+    },
+    {
+      "code": "APPM 2350",
+      "title": "Calculus 3 for Engineers",
+      "domain": "calculus"
+    },
+    {
+      "code": "APPM 2360",
+      "title": "Introduction to Differential Equations with Linear Algebra",
+      "domain": "linear_algebra"
+    },
+    {
+      "code": "STAT 2600",
+      "title": "Introduction to Data Science",
+      "domain": "probability_ds"
+    },
+    {
+      "code": "STAT 3100",
+      "title": "Applied Probability",
+      "domain": "probability_ds"
+    },
+    {
+      "code": "STAT 3400",
+      "title": "Applied Regression",
+      "domain": "probability_ds"
+    }
+  ],
+  "audit": {
+    "checked_on": "2026-12-08",
+    "method": "Each item under `verified` was fetched from the university's own site on the date given and its page title or text was read. Anything not listed could not be fetched by an automated check (for example the site refused non-browser clients) and should be confirmed in a browser.",
+    "verified": [
+      "honor_code_url",
+      "writing_center",
+      "isss",
+      "appm_learning_centers",
+      "fcq"
+    ]
+  }
 }

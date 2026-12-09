@@ -1,0 +1,127 @@
+{
+  "school_id": "umich",
+  "school_name": "University of Michigan–Ann Arbor",
+  "lms": "Canvas",
+  "calendar": "semester",
+  "f1_min_undergrad_credits": 12,
+  "honor_code_url": "https://lsa.umich.edu/lsa/academics/academic-integrity.html",
+  "campus_resources": [
+    {
+      "id": "engineering_honor_code",
+      "name": "College of Engineering Honor Code",
+      "category": "academic_integrity",
+      "url": "https://ecas.engin.umich.edu/honor-council/honor-code/",
+      "when_to_recommend": "Courses offered by the College of Engineering follow the Engineering Honor Code. Each school and college keeps its own policy, so read the one your course falls under."
+    },
+    {
+      "id": "sweetland",
+      "name": "Sweetland Center for Writing",
+      "category": "writing",
+      "url": "https://lsa.umich.edu/sweetland",
+      "when_to_recommend": "Feedback on academic writing at any stage, including structure, argument and citation conventions."
+    },
+    {
+      "id": "slc",
+      "name": "Science Learning Center (SLC)",
+      "category": "stem_tutoring",
+      "url": "https://lsa.umich.edu/slc",
+      "when_to_recommend": "Peer-led study groups and tutoring for introductory science courses."
+    },
+    {
+      "id": "math_learning_center",
+      "name": "Mathematics Learning Center (Math Lab)",
+      "category": "stem_tutoring",
+      "url": "https://lsa.umich.edu/math/undergraduates/course-resources/math-lab.html",
+      "when_to_recommend": "Walk-in help for introductory mathematics courses."
+    },
+    {
+      "id": "international_center",
+      "name": "International Center",
+      "category": "immigration_compliance",
+      "url": "https://internationalcenter.umich.edu/",
+      "when_to_recommend": "F-1 and J-1 status questions, including full-time enrollment. Ask before dropping below full time."
+    },
+    {
+      "id": "eli",
+      "name": "English Language Institute (ELI)",
+      "category": "english_language",
+      "url": "https://lsa.umich.edu/eli",
+      "when_to_recommend": "Academic English courses and support for multilingual students."
+    },
+    {
+      "id": "atlas",
+      "name": "Atlas",
+      "category": "course_planning",
+      "url": "https://atlas.ai.umich.edu/",
+      "when_to_recommend": "Exploring courses and instructors before registration. Sign in with your U-M account to open course pages."
+    },
+    {
+      "id": "transfer_credit_equivalency",
+      "name": "Transfer Credit (Office of Undergraduate Admissions)",
+      "category": "transfer",
+      "url": "https://transfercredit.ugadmiss.umich.edu/",
+      "when_to_recommend": "Looking up how a course taken elsewhere has been evaluated for transfer credit."
+    },
+    {
+      "id": "math_transfer_equivalencies",
+      "name": "Department of Mathematics: Transfer Credit Equivalencies",
+      "category": "transfer",
+      "url": "https://prep.math.lsa.umich.edu/transfercredit/allequivs",
+      "when_to_recommend": "Checking whether a mathematics course from another institution already has a U-M equivalent."
+    }
+  ],
+  "transfer_specific_notes": [
+    "The Department of Mathematics keeps its own table of existing course equivalencies and pending requests. An expired equivalency needs a renewal request with current course documentation.",
+    "F-1 and J-1 students cannot count more than three online credits toward their full-time enrollment requirement."
+  ],
+  "gateway_courses": [
+    {
+      "code": "MATH 115",
+      "title": "Calculus I",
+      "domain": "calculus"
+    },
+    {
+      "code": "MATH 116",
+      "title": "Calculus II",
+      "domain": "calculus"
+    },
+    {
+      "code": "MATH 215",
+      "title": "Multivariable and Vector Calculus",
+      "domain": "calculus"
+    },
+    {
+      "code": "MATH 214",
+      "title": "Applied Linear Algebra",
+      "domain": "linear_algebra"
+    },
+    {
+      "code": "MATH 217",
+      "title": "Linear Algebra",
+      "domain": "linear_algebra"
+    },
+    {
+      "code": "STATS 250",
+      "title": "Introduction to Statistics and Data Analysis",
+      "domain": "probability_ds"
+    },
+    {
+      "code": "DATASCI 101",
+      "title": "Introduction to Data Science",
+      "domain": "probability_ds"
+    }
+  ],
+  "audit": {
+    "checked_on": "2026-12-08",
+    "method": "Each item under `verified` was fetched from the university's own site on the date given and its page title or text was read. Anything not listed could not be fetched by an automated check (for example the site refused non-browser clients) and should be confirmed in a browser.",
+    "verified": [
+      "lms",
+      "calendar",
+      "gateway_courses",
+      "transfer_specific_notes",
+      "atlas",
+      "transfer_credit_equivalency",
+      "math_transfer_equivalencies"
+    ]
+  }
+}

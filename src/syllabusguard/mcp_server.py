@@ -9,8 +9,8 @@ from typing import Any
 
 from . import service
 from .schemas import ACTIONS
-from .service import (CoachRequest, ExportRequest, ParseRequest, ReceiptRequest, ServiceError, SessionStore,
-                      TurnRequest, Wire)
+from .service import (CoachRequest, DiagnoseRequest, EvsiRequest, ExportRequest, ParseRequest, ReceiptRequest,
+                      ServiceError, SessionStore, TurnRequest, Wire)
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
@@ -19,6 +19,7 @@ _MODES = {"type": "string", "enum": list(service.LANGUAGE_MODES),
           "description": "Display language chosen by the reader. It never changes a ruling."}
 _ASSESSMENT_TYPES = ["homework", "lab", "quiz", "exam", "project", "essay", "discussion"]
 _POLICY_SOURCE = {
+    "upload_id": {"type": "string", "description": "Opaque reference to an upload in the same service."},
     "source_confirmed": {"type": "boolean", "default": False},
     "text": {"type": "string", "description": "Raw syllabus text or Markdown. Give this or excerpt_id."},
     "excerpt_id": {"type": "string", "description": "Identifier of a bundled seed syllabus excerpt."},
@@ -51,12 +52,20 @@ def _import_profile(store, args):
 
 
 def _parse(store, args: ParseRequest):
-    return service.parse_policy(args)
+    return service.parse_policy(args, store.uploads)
 
 
 def _turn(store, args: TurnRequest):
     session = store.resolve(args, args.language_mode)
     return service.run_turn(session, args.message, args.language_mode, args.concept_id)
+
+
+def _diagnose(store, args: DiagnoseRequest):
+    return service.diagnose(store.get(args.session_id), args.event)
+
+
+def _probe(store, args: EvsiRequest):
+    return service.select_probe(store.get(args.session_id), args.prior, args.learner_id, args.concept_id)
 
 
 def _glossary(store, args: GlossaryLookup):
@@ -91,6 +100,18 @@ TOOLS = {
                  "language_mode": _MODES,
                  "concept_id": {"type": "string", "description": "Glossary concept the turn is about."}},
                 ["message"]), TurnRequest, _turn),
+    "diagnose_learner": (
+        "Record one explicit diagnostic item and update both learner models (constrained EM-BKT and PFA). "
+        "Returns each model's predicted probability of a correct answer before the feedback, the updated "
+        "estimates, and the parameter provenance. Chat turns never update the models, and the estimate "
+        "never changes the reader's language mode.",
+        DiagnoseRequest.model_json_schema(), DiagnoseRequest, _diagnose),
+    "select_evsi_probe": (
+        "Recommend the next diagnostic probe by expected value of sample information, restricted to the "
+        "assistance the session's policy permits. A prohibition is never traded for learning gain: with "
+        "no feasible probe the recommendation is null. When prior is omitted or null, both learner_id and "
+        "concept_id are required to derive BKT mastery. Omitting either identifier gives a uniform prior.",
+        EvsiRequest.model_json_schema(), EvsiRequest, _probe),
     "lookup_bilingual_glossary": (
         "Look up community glossary entries (US notation and Chinese terms when the "
         "reader selects a bilingual mode). Omit concept_id to list every entry.",

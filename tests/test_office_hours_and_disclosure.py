@@ -40,6 +40,20 @@ def test_observable_receipt_and_flagged_output():
     assert create_receipt(p,m)["flagged_turns"]==[2]
 
 
+def test_markdown_receipt_keeps_document_and_assessment_text_inside_literal_blocks():
+    import re
+
+    label = "[class](https://example.org/course)"
+    quote = "![syllabus](https://example.org/image)\n```\n" + label
+    policy = parse_text(quote, document_id=label)
+    receipt = create_receipt(policy, ReferenceMonitor(policy, label))
+    markdown, raw = render_receipt(receipt)
+    assert json.loads(raw)["policy_evidence"][0]["quote"] == quote
+    # Strip only complete, matching CommonMark fenced blocks, then inspect all active prose.
+    active = re.sub(r"^(`{3,})\n[\s\S]*?^\1$", "", markdown, flags=re.M)
+    assert quote in markdown and label in markdown and "example.org" not in active
+
+
 def test_zero_turn_receipt_has_neutral_status_and_no_empty_lines():
     policy = parse_text("AI may explain concepts.")
     policy.evidence[0].page = None

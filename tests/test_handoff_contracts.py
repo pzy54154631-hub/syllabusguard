@@ -42,6 +42,13 @@ def test_models_validate_against_wire_schemas():
                 model(**{k:v for k,v in payload.items() if k!=field})
 
 
+def test_public_handoff_schema_matches_agreed_companion_bytes():
+    from hashlib import sha256
+    schema = (ROOT / "schemas/public_concept_handoff.schema.json").read_bytes()
+    # The schema is shared across operating systems with LF wire bytes.
+    assert sha256(schema.replace(b"\r\n", b"\n")).hexdigest() == "440005827991c33c6de5c537d8e06b0917d71ab51d2e7cc108f0ba9c81928d6c"
+
+
 @pytest.mark.parametrize("extra",[{"weekly_study_hours":"20"},{"weekly_study_hours":True},{"target_term":None},
                                   {"planned_courses":[{"code":"X","title":"Y","status":"planned","grade":4}]}])
 def test_optional_and_nested_types(extra):

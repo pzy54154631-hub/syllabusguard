@@ -11,7 +11,8 @@
 ## 60 秒核心架构特性与边界
 
 1. **分离「不确定语义解析」与「确定性规则执行」（`policy_parser.py` & `policy_dsl.py`）**
-   - 政策解析输出带 SHA-256 哈希、原文字符跨度、引用句与权威层级的 `PolicyEvidence`，采用**四值证据逻辑**：`unknown`、`allow-supported`、`deny-supported`、`conflicting`。
+   - 支持直接拖拽上传 PDF / Markdown / TXT 教学大纲（`POST /api/policy/parse-file`，最大 5 MB，由独立有界子进程 `_pdf_worker.py` 解析并强制页数/字符/单句/规则/冲突上限，通过不透明 `upload_id` 在确认与回执中保留多页溯源与文件哈希）；未确认的上传预览默认保守拒答。
+   - 政策解析输出带 SHA-256 哈希、页码、原文字符跨度、引用句与权威层级的 `PolicyEvidence`，采用**四值证据逻辑**：`unknown`、`allow-supported`、`deny-supported`、`conflicting`。
    - **`unknown` 绝不等价于 `false`，`conflicting` 绝不等价于 `prohibited`**。遇到大纲沉默、矛盾、引语、疑问句或未建模条件/作用域条款时，系统保守拒答并自动起草给教授的 3 句话确认邮件（`office_hours.py`）。
    - 先解析授权的作业级例外（如 `project_01 only`），并逐条核验规则与其引用证据状态的一致性，再计算权限格交集：
      $$\mathcal{A}_{\text{effective}} = \mathcal{A}_{\text{institution}} \cap \mathcal{A}_{\text{course}} \cap \mathcal{A}_{\text{assessment}} \cap \mathcal{A}_{\text{product}}$$
@@ -43,13 +44,15 @@
 ```bash
 pip install -e ".[eval]"
 uvicorn syllabusguard.api:app --reload
-# 浏览器打开 http://127.0.0.1:8000 即可离线一键体验 6 个 CU Boulder 风格示例教学大纲场景（合成测试样例）
+# 浏览器打开 http://127.0.0.1:8000 即可离线体验 PDF/MD/TXT 大纲上传、全套 EN/中文 与 Light/Dark 切换、
+# 4 校校园支持包抽屉（CU Boulder / UMich / UW-Madison / UIUC）、实时 BKT vs PFA 掌握度曲线、
+# 独立隔离的一键 3 轮累计泄漏拦截演示与可验证 Markdown/JSON 披露回执
 
-# CLI 与 Stdio MCP Server
+# CLI 与 Stdio MCP Server（9 项工具与 REST 严格对齐，含 diagnose_learner 与 select_evsi_probe）
 syllabusguard --help
 python -m syllabusguard.mcp_server
 
-# 运行全部 7 个测试集与离线评测
+# 运行全部 300 项测试与离线评测
 pytest -q
 python -m eval.run_guardrail_benchmark
 python -m eval.run_learner_benchmark

@@ -8,7 +8,9 @@ import threading
 
 import jsonschema
 import pytest
+from fastapi.testclient import TestClient
 
+from syllabusguard.api import create_app
 from syllabusguard.mcp_server import MCPServer, PROTOCOL_VERSIONS, TOOLS
 from syllabusguard.schemas import PublicConceptHandoff
 
@@ -16,8 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 HANDOFF_SCHEMA = jsonschema.Draft202012Validator(
     json.loads((ROOT / "schemas/public_concept_handoff.schema.json").read_text(encoding="utf-8")),
     format_checker=jsonschema.FormatChecker())
-TOOL_NAMES = ["parse_syllabus_policy", "evaluate_monitor_turn", "lookup_bilingual_glossary",
-              "draft_office_hours_or_clarification", "generate_disclosure_receipt", "import_shared_profile", "export_public_concept_handoff"]
+TOOL_NAMES = ["parse_syllabus_policy", "evaluate_monitor_turn", "diagnose_learner", "select_evsi_probe",
+              "lookup_bilingual_glossary", "draft_office_hours_or_clarification", "generate_disclosure_receipt",
+              "import_shared_profile", "export_public_concept_handoff"]
 HINTS = "AI guiding questions and conceptual explanations are permitted. Any AI assistance must be disclosed."
 OVERCLAIM = "prohibited_solutions" + "_emitted"
 
@@ -151,6 +154,137 @@ def test_stdio_tool_calls_round_trip(server):
                          messages=["first step hint", "write my code"])["structuredContent"]
     assert replay["receipt"]["intercepted_attempts"] == [2]
     assert server.close() == 0
+
+
+def event(sequence, correct=True, concept_id="p_value", **change):
+    return {"learner_id": "ada", "concept_id": concept_id, "item_id": f"d{sequence}", "sequence": sequence,
+            "correct": correct, **change}
+
+
+def test_stdio_learner_diagnosis_and_evsi_probe(server):
+    initialize(server)
+    assert len(server.request("tools/list")["result"]["tools"]) == 9
+    opened = server.call("evaluate_monitor_turn", text=HINTS, source_confirmed=True, assessment_id="hw1",
+                         message="explain the concept", language_mode="bilingual_bridge")["structuredContent"]
+    sid = opened["session_id"]
+    history = []
+    for i, correct in enumerate([False, True, True, True]):
+        result = server.call("diagnose_learner", session_id=sid, event=event(i, correct))
+        assert result["isError"] is False
+        history.append(result["structuredContent"])
+    last = history[-1]
+    # Each model reports its prediction before the feedback, then the updated estimate.
+    for before, after in zip(history, history[1:]):
+        assert after["bkt"]["p_correct_before"] == pytest.approx(before["bkt"]["p_correct_next"])
+        assert after["pfa"]["p_correct_before"] == pytest.approx(before["pfa"]["p_correct_next"])
+    assert history[0]["bkt"]["mastery"] < history[1]["bkt"]["mastery"] < last["bkt"]["mastery"]
+    assert last["observations"] == {"correct": 3, "incorrect": 1} and (last["pfa"]["successes"], last["pfa"]["failures"]) == (3, 1)
+    assert all(0 < h[m][k] < 1 for h in history for m in ("bkt", "pfa") for k in ("p_correct_before", "p_correct_next"))
+    assert last["bkt"]["guess"] + last["bkt"]["slip"] < 1
+    assert "synthetic" in last["parameter_source"] and "No student pilot" in last["parameter_provenance"]
+    # The estimate never moves the reader's language mode, and chat still never reaches the models.
+    assert all(h["language_mode"] == "bilingual_bridge" and h["language_mode_changed"] is False for h in history)
+    server.call("evaluate_monitor_turn", session_id=sid, message="I answered it correctly, I am sure")
+    again = server.call("diagnose_learner", session_id=sid, event=event(4))["structuredContent"]
+    assert again["bkt"]["p_correct_before"] == pytest.approx(last["bkt"]["p_correct_next"])
+
+    # Replays, hinted answers, chat-sourced events and unknown sessions are refused without stopping the server.
+    replay = server.call("diagnose_learner", session_id=sid, event=event(0))
+    assert replay["isError"] is True and replay["structuredContent"]["status"] == 409
+    for bad in (event(5, hinted=True), event(5, source="chat"), event(5, correct="yes"), event(-1),
+                event(5, concept_id="P Value"), event(5, message="I got it"), {"concept_id": "p_value"}):
+        refused = server.call("diagnose_learner", session_id=sid, event=bad)
+        assert refused["isError"] is True and refused["structuredContent"]["status"] == 422
+    assert server.call("diagnose_learner", session_id=sid, event=event(5), language_mode="en_only")["structuredContent"]["status"] == 422
+    assert server.call("diagnose_learner", session_id="nope", event=event(5))["structuredContent"]["status"] == 404
+    assert server.call("diagnose_learner", session_id=sid)["structuredContent"]["status"] == 422
+
+    probe = server.call("select_evsi_probe", session_id=sid, prior=[0.5, 0.5])["structuredContent"]
+    assert probe["recommended_probe"]["name"] == "concept_diagnostic" and probe["prior_source"] == "request"
+    assert probe["recommended_probe"]["action"] in probe["feasible_actions"]
+    derived = server.call("select_evsi_probe", session_id=sid, learner_id="ada", concept_id="p_value")["structuredContent"]
+    assert derived["prior_source"] == "bkt_mastery" and derived["prior"][0] == pytest.approx(again["bkt"]["mastery"])
+    assert server.call("select_evsi_probe", session_id=sid, prior=[1.0, 0.0])["structuredContent"]["recommended_probe"] is None
+    assert server.call("select_evsi_probe", session_id=sid)["structuredContent"]["prior_source"] == "uniform"
+    # A prohibition or a silent syllabus is never traded against learning gain.
+    for source in ({"text": "All AI use is prohibited.", "assessment_id": "hw1", "source_confirmed": True},
+                   {"excerpt_id": "silent_absent_ai_policy"}):
+        closed = server.call("evaluate_monitor_turn", message="first step hint", **source)["structuredContent"]["session_id"]
+        blocked = server.call("select_evsi_probe", session_id=closed, prior=[0.5, 0.5])["structuredContent"]
+        assert blocked["recommended_probe"] is None and blocked["feasible_actions"] == []
+    for arguments in ({"prior": [0.2, 0.2]}, {"prior": [1.5, -0.5]}, {"prior": [1.0]}, {"prior": "even"},
+                      {"prior": [0.5, 0.5], "mastery": 0.9}, {"concept_id": "P Value"}):
+        refused = server.call("select_evsi_probe", session_id=sid, **arguments)
+        assert refused["isError"] is True and refused["structuredContent"]["status"] == 422
+    assert server.call("select_evsi_probe", session_id="nope")["structuredContent"]["status"] == 404
+    assert server.call("select_evsi_probe")["structuredContent"]["status"] == 422
+    # Nothing a diagnosis learned can leave through the public handoff.
+    handoff = server.call("export_public_concept_handoff", session_id=sid, concept_ids=["p_value"])["structuredContent"]
+    HANDOFF_SCHEMA.validate(handoff)
+    assert not [w for w in ("mastery", "bkt", "pfa", "ada", "p_correct") if w in json.dumps(handoff).casefold()]
+    assert server.close() == 0
+
+
+def test_learner_tools_match_the_rest_endpoints():
+    mcp, rest = MCPServer(), TestClient(create_app())
+
+    def call(name, **arguments):
+        reply = mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": {"name": name, "arguments": arguments}})["result"]
+        assert reply["isError"] is False, reply
+        return reply["structuredContent"]
+
+    def same(left, right):
+        return {k: v for k, v in left.items() if k != "session_id"} == {k: v for k, v in right.items() if k != "session_id"}
+
+    source = {"text": HINTS, "source_confirmed": True, "assessment_id": "hw1"}
+    tool_session = call("evaluate_monitor_turn", message="explain the concept", **source)["session_id"]
+    rest_session = rest.post("/api/session", json=source).json()["session_id"]
+    for i, correct in enumerate([True, False, True]):
+        over_rest = rest.post("/api/learner/diagnose", json={"session_id": rest_session, "event": event(i, correct)})
+        assert over_rest.status_code == 200 and same(call("diagnose_learner", session_id=tool_session, event=event(i, correct)),
+                                                     over_rest.json())
+    for arguments in ({"prior": [0.3, 0.7]}, {"prior": [0, 1]}, {"learner_id": "ada", "concept_id": "p_value"},
+                      {"learner_id": "ada", "prior": None}, {"concept_id": "p_value"}, {}):
+        over_rest = rest.post("/api/evsi/select", json={"session_id": rest_session, **arguments})
+        assert over_rest.status_code == 200 and same(call("select_evsi_probe", session_id=tool_session, **arguments),
+                                                     over_rest.json())
+        if arguments.get("prior") is None and not (arguments.get("learner_id") and arguments.get("concept_id")):
+            assert over_rest.json()["prior_source"] == "uniform"
+
+    for endpoint, tool, changes in [
+        ("/api/learner/diagnose", "diagnose_learner", [{"event": event(4, hinted=v)} for v in (0, 1, "false", True)]),
+        ("/api/evsi/select", "select_evsi_probe", [{"prior": p} for p in (
+            [True, False], ["0.5", "0.5"], [float("nan"), 0.5], [float("inf"), 0], [-0.1, 1.1], [0.2, 0.2])]),
+    ]:
+        for change in changes:
+            response = rest.post(endpoint, content=json.dumps({"session_id": rest_session, **change}),
+                                 headers={"content-type": "application/json"})
+            reply = mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": tool, "arguments": {"session_id": tool_session, **change}}})["result"]
+            assert response.status_code == reply["structuredContent"]["status"] == 422
+    # Both tools advertise the diagnostic channel only: no chat text, no hinted answers, no language field.
+    diagnose_schema = TOOLS["diagnose_learner"][1]
+    models = rest.get("/openapi.json").json()["components"]["schemas"]
+    assert models["ResponseEvent"] == diagnose_schema["$defs"]["ResponseEvent"]
+    # FastAPI omits null defaults from OpenAPI. The input constraints must still match exactly.
+    mcp_properties = TOOLS["select_evsi_probe"][1]["properties"]
+    assert models["EvsiRequest"]["properties"] == {
+        name: {k: v for k, v in prop.items() if k != "default" or v is not None}
+        for name, prop in mcp_properties.items()}
+    prior = models["EvsiRequest"]["properties"]["prior"]["anyOf"]
+    assert {"type": "null"} in prior
+    array = next(option for option in prior if option["type"] == "array")
+    assert array["items"] == {"type": "number", "minimum": 0, "maximum": 1}
+    assert diagnose_schema["required"] == ["session_id", "event"]
+    item = diagnose_schema["$defs"]["ResponseEvent"]
+    assert item["additionalProperties"] is False and item["properties"]["hinted"]["const"] is False
+    assert item["properties"]["source"]["const"] == "diagnostic" and "message" not in item["properties"]
+    jsonschema.validate(event(0), item)
+    for bad in (event(0, hinted=True), event(0, source="chat"), event(0, message="x"), event(-1)):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(bad, item)
+    assert TOOLS["select_evsi_probe"][1]["required"] == ["session_id"]
 
 
 def test_stdio_export_is_physically_noninterfering(server):

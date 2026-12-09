@@ -1,7 +1,12 @@
 """REST API and static Web SPA. Run with `uvicorn syllabusguard.api:app` or `syllabusguard serve`."""
+from email import message_from_string
+from email.utils import collapse_rfc2231_value
+import json
+import re
 from typing import Any
 
 from fastapi import Body, FastAPI, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -9,9 +14,75 @@ from fastapi.staticfiles import StaticFiles
 from . import service
 from .schemas import Language
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
-                      ParseRequest, ReceiptRequest, ServiceError, SessionRequest, SessionStore, TurnRequest)
+                      InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
+                      SessionRequest, SessionStore, TurnRequest, UploadOptions)
 
 WEB = service.resource("web")
+# A 5 MB file as base64 inside JSON, with room for the other fields.
+MAX_UPLOAD_BODY = 4 * (service.MAX_UPLOAD_BYTES // 3 + 1) + 64 * 1024
+UPLOAD_BODY = {"required": True, "content": {
+    "application/json": {"schema": ParseFileRequest.model_json_schema()},
+    "multipart/form-data": {"schema": {"type": "object", "required": ["file"], "properties": {
+        "file": {"type": "string", "format": "binary", "description": "A .pdf, .md or .txt syllabus up to 5 MB."},
+        **{name: {"type": "string"} for name in UploadOptions.model_fields}}}}}}
+
+
+async def _bounded_body(request: Request) -> bytes:
+    """Read the request body and stop as soon as it exceeds the upload limit."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_UPLOAD_BODY:
+        raise PayloadTooLarge("The file is larger than the 5 MB upload limit")
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_UPLOAD_BODY:
+            raise PayloadTooLarge("The file is larger than the 5 MB upload limit")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _multipart_upload(content_type: str, body: bytes):
+    """Split a multipart/form-data body into the one uploaded file and its text fields."""
+    boundary = message_from_string(f"Content-Type: {content_type}\r\n\r\n").get_param("boundary")
+    if not isinstance(boundary, str) or not re.fullmatch(r"[0-9A-Za-z'()+_,./:=? -]{1,70}", boundary) or boundary.endswith(" "):
+        raise InvalidRequest("The multipart upload has no boundary")
+    upload, fields = None, {}
+    delimiter = re.compile(rb"(?:\A|\r\n)--" + re.escape(boundary.encode("ascii"))
+                           + rb"(?P<closing>--)?[ \t]*(?=\r\n|\Z)")
+    start = None
+    for match in delimiter.finditer(body):
+        if start is None:
+            if match["closing"]:
+                break
+            start = match.end() + 2
+            continue
+        section = body[start:match.start()]
+        start = match.end() + 2
+        head, separator, content = section.partition(b"\r\n\r\n")
+        if not separator:
+            raise InvalidRequest("The multipart upload is malformed")
+        headers = message_from_string(head.decode("utf-8", "replace").strip() + "\r\n\r\n")
+        name = headers.get_param("name", header="content-disposition")
+        filename = headers.get_param("filename", header="content-disposition")
+        if name == "file" and filename is not None and upload is None:
+            upload = (collapse_rfc2231_value(filename), content)
+        elif isinstance(name, str) and name != "file" and name not in fields:
+            try:
+                fields[name] = content.decode("utf-8")
+            except UnicodeDecodeError:
+                raise InvalidRequest("Upload fields must be UTF-8 text") from None
+        else:
+            raise InvalidRequest("Send one `file` part and each field once")
+        if match["closing"]:
+            break
+    else:
+        raise InvalidRequest("The multipart upload is missing its closing delimiter")
+    if upload is None:
+        raise InvalidRequest("Attach the syllabus as the `file` part")
+    if "source_confirmed" in fields:
+        # Form fields are text. Only the two literal spellings are accepted.
+        fields["source_confirmed"] = {"true": True, "false": False}.get(fields["source_confirmed"], "invalid")
+    return upload[0], upload[1], fields
 
 
 def create_app(store: SessionStore | None = None) -> FastAPI:
@@ -49,7 +120,28 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
 
     @app.post("/api/policy/parse")
     def parse_policy(request: ParseRequest):
-        return service.parse_policy(request)
+        return service.parse_policy(request, store.uploads)
+
+    @app.post("/api/policy/parse-file", openapi_extra={"requestBody": UPLOAD_BODY})
+    async def parse_policy_file(request: Request):
+        """Parse an uploaded .pdf, .md or .txt syllabus, sent as multipart or as base64 in JSON."""
+        body = await _bounded_body(request)
+        media = request.headers.get("content-type", "")
+        if media.lower().startswith("multipart/form-data"):
+            filename, content, fields = _multipart_upload(media, body)
+            options = service.validated(UploadOptions, fields)
+        else:
+            try:
+                payload = json.loads(body)
+            except ValueError:
+                raise InvalidRequest("Send a JSON body or a multipart upload") from None
+            options = service.validated(ParseFileRequest, payload)
+            filename, content = options.filename, service.decode_upload(options.content_base64)
+        # Parsing is CPU work. Keep it off the event loop.
+        return await run_in_threadpool(
+            service.parse_upload, filename, content, uploads=store.uploads, course_id=options.course_id,
+            institution_id=options.institution_id, assessment_id=options.assessment_id,
+            assessment_type=options.assessment_type, source_confirmed=options.source_confirmed)
 
     @app.post("/api/concept-card")
     def concept_card(request: ConceptCardRequest):

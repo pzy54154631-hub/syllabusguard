@@ -1,7 +1,7 @@
 """Wire contracts. Omitted optional keys differ from explicit JSON null."""
 from typing import Annotated, Literal, get_args
 
-from pydantic import AfterValidator, ConfigDict, Field, StrictBool, StrictInt, StrictFloat, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, StrictBool, StrictInt, StrictFloat, field_validator, model_validator
 try:
     from pydantic import MISSING
 except ImportError:  # Pydantic 2.12 and 2.13
@@ -18,6 +18,7 @@ Assessment = Literal["homework", "lab", "quiz", "exam", "project", "essay", "dis
 Obligation = Literal["disclose_ai_use", "cite_prompts", "keep_audit_log", "confirm_with_instructor"]
 Language = Literal["en_only", "en_with_zh_glossary", "bilingual_bridge"]
 ConceptID = Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
+Probability = Annotated[StrictFloat, Field(ge=0, le=1, allow_inf_nan=False)]
 
 
 def registered_concept(value: str) -> str:
@@ -108,6 +109,13 @@ class ResponseEvent(Record):
     correct: StrictBool
     source: Literal["diagnostic"] = "diagnostic"
     hinted: Literal[False] = False
+
+    @field_validator("hinted", mode="before")
+    @classmethod
+    def unhinted_only(cls, value):
+        if value is not False:
+            raise ValueError("Diagnostic answers must be unhinted")
+        return value
 
 
 class Preferences(Record):

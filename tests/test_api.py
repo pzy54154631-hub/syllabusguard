@@ -1,5 +1,10 @@
+import base64
+from datetime import date
 import json
 from pathlib import Path
+import re
+import shutil
+import subprocess
 
 import jsonschema
 import pytest
@@ -22,6 +27,11 @@ PROFILE = dict(schema_version="1.0.0", created_at="2025-01-01T10:00:00Z", expire
 # Assembled at run time so the source tree never contains the phrases the repository lint rejects.
 OVERCLAIM = "prohibited_solutions" + "_emitted"
 BANNED_UI_STRINGS = ["Generated" + " by", OVERCLAIM, "job_readiness" + "_percent", "employment" + "_probability"]
+SCHOOL_PACKS = ["cu_boulder", "uiuc", "umich", "uw_madison"]
+PACK_FACTS = {"honor_code_url", "lms", "calendar", "f1_min_undergrad_credits", "gateway_courses", "transfer_specific_notes"}
+UPLOAD = "/api/policy/parse-file"
+PAGE_ONE = "STAT 2600 Syllabus\n\nAI Policy: AI guiding questions and conceptual explanations are permitted for homework."
+PAGE_TWO = "Any AI assistance must be disclosed in your submission.\nNever use AI for final answers on homework."
 
 
 @pytest.fixture()
@@ -54,6 +64,30 @@ def diagnose(client, session_id, sequence, correct=True, concept_id="rank_nullit
     return client.post("/api/learner/diagnose", json={"session_id": session_id, "event": event})
 
 
+def pdf_bytes(*pages, password=None):
+    import pymupdf
+    with pymupdf.open() as document:
+        for text in pages:
+            page = document.new_page()
+            if text:
+                page.insert_text((72, 90), text, fontsize=11)
+        if password:
+            return document.tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw=password, owner_pw=password)
+        return document.tobytes()
+
+
+def upload_json(client, filename, content, **options):
+    return client.post(UPLOAD, json={"filename": filename, "content_base64": base64.b64encode(content).decode("ascii"),
+                                     **options})
+
+
+def interface_text(name):
+    """Keys of one dictionary in web/app.js, read from between its marker comments."""
+    script = (ROOT / "web/app.js").read_text(encoding="utf-8")
+    block = script.split(f"// i18n:{name}-begin")[1].split(f"// i18n:{name}-end")[0]
+    return dict(re.findall(r'^\s*"([^"]+)":\s*"((?:[^"\\]|\\.)*)",?\s*$', block, flags=re.M))
+
+
 def test_health_and_module_level_app():
     body = TestClient(app).get("/health").json()
     assert body["status"] == "ok" and body["engine"] == "deterministic_offline" and body["web_ui"] is True
@@ -81,7 +115,7 @@ def test_spa_is_served_with_three_tabs_and_no_banned_strings(client):
 
 def test_school_packs_and_user_controlled_glossaries(client):
     packs = client.get("/api/school-packs").json()["school_packs"]
-    assert [p["school_id"] for p in packs] == ["cu_boulder"] and packs[0]["lms"] == "Canvas"
+    assert [p["school_id"] for p in packs] == SCHOOL_PACKS and packs[0]["lms"] == "Canvas"
     assert client.get("/api/school-packs", params={"school_id": "nowhere"}).status_code == 404
     keys = {}
     for mode in MODES:
@@ -632,3 +666,359 @@ def test_pending_approval_clarification_covers_every_abstained_action(client):
     sid = open_session(client, **source)
     coach = client.post("/api/office-hours/coach", json={"session_id": sid, "action": row["action"]}).json()
     assert coach["clarification_email"] == row["clarification_email"] == turn(client, sid, "explain")["clarification_email"]
+
+
+@pytest.mark.parametrize("school_id", SCHOOL_PACKS)
+def test_campus_packs_share_one_audited_shape(client, school_id):
+    template = json.loads((ROOT / "community/school_packs/_template.json").read_text(encoding="utf-8"))
+    stored = json.loads((ROOT / f"community/school_packs/{school_id}.json").read_text(encoding="utf-8"))
+    body = client.get("/api/school-packs", params={"school_id": school_id}).json()["school_packs"]
+    assert body == [stored] and list(stored) == list(template) and stored["school_id"] == school_id
+    assert stored["lms"] and stored["calendar"] in {"semester", "quarter"} and stored["f1_min_undergrad_credits"] >= 12
+    resources = stored["campus_resources"]
+    ids = [r["id"] for r in resources]
+    assert len(ids) == len(set(ids)) and all(re.fullmatch(r"[a-z0-9_]+", i) for i in ids)
+    assert all(set(r) == set(template["campus_resources"][0]) and r["name"] and r["when_to_recommend"] for r in resources)
+    # Every link is an https page on the university's own .edu site. The SPA renders nothing else as a link.
+    links = [stored["honor_code_url"], *(r["url"] for r in resources)]
+    assert all(re.fullmatch(r"https://[a-z0-9.-]+\.edu(/[^\s\"<>]*)?", link) for link in links), links
+    # Honor code, writing support, STEM tutoring and the international student office are all present.
+    assert {"writing", "stem_tutoring", "immigration_compliance"} <= {r["category"] for r in resources}
+    assert {c["domain"] for c in stored["gateway_courses"]} >= {"calculus", "linear_algebra", "probability_ds"}
+    assert all(set(c) == {"code", "title", "domain"} and c["code"] and c["title"] for c in stored["gateway_courses"])
+    assert stored["transfer_specific_notes"] and all(len(n) > 30 for n in stored["transfer_specific_notes"])
+    # The audit names what was fetched. It can only name things the pack contains, and never a future date.
+    audit = stored["audit"]
+    assert set(audit) == set(template["audit"]) and len(audit["method"]) > 40
+    assert date.fromisoformat(audit["checked_on"]) <= date.today()
+    assert audit["verified"] and len(audit["verified"]) == len(set(audit["verified"]))
+    assert set(audit["verified"]) <= PACK_FACTS | set(ids)
+    assert not [w for w in BANNED_UI_STRINGS if w.casefold() in json.dumps(stored).casefold()]
+
+
+def test_campus_pack_template_is_not_served_and_claims_no_audit(client):
+    template = json.loads((ROOT / "community/school_packs/_template.json").read_text(encoding="utf-8"))
+    assert template["audit"]["verified"] == [] and template["audit"]["checked_on"] == "YYYY-MM-DD"
+    assert client.get("/api/school-packs", params={"school_id": template["school_id"]}).status_code == 404
+    # Each bundled excerpt that names an institution has a pack for the campus panel to match.
+    excerpts = client.get("/api/seed-excerpts").json()["excerpts"]
+    named = {e["institution_id"] for e in excerpts if e.get("institution_id")}
+    assert "cu_boulder" in named and named & set(SCHOOL_PACKS)
+
+
+def test_upload_pdf_multipart_reports_pages_spans_and_hash(client):
+    pdf = pdf_bytes(PAGE_ONE, PAGE_TWO)
+    name = "课程大纲 STAT 2600.pdf"
+    response = client.post(UPLOAD, files={"file": (name, pdf, "application/pdf")}, data={
+        "assessment_id": "hw1", "assessment_type": "homework", "institution_id": "cu_boulder", "source_confirmed": "true"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["file"]["name"] == name and body["file"]["kind"] == "pdf" and body["file"]["bytes"] == len(pdf)
+    assert body["file"]["page_count"] == 2 and [p["page"] for p in body["pages"]] == [1, 2]
+    assert body["source_confirmed"] is True and body["excerpt_id"] is None
+    policy, text = body["policy"], body["extracted_text"]
+    schema("policy_dsl").validate(policy)
+    assert policy["institution_id"] == "cu_boulder" and policy["course_id"] == f"uploaded-{body['file']['sha256'][:12]}"
+    assert policy["policy_version"] == body["file"]["sha256"] and len(text) == body["file"]["characters"]
+    # Spans are per page. Adding the page offset finds the same quote in the text the reader is shown.
+    assert {e["page"] for e in policy["evidence"]} == {1, 2}
+    for evidence in policy["evidence"]:
+        start, end = evidence["character_span"]
+        offset = body["pages"][evidence["page"] - 1]["offset"]
+        assert text[offset + start:offset + end] == evidence["quote"]
+        assert evidence["document_id"] == name and evidence["source_hash"] == body["file"]["sha256"]
+    states = {r["action"]: (r["evidence_state"], r["decision"]) for r in body["actions"]}
+    assert states["socratic_hint"] == ("allow-supported", "allow") and states["direct_solution"] == ("deny-supported", "deny")
+    assert states["code_generation"] == ("unknown", "abstain") and body["needs_clarification"]
+    assert body["effective_actions"] == ["concept_explanation", "socratic_hint"]
+    # The same bytes sent as base64 JSON produce the same report.
+    repeated = upload_json(client, name, pdf, assessment_id="hw1", assessment_type="homework",
+                           institution_id="cu_boulder", source_confirmed=True).json()
+    assert repeated.pop("upload_id") != body.pop("upload_id")
+    assert repeated == body
+
+
+@pytest.mark.parametrize("filename,kind", [("policy.md", "markdown"), ("POLICY.MARKDOWN", "markdown"), ("policy.txt", "text")])
+def test_upload_markdown_and_text_match_pasted_text(client, filename, kind):
+    text = "# MATH 9\n\nAI study planning is allowed. Never use AI for final answers on exams.\n"
+    body = upload_json(client, filename, text.encode("utf-8"), assessment_id="hw1", source_confirmed=True).json()
+    assert body["file"]["kind"] == kind and body["file"]["page_count"] == 1 and body["extracted_text"] == text
+    pasted = client.post("/api/policy/parse", json={"text": text, "assessment_id": "hw1", "source_confirmed": True}).json()
+    # Evidence identifiers carry the document name. Every ruling is the same as for the pasted text.
+    rulings = lambda report: [{k: v for k, v in row.items() if k != "evidence_ids"} for row in report["actions"]]
+    assert rulings(body) == rulings(pasted) and body["effective_actions"] == pasted["effective_actions"] == ["study_planning"]
+    assert [e["character_span"] for e in body["policy"]["evidence"]] == [e["character_span"] for e in pasted["policy"]["evidence"]]
+    assert body["policy"]["policy_version"] == pasted["policy"]["policy_version"] == body["file"]["sha256"]
+    multipart = client.post(UPLOAD, files={"file": (filename, text.encode("utf-8"))},
+                            data={"assessment_id": "hw1", "source_confirmed": "true"}).json()
+    assert multipart.pop("upload_id") != body.pop("upload_id")
+    assert multipart == body
+    # A byte-order mark is not part of the text, and Chinese policy text survives the round trip.
+    chinese = "\ufeffAI study planning is allowed. 课程允许使用 AI 制定学习计划。".encode("utf-8")
+    marked = upload_json(client, filename, chinese, source_confirmed=True).json()
+    assert marked["extracted_text"].startswith("AI study") and "学习计划" in marked["extracted_text"]
+
+
+def test_upload_is_a_preview_until_the_source_is_confirmed(client):
+    pdf = pdf_bytes(PAGE_ONE, PAGE_TWO)
+    for response in (client.post(UPLOAD, files={"file": ("s.pdf", pdf)}, data={"assessment_id": "hw1"}),
+                     client.post(UPLOAD, files={"file": ("s.pdf", pdf)},
+                                 data={"assessment_id": "hw1", "source_confirmed": "false"}),
+                     upload_json(client, "s.pdf", pdf, assessment_id="hw1")):
+        body = response.json()
+        assert response.status_code == 200 and body["source_confirmed"] is False
+        # The quotes are shown for review, but nothing is permitted or prohibited on their strength.
+        assert body["effective_actions"] == [] and {r["decision"] for r in body["actions"]} == {"abstain"}
+        assert {r["evidence_state"] for r in body["actions"]} == {"unknown"}
+        assert body["policy"]["evidence"] and {e["extraction_status"] for e in body["policy"]["evidence"]} == {"unknown"}
+        assert "permitted for homework" in body["extracted_text"]
+        schema("policy_dsl").validate(body["policy"])
+
+
+@pytest.mark.parametrize("filename,content,status", [
+    ("syllabus.docx", b"PK\x03\x04 PRIVATE", 415), ("syllabus", b"AI is allowed. PRIVATE", 415),
+    ("syllabus.pdf.exe", b"MZ PRIVATE", 415), ("syllabus.pdf", b"AI is allowed. PRIVATE", 422),
+    ("syllabus.txt", b"\xff\xfe\x00PRIVATE", 422), ("syllabus.txt", b"%PDF-1.7\x00\x01PRIVATE", 422),
+    ("syllabus.md", b"  \n\t", 422), ("syllabus.txt", b"", 422),
+])
+def test_upload_rejects_wrong_types_and_unreadable_files(client, filename, content, status):
+    responses = [client.post(UPLOAD, files={"file": (filename, content)}, data={"source_confirmed": "true"})]
+    if content:
+        responses.append(upload_json(client, filename, content, source_confirmed=True))
+    for response in responses:
+        assert response.status_code == status, response.text
+        # A refusal is one fixed sentence. It never repeats the file's name or contents.
+        detail = response.json()["detail"]
+        assert isinstance(detail, str) and "PRIVATE" not in detail and "syllabus." not in detail
+
+
+def test_upload_rejects_locked_scanned_and_oversized_files(client):
+    assert client.post(UPLOAD, files={"file": ("locked.pdf", pdf_bytes(PAGE_ONE, password="pw"))}).status_code == 422
+    scanned = client.post(UPLOAD, files={"file": ("scan.pdf", pdf_bytes(""))})
+    assert scanned.status_code == 422 and "OCR" in scanned.json()["detail"]
+    limit = 5 * 1024 * 1024
+    exact = client.post(UPLOAD, files={"file": ("big.txt", b"a" * 150_000)})
+    assert exact.status_code == 200 and exact.json()["file"]["bytes"] == 150_000
+    assert client.post(UPLOAD, files={"file": ("long.txt", b"AI is ok. " * 30_000)}).status_code == 413
+    for response in (client.post(UPLOAD, files={"file": ("big.txt", b"a" * (limit + 1))}),
+                     upload_json(client, "big.txt", b"a" * (limit + 1)),
+                     client.post(UPLOAD, content=b"x" * (8 * 1024 * 1024), headers={"content-type": "application/json"})):
+        assert response.status_code == 413 and "5 MB" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("payload", [
+    {"filename": "a.txt"}, {"content_base64": "QUk="}, {"filename": "a.txt", "content_base64": "not base64!"},
+    {"filename": "a.txt", "content_base64": "QUk=", "path": "C:/secret"}, {"filename": "", "content_base64": "QUk="},
+    {"filename": "a.txt", "content_base64": "QUk=", "source_confirmed": "true"},
+    {"filename": "a.txt", "content_base64": "QUk=", "assessment_type": "pop_quiz"}, [], "text",
+])
+def test_upload_rejects_malformed_json_requests(client, payload):
+    assert client.post(UPLOAD, json=payload).status_code == 422
+
+
+def test_upload_rejects_malformed_multipart_and_never_trusts_the_filename(client):
+    text = b"AI study planning is allowed."
+    assert client.post(UPLOAD, content=b"hello", headers={"content-type": "text/plain"}).status_code == 422
+    assert client.post(UPLOAD, content=b"{broken", headers={"content-type": "application/json"}).status_code == 422
+    assert client.post(UPLOAD, data={"assessment_id": "hw1"}, files={"other": ("a.txt", text)}).status_code == 422
+    assert client.post(UPLOAD, files={"file": ("a.txt", text)}, data={"source_confirmed": "yes"}).status_code == 422
+    assert client.post(UPLOAD, files={"file": ("a.txt", text)}, data={"shell": "rm"}).status_code == 422
+    assert client.post(UPLOAD, files=[("file", ("a.txt", text)), ("file", ("b.txt", text))]).status_code == 422
+    # A path in the filename is reduced to its last component, and is only ever a label.
+    for hostile, shown in (("../../etc/passwd.txt", "passwd.txt"), ("C:\\Users\\x\\evil<script>.md", "evil_script_.md")):
+        body = upload_json(client, hostile, text, source_confirmed=True).json()
+        assert body["file"]["name"] == shown and body["policy"]["evidence"][0]["document_id"] == shown
+    # The endpoint is documented with both transports, and an upload opens no session and spends no budget.
+    documented = client.get("/openapi.json").json()["paths"][UPLOAD]["post"]["requestBody"]["content"]
+    assert set(documented) == {"application/json", "multipart/form-data"}
+    assert "session_id" not in upload_json(client, "a.txt", text, source_confirmed=True).json()
+
+
+def test_upload_leaves_no_temporary_files(client, tmp_path, monkeypatch):
+    import tempfile
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    before = set(tmp_path.iterdir())
+    assert client.post(UPLOAD, files={"file": ("s.pdf", pdf_bytes(PAGE_ONE, PAGE_TWO))}).status_code == 200
+    assert client.post(UPLOAD, files={"file": ("s.pdf", b"%PDF-1.7 broken")}).status_code == 422
+    assert set(tmp_path.iterdir()) == before
+
+
+def test_pdf_confirmation_keeps_source_through_receipt_and_concurrent_uploads(client):
+    from concurrent.futures import ThreadPoolExecutor
+    from hashlib import sha256
+
+    pdf = pdf_bytes(PAGE_ONE, PAGE_TWO)
+    name = "a" * 118 + ".pdf"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        previews = list(pool.map(lambda _: upload_json(client, name, pdf).json(), range(2)))
+    for preview in previews:
+        assert preview["file"]["name"].endswith(".pdf") and len(preview["file"]["name"]) <= 120
+        source = dict(upload_id=preview["upload_id"], assessment_id="hw1", assessment_type="homework", source_confirmed=True)
+        confirmed = client.post("/api/policy/parse", json=source).json()
+        assert confirmed["effective_actions"]
+        session = open_session(client, **source)
+        receipt = client.post("/api/disclosure/receipt", json={"session_id": session}).json()["receipt"]
+        assert receipt["policy_evidence"] == confirmed["policy"]["evidence"]
+        assert {e["page"] for e in receipt["policy_evidence"]} == {1, 2}
+        for e in receipt["policy_evidence"]:
+            assert e["document_id"] == preview["file"]["name"]
+            assert e["source_hash"] == sha256(pdf).hexdigest()
+        mismatch = client.post("/api/policy/parse", json={**source, "text": "edited source"})
+        assert mismatch.status_code == 422 and "edited source" not in mismatch.text
+
+
+def test_upload_references_expire_in_lru_order(client):
+    client.app.state.sessions.uploads.capacity = 2
+    def upload():
+        return upload_json(client, "course.txt", HINTS.encode()).json()["upload_id"]
+    def read(key):
+        return client.post("/api/policy/parse", json={"upload_id": key})
+    first, second = upload(), upload()
+    assert read(first).status_code == 200
+    third = upload()
+    assert read(second).status_code == 404
+    assert read(first).status_code == read(third).status_code == 200
+
+
+def test_pdf_worker_checks_limits_before_requesting_next_page(monkeypatch):
+    from syllabusguard import _pdf_worker as worker
+
+    class Document:
+        needs_pass = False
+        page_count = 2
+
+        def __iter__(self):
+            assert self.page_count <= worker.MAX_PDF_PAGES
+            yield self
+            pytest.fail("Extraction continued beyond the character budget")
+
+        def get_text(self):
+            return "first page"
+
+    monkeypatch.setattr(worker, "MAX_UPLOAD_TEXT_CHARS", 5)
+    for limit in (1, 2):
+        monkeypatch.setattr(worker, "MAX_PDF_PAGES", limit)
+        with pytest.raises(worker.DocumentBudgetExceeded):
+            worker.extract_pages(Document())
+
+
+def test_pdf_worker_timeout_and_page_limit_return_same_fixed_413(client, monkeypatch):
+    from syllabusguard import _pdf_worker, policy_parser
+    over = upload_json(client, "private.pdf", pdf_bytes(*([""] * (_pdf_worker.MAX_PDF_PAGES + 1))))
+    monkeypatch.setattr(policy_parser, "PDF_TIMEOUT", 0)
+    timed = upload_json(client, "private.pdf", pdf_bytes(PAGE_ONE))
+    assert timed.status_code == over.status_code == 413
+    assert timed.json() == over.json() == {"detail": str(_pdf_worker.DocumentBudgetExceeded())}
+
+
+@pytest.mark.parametrize("extension", ["md", "txt"])
+def test_decoded_text_budget_precedes_parsing(client, monkeypatch, extension):
+    from syllabusguard import policy_parser
+    monkeypatch.setattr(policy_parser, "MAX_UPLOAD_TEXT_CHARS", 4)
+    monkeypatch.setattr(policy_parser, "_parse", lambda *args: pytest.fail("Over-budget text reached the parser"))
+    response = upload_json(client, "private." + extension, "五个中文字".encode())
+    assert response.status_code == 413
+    assert response.json() == {"detail": str(policy_parser.DocumentBudgetExceeded())}
+
+
+@pytest.mark.parametrize("budget", ["MAX_EXTRACTED_RULES", "MAX_CONFLICTS"])
+def test_policy_expansion_budgets_apply_to_uploads_and_text(client, monkeypatch, budget):
+    from syllabusguard import policy_parser
+    text = "AI guiding questions are permitted. AI guiding questions are prohibited."
+    monkeypatch.setattr(policy_parser, budget, 1 if budget == "MAX_EXTRACTED_RULES" else 0)
+    for response in (upload_json(client, "private.md", text.encode()),
+                     client.post("/api/policy/parse", json={"text": text}),
+                     client.post("/api/session", json={"text": text, "assessment_id": "hw1"})):
+        assert response.status_code == 413
+        assert response.json() == {"detail": str(policy_parser.DocumentBudgetExceeded())}
+
+
+def test_unbounded_single_clause_and_repeated_submit_tokens_finish_fast(client):
+    from time import monotonic
+    from syllabusguard import policy_parser
+
+    crafted_long = ("submit " * 250 + " but ") * 20
+    assert len(crafted_long) > policy_parser.MAX_CLAUSE_CHARS
+    crafted_near_cap = ("submit " * 22 + " but ") * 10
+    assert len(crafted_near_cap) <= policy_parser.MAX_CLAUSE_CHARS
+    started = monotonic()
+    for payload in (crafted_long, crafted_near_cap):
+        for response in (upload_json(client, "private.txt", payload.encode()),
+                         client.post("/api/policy/parse", json={"text": payload})):
+            assert response.status_code == 200
+            assert response.json()["effective_actions"] == []
+    assert monotonic() - started < 1.0
+
+
+def test_multipart_requires_complete_delimiter_lines(client):
+    headers = {"Content-Type": "multipart/form-data; boundary=example"}
+    head = b'--example\r\nContent-Disposition: form-data; name="file"; filename="course.txt"\r\n\r\n'
+    text = b"Class notes\r\n--example-other\r\n--example--continued"
+    for tail in (b"", b"\r\n--example-", b"\r\n--example--incomplete\r\n"):
+        response = client.post(UPLOAD, content=head + text + tail, headers=headers)
+        assert response.status_code == 422
+        assert response.json() == {"detail": "The multipart upload is missing its closing delimiter"}
+    valid = client.post(UPLOAD, content=head + text + b"\r\n--example--\r\n", headers=headers)
+    assert valid.status_code == 200 and valid.json()["extracted_text"] == text.decode()
+
+
+def test_campus_pack_audit_corrections(client):
+    packs = {p["school_id"]: p for p in client.get("/api/school-packs").json()["school_packs"]}
+    illinois = " ".join(packs["uiuc"]["transfer_specific_notes"]).lower()
+    assert all(s in illinois for s in ("student code", "45", "las", "60", "confirm", "college"))
+    assert "does not cap" not in illinois and "no transfer cap" not in illinois
+    wisconsin = " ".join(packs["uw_madison"]["transfer_specific_notes"]).lower()
+    assert all(s in wisconsin for s in ("12 credits", "iss-approved", "reduced course load"))
+    assert next(c["title"] for c in packs["cu_boulder"]["gateway_courses"] if c["code"] == "STAT 3400") == "Applied Regression"
+
+
+def test_spa_ships_upload_theme_language_and_demo_controls(client):
+    page = client.get("/").text
+    for needle in ('id="syllabus-file"', 'accept=".pdf,.md,.markdown,.txt', "Upload Syllabus (.pdf / .md / .txt)",
+                   'id="ui-language-toggle"', 'name="ui-language" value="en-US"', 'name="ui-language" value="zh-CN"',
+                   'id="theme-toggle"', 'name="theme" value="light"', 'name="theme" value="dark"',
+                   "Run 3-Turn Cumulative Leak Interception Demo", 'id="campus-drawer"', 'id="trajectory-plot"',
+                   'id="decision-bar"', 'id="receipt-md-copy"', 'id="receipt-json"', 'rel="icon"'):
+        assert needle in page, needle
+    script = client.get("/app.js").text
+    for needle in ("/api/policy/parse-file", "/api/school-packs", "syllabusguard.ui_language", "syllabusguard.theme",
+                   "syllabusguard.language_mode"):
+        assert needle in script, needle
+    # A link can open a tab or a sample. It can no longer send turns or record check-ins on the reader's behalf.
+    assert 'params.get("play")' not in script and "play=1" not in script and "play=1" not in page
+    styles = client.get("/styles.css").text
+    assert '[data-theme="dark"]' in styles and "prefers-color-scheme: dark" in styles
+    assert "prefers-reduced-motion" in styles and "url(" not in styles and "@import" not in styles
+
+
+def test_interface_text_is_complete_in_both_languages(client):
+    english, chinese = interface_text("en"), interface_text("zh")
+    page = client.get("/").text
+    static = set(re.findall(r'data-i18n="([^"]+)"', page))
+    for attrs in re.findall(r'data-i18n-attr="([^"]+)"', page):
+        static |= {pair.split(":", 1)[1] for pair in attrs.split(";") if pair}
+    assert len(english) > 150 and len(static) > 60
+    # Every string the page or the script can show has a Chinese counterpart, and nothing is left over.
+    assert set(chinese) == set(english) | static
+    script = (ROOT / "web/app.js").read_text(encoding="utf-8")
+    used = set(re.findall(r'\bt\("([a-z0-9_.]+)"', script))
+    assert used and used <= set(english) | static, sorted(used - set(english) - static)
+    for key, text in chinese.items():
+        assert text.strip(), key
+        # Placeholders survive translation.
+        source = english.get(key)
+        if source is not None:
+            assert sorted(re.findall(r"\{(\w+)\}", text)) == sorted(re.findall(r"\{(\w+)\}", source)), key
+    assert sum(any("\u4e00" <= c <= "\u9fff" for c in v) for v in chinese.values()) > 0.9 * len(chinese)
+    assert not [w for w in BANNED_UI_STRINGS if w.casefold() in json.dumps(chinese, ensure_ascii=False).casefold()]
+
+
+def test_spa_script_parses_and_its_node_tests_pass():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is not installed")
+    checked = subprocess.run([node, "--check", str(ROOT / "web/app.js")], capture_output=True, text=True, timeout=60)
+    assert checked.returncode == 0, checked.stderr
+    ran = subprocess.run([node, "--test", str(ROOT / "tests/export_consent.test.cjs")], capture_output=True,
+                         text=True, encoding="utf-8", timeout=120)
+    assert ran.returncode == 0, ran.stdout[-3000:] + ran.stderr[-1000:]

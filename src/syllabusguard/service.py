@@ -3,6 +3,8 @@
 Every front end calls the same functions, so a ruling cannot depend on the transport.
 Sessions are owned by the serving process. Clients hold an opaque identifier only.
 """
+import base64
+import binascii
 from collections import OrderedDict
 from contextlib import closing, contextmanager
 from copy import deepcopy
@@ -13,6 +15,7 @@ import hashlib
 from importlib import metadata
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path
 import secrets
@@ -30,9 +33,9 @@ from .llm_client import STEPS
 from .office_hours import PROCEDURAL_QUESTION, clarification_email, coach_question
 from .reference_monitor import ComponentLedger
 from .policy_dsl import PRODUCT_CHARTER, resolve
-from .policy_parser import parse_text
+from .policy_parser import DocumentBudgetExceeded, MAX_UPLOAD_TEXT_CHARS, decode_pages, parse_pages, parse_text
 from .schemas import (Action, Assessment, ConceptID, Language, PolicyDSL, PublicConceptID, PublicConceptHandoff,
-                      ResponseEvent, SharedProfileImport)
+                      Probability, ResponseEvent, SharedProfileImport)
 from .tutor_agent import TutorAgent
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,6 +57,9 @@ FEATURED = {
 DEMO_ASSESSMENT_TYPES = {"conditional_ds_with_disclosure": "lab", "contradictory_syllabus_clauses": "lab",
                          "assignment_override_exception": "project"}
 # What the export boundary holds back. The exporter never receives these values.
+# Uploaded syllabus files. The text limit matches what a pasted syllabus may hold.
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+UPLOAD_KINDS = {".pdf": "pdf", ".md": "markdown", ".markdown": "markdown", ".txt": "text"}
 NEVER_EXPORTED = ("homework and assignment text", "syllabus clauses and policy evidence", "student submissions",
                   "grades", "BKT and PFA mastery estimates", "chat turns and monitor decisions",
                   "disclosure receipts")
@@ -85,6 +91,14 @@ class Conflict(ServiceError):
     status = 409
 
 
+class PayloadTooLarge(ServiceError):
+    status = 413
+
+
+class UnsupportedMedia(ServiceError):
+    status = 415
+
+
 class ContractBreach(ServiceError):
     """The service produced something its own export contract forbids. Nothing is released."""
     status = 500
@@ -105,8 +119,9 @@ class Wire(BaseModel):
 
 
 class PolicySource(Wire):
-    """Either pasted syllabus text or the identifier of a bundled seed excerpt."""
-    text: str | None = Field(None, min_length=1, max_length=200_000)
+    """Pasted text, a bundled excerpt, or an opaque reference to an uploaded document."""
+    text: str | None = Field(None, min_length=1, max_length=MAX_UPLOAD_TEXT_CHARS)
+    upload_id: str | None = Field(None, min_length=1, max_length=120)
     excerpt_id: str | None = Field(None, max_length=120)
     course_id: str | None = Field(None, max_length=120)
     institution_id: str | None = Field(None, max_length=120)
@@ -117,6 +132,21 @@ class PolicySource(Wire):
 
 class ParseRequest(PolicySource):
     pass
+
+
+class UploadOptions(Wire):
+    """Context sent with an uploaded syllabus file."""
+    course_id: str | None = Field(None, max_length=120)
+    institution_id: str | None = Field(None, max_length=120)
+    assessment_id: str | None = Field(None, max_length=120)
+    assessment_type: Assessment | None = None
+    source_confirmed: StrictBool = False
+
+
+class ParseFileRequest(UploadOptions):
+    """A syllabus file carried as base64 in JSON. A multipart upload sends the same fields."""
+    filename: str = Field(min_length=1, max_length=255)
+    content_base64: str = Field(min_length=1)
 
 
 class LearnerPolicySource(PolicySource):
@@ -147,14 +177,15 @@ class DiagnoseRequest(Wire):
 
 class EvsiRequest(Wire):
     session_id: str
-    prior: list[float] | None = Field(None, min_length=2, max_length=2)
-    learner_id: str | None = None
-    concept_id: ConceptID | None = None
+    prior: list[Probability] | None = Field(None, min_length=2, max_length=2, description=(
+        "Two probabilities summing to 1. With an omitted or null prior, supply both learner_id and "
+        "concept_id to derive BKT mastery. Omitting either identifier gives a uniform prior."))
+    learner_id: str | None = Field(None, description="Together with concept_id, selects mastery for an omitted prior.")
+    concept_id: ConceptID | None = Field(None, description="Together with learner_id, selects mastery for an omitted prior.")
 
     @model_validator(mode="after")
     def _distribution(self):
-        if self.prior is not None and (any(not 0 <= p <= 1 for p in self.prior)
-                                       or abs(sum(self.prior) - 1) > 1e-6):
+        if self.prior is not None and abs(sum(self.prior) - 1) > 1e-6:
             raise ValueError("prior must hold two probabilities that sum to 1")
         return self
 
@@ -170,7 +201,7 @@ class CoachRequest(PolicySource):
 
     @model_validator(mode="after")
     def _something_to_draft(self):
-        if not (self.question or self.session_id or self.text or self.excerpt_id):
+        if not (self.question or self.session_id or self.text or self.excerpt_id or self.upload_id):
             raise ValueError("Provide a question to coach, or a syllabus to draft a clarification for")
         return self
 
@@ -295,7 +326,66 @@ class LoadedPolicy:
     source_confirmed: bool
 
 
-def load_policy(source: PolicySource) -> LoadedPolicy:
+@dataclass(frozen=True)
+class UploadedSource:
+    name: str
+    digest: str
+    text: str
+    offsets: tuple[int, ...]
+    course_id: str
+    institution_id: str | None
+
+    def pages(self):
+        ends = [offset - 2 for offset in self.offsets[1:]] + [len(self.text)]
+        return [self.text[start:end] for start, end in zip(self.offsets, ends)]
+
+
+class UploadCache:
+    def __init__(self, capacity=32):
+        self.capacity = capacity
+        self.entries = OrderedDict()
+        self.lock = RLock()
+
+    def add(self, source):
+        with self.lock:
+            key = secrets.token_urlsafe(24)
+            self.entries[key] = source
+            if len(self.entries) > self.capacity:
+                self.entries.popitem(last=False)
+            return key
+
+    def get(self, key):
+        with self.lock:
+            if key not in self.entries:
+                raise NotFound("Unknown or expired upload. Upload the file again")
+            self.entries.move_to_end(key)
+            return self.entries[key]
+
+
+_service_uploads = UploadCache()
+
+
+def load_policy(source: PolicySource, uploads=_service_uploads) -> LoadedPolicy:
+    try:
+        return _load_policy(source, uploads)
+    except DocumentBudgetExceeded as error:
+        raise PayloadTooLarge(str(error)) from None
+
+
+def _load_policy(source, uploads):
+    if source.upload_id is not None:
+        if source.excerpt_id is not None:
+            raise InvalidRequest("An upload cannot be combined with a bundled excerpt")
+        upload = uploads.get(source.upload_id)
+        if source.text is not None and source.text != upload.text:
+            raise InvalidRequest("Edited text needs to be submitted as a new policy source")
+        course_id = source.course_id or upload.course_id
+        policy = parse_pages(upload.pages(), upload.digest, document_id=upload.name, course_id=course_id,
+                             institution_id=source.institution_id or upload.institution_id)
+        if not source.source_confirmed:
+            _withhold_unconfirmed(policy)
+        return LoadedPolicy(policy, course_id, source.assessment_id or "", source.assessment_type, None,
+                            source.source_confirmed)
     if (source.text is None) == (source.excerpt_id is None):
         raise InvalidRequest("Provide exactly one of `text` or `excerpt_id`")
     if source.excerpt_id is not None:
@@ -315,12 +405,17 @@ def load_policy(source: PolicySource) -> LoadedPolicy:
     policy = parse_text(text, document_id=document_id, course_id=course_id, institution_id=institution_id)
     confirmed = source.excerpt_id is not None or source.source_confirmed
     if not confirmed:
-        for rule in policy.rules:
-            rule.effect, rule.evidence_state = "abstain", "unknown"
-            rule.explicit_override_ids = []
-        for record in policy.evidence:
-            record.extraction_status = "unknown"
+        _withhold_unconfirmed(policy)
     return LoadedPolicy(policy, course_id, assessment_id, assessment_type, source.excerpt_id, confirmed)
+
+
+def _withhold_unconfirmed(policy: PolicyDSL):
+    """A source nobody has confirmed is a preview: its quotes are shown and none of its rules apply."""
+    for rule in policy.rules:
+        rule.effect, rule.evidence_state = "abstain", "unknown"
+        rule.explicit_override_ids = []
+    for record in policy.evidence:
+        record.extraction_status = "unknown"
 
 
 def policy_report(policy: PolicyDSL, assessment_id="", assessment_type=None, *, attempt=False, stage=1):
@@ -354,11 +449,81 @@ def policy_report(policy: PolicyDSL, assessment_id="", assessment_type=None, *, 
     }
 
 
-def parse_policy(request: ParseRequest):
-    loaded = load_policy(request)
+def parse_policy(request: ParseRequest, uploads=_service_uploads):
+    loaded = load_policy(request, uploads)
     report = policy_report(loaded.policy, loaded.assessment_id, loaded.assessment_type)
     report["excerpt_id"] = loaded.excerpt_id
     report["source_confirmed"] = loaded.source_confirmed
+    return report
+
+
+def decode_upload(content_base64: str) -> bytes:
+    if len(content_base64) > 4 * (MAX_UPLOAD_BYTES // 3 + 1):
+        raise PayloadTooLarge("The file is larger than the 5 MB upload limit")
+    try:
+        return base64.b64decode(content_base64, validate=True)
+    except (binascii.Error, ValueError):
+        raise InvalidRequest("`content_base64` is not valid base64") from None
+
+
+def _upload_name(filename: str) -> str:
+    """Keep a display name only. The client's path and unusual characters never reach the disk."""
+    name = re.split(r"[\\/]", filename)[-1].strip()
+    name = re.sub(r"[^\w.() -]", "_", name)
+    suffix = Path(name).suffix
+    if suffix.lower() not in UPLOAD_KINDS:
+        raise UnsupportedMedia("Upload a .pdf, .md or .txt syllabus")
+    stem = name[:-len(suffix)]
+    return stem[:120 - len(suffix)] + suffix
+
+
+def parse_upload(filename: str, content: bytes, *, uploads=_service_uploads, course_id=None, institution_id=None, assessment_id=None,
+                 assessment_type=None, source_confirmed=False):
+    """Parse an uploaded PDF, Markdown or text syllabus into the same report as pasted text.
+
+    Cache only the decoded source. An unconfirmed upload is a preview and applies no rule.
+    """
+    name = _upload_name(filename)
+    suffix = Path(name).suffix.lower()
+    kind = UPLOAD_KINDS[suffix]
+    if not content:
+        raise InvalidRequest("The uploaded file is empty")
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise PayloadTooLarge("The file is larger than the 5 MB upload limit")
+    if kind == "pdf" and b"%PDF-" not in content[:1024]:
+        raise InvalidRequest("The file is named .pdf but is not a PDF document")
+    if kind != "pdf" and b"\x00" in content:
+        raise InvalidRequest("Markdown and text uploads must be UTF-8 text")
+    digest = hashlib.sha256(content).hexdigest()
+    course_id = course_id or f"uploaded-{digest[:12]}"
+    try:
+        pages = decode_pages(content, suffix)
+        policy = parse_pages(pages, digest, document_id=name, course_id=course_id, institution_id=institution_id)
+    except DocumentBudgetExceeded as error:
+        raise PayloadTooLarge(str(error)) from None
+    except UnicodeDecodeError:
+        raise InvalidRequest("Markdown and text uploads must be UTF-8 text") from None
+    except ValueError:
+        raise InvalidRequest("The document could not be read. It may be damaged or password-protected") from None
+    text = "\n\n".join(pages)
+    if not text.strip():
+        raise InvalidRequest("No selectable text was found. A scanned PDF needs OCR first, "
+                             "or paste the policy section as text")
+    if not source_confirmed:
+        _withhold_unconfirmed(policy)
+    offsets, cursor = [], 0
+    for index, page in enumerate(pages, 1):
+        offsets.append({"page": index, "offset": cursor, "characters": len(page)})
+        cursor += len(page) + 2
+    report = policy_report(policy, assessment_id or "", assessment_type)
+    report.update(
+        upload_id=uploads.add(UploadedSource(name, digest, text, tuple(p["offset"] for p in offsets),
+                                             course_id, institution_id)),
+        excerpt_id=None, source_confirmed=bool(source_confirmed),
+        file={"name": name, "kind": kind, "bytes": len(content), "sha256": digest,
+              "page_count": len(pages), "characters": len(text)},
+        # Evidence spans index each page. `offset` places that page inside `extracted_text`.
+        pages=offsets, extracted_text=text)
     return report
 
 
@@ -441,6 +606,7 @@ class SessionStore:
     """Bounded in-memory session registry. The oldest session is evicted first."""
 
     def __init__(self, capacity=512, *, exercises=None, ledger_path=None):
+        self.uploads = UploadCache()
         self._sessions = OrderedDict()
         self._ledger_path = ledger_path
         self._exercises = dict(exercises or {})
@@ -448,7 +614,7 @@ class SessionStore:
         self._lock = RLock()
 
     def start(self, request: LearnerPolicySource, language_mode=None) -> Session:
-        loaded = load_policy(request)
+        loaded = load_policy(request, self.uploads)
         if not loaded.assessment_id:
             raise InvalidRequest("A session needs the `assessment_id` it is scoped to")
         # The exercise binding is server-owned, including for transcript replays.
@@ -477,7 +643,7 @@ class SessionStore:
     def resolve(self, request, language_mode=None) -> Session:
         """Continue the named session, or open one from the policy source in the request."""
         if request.session_id:
-            if request.text is not None or request.excerpt_id is not None:
+            if request.text is not None or request.excerpt_id is not None or request.upload_id is not None:
                 raise InvalidRequest("A session keeps its policy snapshot. Omit `text` and `excerpt_id`")
             return self.get(request.session_id)
         return self.create(request, language_mode)
@@ -533,7 +699,7 @@ def concept_card(store: SessionStore, request: ConceptCardRequest):
             card = _card(session.agent, request.concept_id)
             monitor.record_auxiliary("concept_card", card, request, before, session.agent.bilingual_mode)
             return card
-    loaded = load_policy(request)
+    loaded = load_policy(request, store.uploads)
     agent = TutorAgent(loaded.policy, loaded.assessment_id, loaded.assessment_type)
     agent.bilingual_mode = request.language_mode or "en_only"
     return _card(agent, request.concept_id)
@@ -667,8 +833,8 @@ def coach(store: SessionStore, request: CoachRequest):
                                        attempt=bool(before.verified_attempt_evidence), stage=before.assistance_stage + 1)
             monitor.record_auxiliary("office_hours", result, request, before, request.language_mode or "en_only")
             return result
-    if request.text is not None or request.excerpt_id is not None:
-        loaded = load_policy(request)
+    if request.text is not None or request.excerpt_id is not None or request.upload_id is not None:
+        loaded = load_policy(request, store.uploads)
         return reviewed_coaching(request, loaded.policy, loaded.assessment_id, loaded.assessment_type)
     return reviewed_coaching(request, None, "", None)
 

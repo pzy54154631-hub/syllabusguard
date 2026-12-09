@@ -1,0 +1,135 @@
+{
+  "school_id": "uiuc",
+  "school_name": "University of Illinois Urbana-Champaign",
+  "lms": "Canvas",
+  "calendar": "semester",
+  "f1_min_undergrad_credits": 12,
+  "honor_code_url": "https://studentcode.illinois.edu/article1/part4/1-401",
+  "campus_resources": [
+    {
+      "id": "writers_workshop",
+      "name": "Writers Workshop",
+      "category": "writing",
+      "url": "https://writersworkshop.illinois.edu/",
+      "when_to_recommend": "Feedback on academic writing at any stage, including structure, argument and citation conventions."
+    },
+    {
+      "id": "jeffries_tutoring",
+      "name": "Jeffries Center Tutoring",
+      "category": "stem_tutoring",
+      "url": "https://jeffriescenter.illinois.edu/academic-service-programs/tutoring/tutoring",
+      "when_to_recommend": "Campus tutoring that includes drop-in help for mathematics courses."
+    },
+    {
+      "id": "care",
+      "name": "Center for Academic Resources in Engineering (CARE)",
+      "category": "stem_tutoring",
+      "url": "https://care.grainger.illinois.edu/",
+      "when_to_recommend": "Academic support hub of The Grainger College of Engineering. Check its site for current tutoring and study-group schedules."
+    },
+    {
+      "id": "math_academic_support",
+      "name": "Department of Mathematics: Academic Support and Tutoring",
+      "category": "stem_tutoring",
+      "url": "https://math.illinois.edu/academics/undergraduate/academicsupport",
+      "when_to_recommend": "The department's directory of campus tutoring options. It lists services run by other units, so follow through to the one you need."
+    },
+    {
+      "id": "isss",
+      "name": "International Student and Scholar Services (ISSS)",
+      "category": "immigration_compliance",
+      "url": "https://isss.illinois.edu/",
+      "when_to_recommend": "F-1 and J-1 status questions, including the full course of study rule: 12 credit hours for undergraduates in fall and spring. Ask before dropping below full time."
+    },
+    {
+      "id": "isss_english",
+      "name": "ISSS English Language Resources",
+      "category": "english_language",
+      "url": "https://isss.illinois.edu/resources/english/",
+      "when_to_recommend": "A starting point for English language support collected for international students."
+    },
+    {
+      "id": "esl",
+      "name": "English as a Second Language (Department of Linguistics)",
+      "category": "english_language",
+      "url": "https://linguistics.illinois.edu/languages/english-second-language",
+      "when_to_recommend": "ESL courses (ESL 110, 111, 112 and 115) for admitted students. The English Placement Test decides whether one is required."
+    },
+    {
+      "id": "course_explorer",
+      "name": "Course Explorer",
+      "category": "course_planning",
+      "url": "https://courses.illinois.edu/",
+      "when_to_recommend": "Official course catalog and class schedule, for checking titles, prerequisites and section offerings before registration."
+    },
+    {
+      "id": "transferring_credit",
+      "name": "Transferring Credit (Undergraduate Admissions)",
+      "category": "transfer",
+      "url": "https://www.admissions.illinois.edu/transferring-credit/",
+      "when_to_recommend": "How transfer credit is evaluated, and how to read a Transferology estimate before you apply."
+    }
+  ],
+  "transfer_specific_notes": [
+    "Transferology shows an estimate of how a course transfers, and Illinois makes the final decision after reviewing your official transcripts. A course shown as 1-- or 2-- transfers as elective credit.",
+    "The Illinois Student Code (§ 3-801) lists a 45-hour residency minimum. LAS publishes a 60-hour minimum for students who matriculated in fall 2006 or later. These figures conflict. Confirm the requirement for your cohort with your college before planning transfer credit."
+  ],
+  "gateway_courses": [
+    {
+      "code": "MATH 221",
+      "title": "Calculus I",
+      "domain": "calculus"
+    },
+    {
+      "code": "MATH 231",
+      "title": "Calculus II",
+      "domain": "calculus"
+    },
+    {
+      "code": "MATH 241",
+      "title": "Calculus III",
+      "domain": "calculus"
+    },
+    {
+      "code": "MATH 257",
+      "title": "Linear Algebra with Computational Applications",
+      "domain": "linear_algebra"
+    },
+    {
+      "code": "STAT 107",
+      "title": "Data Science Discovery",
+      "domain": "probability_ds"
+    },
+    {
+      "code": "STAT 200",
+      "title": "Statistical Analysis",
+      "domain": "probability_ds"
+    },
+    {
+      "code": "STAT 400",
+      "title": "Statistics and Probability I",
+      "domain": "probability_ds"
+    }
+  ],
+  "audit": {
+    "checked_on": "2026-12-08",
+    "method": "Each item under `verified` was fetched from the university's own site on the date given and its page title or text was read. Anything not listed could not be fetched by an automated check (for example the site refused non-browser clients) and should be confirmed in a browser.",
+    "verified": [
+      "honor_code_url",
+      "lms",
+      "calendar",
+      "f1_min_undergrad_credits",
+      "gateway_courses",
+      "transfer_specific_notes",
+      "writers_workshop",
+      "jeffries_tutoring",
+      "care",
+      "math_academic_support",
+      "isss",
+      "isss_english",
+      "esl",
+      "course_explorer",
+      "transferring_credit"
+    ]
+  }
+}

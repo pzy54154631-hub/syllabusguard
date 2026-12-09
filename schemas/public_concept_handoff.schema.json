@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://syllabusguard.local/schemas/public_concept_handoff.schema.json",
-  "title": "Public Concept Handoff Export Schema (SyllabusGuard -> Course2Skill)",
-  "description": "Exact mirror of Course2Skill import schema. Exports ONLY coarse canonical concept IDs and user display/role preferences—zero protected coursework, syllabus clauses, student attempts, or classroom BKT mastery scores.",
+  "$id": "https://edu-oss.local/schemas/public_concept_handoff.schema.json",
+  "title": "Public Concept Handoff Schema (SyllabusGuard -> Course2Skill)",
+  "description": "Byte-identical structural mirror enforcing physical noninterference between SyllabusGuard and Course2Skill. Accepts ONLY coarse canonical concept IDs and user presentation/role preferences; rejects homework text, syllabi, grades, classroom BKT mastery priors, personality traits, GPA, budget, and visa records.",
   "type": "object",
   "additionalProperties": false,
   "required": [

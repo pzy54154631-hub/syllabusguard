@@ -9,12 +9,13 @@ const app = fs.readFileSync(path.join(__dirname, "../web/app.js"), "utf8");
 
 // Run the zero-build SPA and dispatch its real change and release handlers.
 class Element {
+  value = "";
   childNodes = [];
   selected = [];
   listeners = new Map();
   classList = { toggle() {} };
   addEventListener(name, handler) { this.listeners.set(name, handler); }
-  dispatch(name) { return this.listeners.get(name)({ target: this, currentTarget: this }); }
+  dispatch(name) { return this.listeners.get(name)({ target: this, currentTarget: this, preventDefault() {} }); }
   append(child) { this.childNodes.push(child); }
   replaceChildren(...children) { this.childNodes = children; }
   querySelectorAll() { return this.selected.map(value => ({ value })); }
@@ -23,31 +24,56 @@ class Element {
   remove() {}
 }
 
-function browser(storage = new Map(), crypto = webcrypto) {
+function browser(storage = new Map(), crypto = webcrypto, online = false) {
   const elements = new Map();
   function element(id) {
-    if (!elements.has(id)) elements.set(id, new Element());
+    if (!elements.has(id)) {
+      elements.set(id, new Element());
+      if (id === "lattice-table") elements.get(id).tBodies = [new Element()];
+    }
     return elements.get(id);
   }
   const requests = [], downloads = [], copies = [];
   function fetch(url, options) {
-    return new Promise(resolve => {
+    if (!options.body) {
+      const data = {
+        "/api/seed-excerpts": { excerpts: [{ excerpt_id: "preset", text: "Preset source", course_id: "Demo",
+          demo_assessment_id: "hw1", demo_assessment_type: "homework" }] },
+        "/api/glossaries?mode=en_only": { glossaries: [{ domain: "statistics", entries: [{ id: "p_value" }] }] },
+        "/api/school-packs": { school_packs: [] },
+      }[url];
+      assert.ok(data, url);
+      return Promise.resolve({ ok: true, json: async () => data });
+    }
+    return new Promise((resolve, reject) => {
       const body = JSON.parse(options.body);
-      const reply = (data, ok = true) => resolve({ ok, json: async () => data });
-      requests.push({ url, body, reply, preview: () => reply({ handoff: body, boundary: { never_exported: [] } }) });
+      const reply = (data, status = 200) => resolve({ ok: status < 400, status, json: async () => data });
+      requests.push({ url, body, reply, offline: () => reject(new TypeError("Failed to fetch")),
+        preview: () => reply({ handoff: body, boundary: { never_exported: [] } }) });
     });
   }
   const document = {
-    body: new Element(), getElementById: element, querySelectorAll: () => [],
-    createElement: () => new Element(), createTextNode: String,
+    body: new Element(), getElementById: element,
+    querySelectorAll: selector => selector === ".demo-trigger" ? [element("demo-trigger")] : [],
+    createElement: () => new Element(), createElementNS: () => new Element(), createTextNode: String,
   };
   vm.runInNewContext(app, {
     crypto, localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) },
-    document, Node: Element, location: { protocol: "file:" }, fetch, Blob,
-    URL: { createObjectURL(blob) { downloads.push(blob); return "blob:test"; } },
-    navigator: { clipboard: { writeText: async text => copies.push(JSON.parse(text)) } }, setTimeout() {},
+    document, Node: Element, location: { protocol: online ? "http:" : "file:", hash: "" }, fetch, Blob, URLSearchParams, btoa,
+    URL: { createObjectURL(blob) { downloads.push(blob); return "blob:test"; }, revokeObjectURL() {} },
+    navigator: { clipboard: { writeText: async text => copies.push(JSON.parse(text)) } }, setTimeout: setImmediate,
   });
-  return { element, requests, downloads, copies };
+  async function next(url, sessionId) {
+    let request;
+    for (let i = 0; i < 8 && !request; i++) {
+      await new Promise(setImmediate);
+      request = requests.find(r => !r.seen && r.url === url && (!sessionId || r.body.session_id === sessionId));
+    }
+    assert.ok(request, `Expected ${url} among ${requests.filter(r => !r.seen).map(r => r.url)}`);
+    request.seen = true;
+    return request;
+  }
+  return { element, requests, downloads, copies, next };
 }
 
 test("pending and stale previews cannot release withdrawn preferences", async () => {
@@ -87,7 +113,8 @@ test("pending and stale previews cannot release withdrawn preferences", async ()
 });
 
 test("consented imported language and mode reach the next handoff", async () => {
-  const { element, requests } = browser();
+  const storage = new Map();
+  const { element, requests } = browser(storage);
   const file = element("profile-file");
   file.files = [{ text: async () => "{}" }];
   const importing = file.dispatch("change");
@@ -100,7 +127,48 @@ test("consented imported language and mode reach the next handoff", async () => 
   requests[1].preview();
   file.files = [{ text: async () => "{private malformed content" }];
   await file.dispatch("change");
-  assert.equal(element("profile-status").textContent, "Not a valid TransferFit profile export — Invalid profile JSON.");
+  // The imported interface language now drives the page chrome and is kept for the next visit.
+  assert.equal(element("profile-status").textContent, "不是有效的 TransferFit 档案导出文件：档案 JSON 格式无效。");
+  assert.equal(storage.get("syllabusguard.ui_language"), "zh-CN");
+  assert.equal(storage.get("syllabusguard.language_mode"), "en_only");
+  assert.equal(browser(storage).element("export-ui-language").value, "zh-CN");
+});
+
+test("only a rejected profile is called an invalid export", async () => {
+  const { element, requests } = browser();
+  const file = element("profile-file"), status = element("profile-status");
+  const prefix = "Not a valid TransferFit profile export — ";
+  async function attempt(text, settle) {
+    file.files = [{ text: async () => text }];
+    const importing = file.dispatch("change");
+    await new Promise(setImmediate);
+    if (settle) settle(requests.at(-1));
+    await importing;
+    return status.textContent;
+  }
+  assert.equal(await attempt("{private malformed content"), prefix + "Invalid profile JSON.");
+  assert.equal(requests.length, 0);
+  const refused = await attempt("{}", r => r.reply({ detail: [{ loc: ["body", "gpa"], type: "extra_forbidden" }] }, 422));
+  assert.equal(refused, prefix + "gpa: extra_forbidden");
+  assert.equal(await attempt("{}", r => r.reply({ detail: "Unknown session" }, 404)), prefix + "Unknown session");
+  // A failing or unreachable server is not the reader's file being wrong.
+  assert.equal(await attempt("{}", r => r.reply(null, 503)), "The server reported an error. Try again.");
+  assert.equal(await attempt("{}", r => r.offline()), "The local server is not reachable.");
+  assert.equal(element("offline-banner").hidden, false);
+  assert.equal(requests.length, 4);
+});
+
+test("interface language, theme and concept language are stored separately", () => {
+  const storage = new Map([["syllabusguard.ui_language", "zh-CN"], ["syllabusguard.theme", "dark"]]);
+  const { element } = browser(storage);
+  assert.equal(element("export-ui-language").value, "zh-CN");
+  assert.equal(element("export-mode").textContent, "仅英文");
+  assert.equal(storage.get("syllabusguard.language_mode"), undefined);
+  assert.equal(storage.get("syllabusguard.theme"), "dark");
+  // Unknown stored values fall back to English and never reach a handoff.
+  const odd = browser(new Map([["syllabusguard.ui_language", "fr-FR"], ["syllabusguard.theme", "sepia"]]));
+  assert.equal(odd.element("export-ui-language").value, "en-US");
+  assert.equal(odd.element("export-mode").textContent, "EN Only");
 });
 
 test("learner identity persists per browser including without randomUUID", () => {
@@ -113,4 +181,228 @@ test("learner identity persists per browser including without randomUUID", () =>
   browser(other, { getRandomValues: array => webcrypto.getRandomValues(array) });
   assert.match(other.get(key), /^[a-f0-9]{32}$/);
   assert.notEqual(other.get(key), first);
+});
+
+const tick = () => new Promise(setImmediate);
+async function classroom() {
+  const b = browser(new Map(), webcrypto, true);
+  await tick();
+  return b;
+}
+function edit(b, text) {
+  b.element("syllabus-text").value = text;
+  b.element("syllabus-text").dispatch("input");
+}
+function report(name) {
+  return { policy: { course_id: name, evidence: [] }, assessment: {}, evidence_states: [], actions: [],
+    abstaining_actions: [], clarification_drafts: [], source_confirmed: true };
+}
+const ledger = { pending_obligations: [], disclosed_solution_components: [] };
+const session = id => ({ session_id: id, state: ledger, component_catalog: [], assistance_stage: 0 });
+const card = term => ({ term, glossary: {}, withheld_by_policy: [] });
+const probe = { recommended_probe: null, feasible_actions: [] };
+const turn = message => ({ state: ledger, decision: "allow", cited_evidence: [], components: [], obligations: [],
+  response: "Tutor", request_text: message, assistance_stage: 1 });
+function receipt(id) {
+  return { verifier_status: "no_turns_checked", markdown: id, json: JSON.stringify({ id }),
+    receipt: { turns: [], intercepted_attempts: [], pending_obligations: [], policy_evidence: [], auxiliary_releases: [],
+      created_at: "2026-01-01T00:00:00Z", assessment_id: id, policy_version: "hash" } };
+}
+async function acceptPolicy(b, id) {
+  (await b.next("/api/policy/parse")).reply(report(id));
+  const opening = await b.next("/api/session");
+  opening.reply(session(id));
+  (await b.next("/api/concept-card")).reply(card(id));
+  (await b.next("/api/evsi/select", id)).reply(probe);
+  await tick();
+  return opening.body;
+}
+async function active(b, id) {
+  edit(b, id);
+  const loading = b.element("parse-button").dispatch("click");
+  await acceptPolicy(b, id);
+  await loading;
+}
+async function freshReceipt(b, id) {
+  const generating = b.element("receipt-button").dispatch("click");
+  const request = await b.next("/api/disclosure/receipt");
+  assert.equal(request.body.session_id, id);
+  request.reply(receipt(id));
+  await generating;
+  assert.equal(b.element("receipt-json-copy").disabled, false);
+}
+
+test("demo turns and receipt stay with their throwaway session across a real policy switch", async () => {
+  const b = await classroom();
+  await active(b, "original");
+  await freshReceipt(b, "original");
+  const running = b.element("demo-trigger").dispatch("click");
+  const demo = await b.next("/api/session");
+  assert.match(demo.body.learner_id, /^demo-/);
+  assert.equal(b.element("syllabus-text").value, "original");
+  assert.equal(b.element("receipt-json-copy").disabled, false);
+  demo.reply(session("demo"));
+  const first = await b.next("/api/session/turn");
+  await active(b, "replacement");
+  await freshReceipt(b, "replacement");
+  for (let i = 0; i < 3; i++) {
+    const request = i === 0 ? first : await b.next("/api/session/turn");
+    assert.equal(request.body.session_id, "demo");
+    request.reply(turn(request.body.message));
+    await tick();
+  }
+  const generated = await b.next("/api/disclosure/receipt");
+  assert.equal(generated.body.session_id, "demo");
+  generated.reply(receipt("demo"));
+  await running;
+  assert.ok(b.element("demo-output").childNodes.length);
+  assert.equal(b.element("syllabus-text").value, "replacement");
+  assert.equal(b.element("chat-log").childNodes.length, 0);
+  b.element("receipt-json-copy").dispatch("click");
+  assert.deepEqual(b.copies, [{ id: "replacement" }]);
+});
+
+test("six synthetic check-ins have their own learner, session and chart", async () => {
+  const b = await classroom();
+  await active(b, "real");
+  const previousPlot = b.element("trajectory-plot").childNodes;
+  const previousProbe = b.element("probe-result").childNodes;
+  const running = b.element("diagnose-demo").dispatch("click");
+  const create = await b.next("/api/session");
+  assert.match(create.body.learner_id, /^synth-demo-/);
+  create.reply(session("synthetic"));
+  for (let i = 0; i < 6; i++) {
+    await tick();
+    const request = await b.next("/api/learner/diagnose");
+    assert.equal(request.body.session_id, "synthetic");
+    assert.equal(request.body.event.learner_id, create.body.learner_id);
+    assert.equal(request.body.event.sequence, i);
+    request.reply({ bkt: { p_correct_before: 0.5, mastery: 0.6 }, pfa: { p_correct_before: 0.5 } });
+  }
+  await running;
+  assert.ok(b.element("synthetic-output").childNodes.length);
+  assert.equal(b.element("trajectory-plot").childNodes, previousPlot);
+  assert.equal(b.element("probe-result").childNodes, previousProbe);
+  assert.equal(b.requests.filter(r => r.url === "/api/evsi/select").length, 1);
+  const manual = b.element("diagnose-correct").dispatch("click");
+  const request = await b.next("/api/learner/diagnose");
+  assert.equal(request.body.session_id, "real");
+  assert.equal(request.body.event.sequence, 0);
+  assert.notEqual(request.body.event.learner_id, create.body.learner_id);
+  request.offline();
+  await manual;
+});
+
+test("preset, confirmation and textarea changes supersede pending parses, sessions and cards", async () => {
+  const b = await classroom();
+  edit(b, "first");
+  const old = b.element("parse-button").dispatch("click");
+  const delayed = await b.next("/api/policy/parse");
+  b.element("excerpt-select").value = "preset";
+  b.element("excerpt-select").dispatch("change");
+  await acceptPolicy(b, "preset");
+  delayed.reply(report("stale parse"));
+  await old;
+  assert.equal(b.element("card-heading").textContent, "preset");
+  assert.equal(b.requests.filter(r => r.url === "/api/session").length, 1);
+
+  edit(b, "second");
+  const loading = b.element("parse-button").dispatch("click");
+  (await b.next("/api/policy/parse")).reply(report("second"));
+  const opening = await b.next("/api/session");
+  b.element("source-confirmed").checked = true;
+  b.element("source-confirmed").dispatch("change");
+  opening.reply(session("stale session"));
+  await loading;
+  assert.equal(b.element("learn-content").hidden, true);
+  const latest = b.element("parse-button").dispatch("click");
+  (await b.next("/api/policy/parse")).reply(report("second"));
+  (await b.next("/api/session")).reply(session("second"));
+  const oldCard = await b.next("/api/concept-card");
+  (await b.next("/api/evsi/select")).reply(probe);
+  edit(b, "third");
+  oldCard.reply(card("stale card"));
+  await latest;
+  assert.notEqual(b.element("card-heading").textContent, "stale card");
+});
+
+test("upload references survive confirmation and are withdrawn on the first edit", async () => {
+  const b = await classroom();
+  const file = b.element("syllabus-file");
+  file.files = [{ name: "course.pdf", size: 12, arrayBuffer: async () => new ArrayBuffer(12) }];
+  const stale = file.dispatch("change");
+  const delayed = await b.next("/api/policy/parse-file");
+  edit(b, "replacement");
+  const uploaded = { upload_id: "opaque", extracted_text: "original", file: { name: "course.pdf", page_count: 2,
+    characters: 8 }, pages: [{ offset: 0 }, { offset: 4 }] };
+  delayed.reply(uploaded);
+  await stale;
+  assert.equal(b.element("syllabus-text").value, "replacement");
+  assert.equal(b.requests.filter(r => r.url === "/api/policy/parse").length, 0);
+  const upload = file.dispatch("change");
+  (await b.next("/api/policy/parse-file")).reply(uploaded);
+  assert.equal((await acceptPolicy(b, "preview")).upload_id, "opaque");
+  await upload;
+  b.element("source-confirmed").checked = true;
+  b.element("source-confirmed").dispatch("change");
+  const confirmed = b.element("parse-button").dispatch("click");
+  const body = await acceptPolicy(b, "confirmed");
+  assert.equal(body.upload_id, "opaque");
+  assert.equal(body.source_confirmed, true);
+  await confirmed;
+  edit(b, "changed");
+  edit(b, "original");
+  const parsed = b.element("parse-button").dispatch("click");
+  const request = await b.next("/api/policy/parse");
+  assert.deepEqual(request.body, { text: "original", source_confirmed: false });
+  request.offline();
+  await parsed;
+});
+
+test("receipt exports follow the session and revision for turns, cards and coaching", async () => {
+  const b = await classroom();
+  await active(b, "real");
+  await freshReceipt(b, "real");
+  b.element("concept-select").dispatch("change");
+  assert.equal(b.element("receipt-md").disabled, true);
+  b.element("receipt-json-copy").dispatch("click");
+  assert.equal(b.copies.length, 0);
+  (await b.next("/api/concept-card")).reply(card("updated"));
+  await tick();
+  assert.equal(b.element("receipt-json-copy").disabled, true);
+  for (const kind of ["turn", "card", "coach"]) {
+    const generating = b.element("receipt-button").dispatch("click");
+    const delayed = await b.next("/api/disclosure/receipt");
+    let release;
+    if (kind === "turn") {
+      b.element("message-input").value = "question";
+      release = b.element("composer").dispatch("submit");
+      (await b.next("/api/session/turn")).reply(turn("question"));
+    } else if (kind === "card") {
+      b.element("concept-select").dispatch("change");
+      (await b.next("/api/concept-card")).reply(card("refreshed"));
+    } else {
+      b.element("coach-question").value = "Office hours?";
+      release = b.element("coach-form").dispatch("submit");
+      (await b.next("/api/office-hours/coach")).reply({ coached_question: "Question", placeholders_remaining: [] });
+    }
+    assert.equal(b.element("receipt-button").disabled, true);
+    delayed.reply(receipt("stale"));
+    await Promise.all([generating, release]);
+    await tick();
+    for (const id of ["receipt-md", "receipt-json", "receipt-md-copy", "receipt-json-copy"]) {
+      assert.equal(b.element(id).disabled, true);
+      b.element(id).dispatch("click");
+    }
+    assert.equal(b.downloads.length + b.copies.length, 0);
+    await freshReceipt(b, "real");
+  }
+  const old = b.element("receipt-button").dispatch("click");
+  const pending = await b.next("/api/disclosure/receipt");
+  await active(b, "new");
+  await freshReceipt(b, "new");
+  pending.reply(receipt("real"));
+  await old;
+  b.element("receipt-json-copy").dispatch("click");
+  assert.deepEqual(b.copies, [{ id: "new" }]);
 });
