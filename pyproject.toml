@@ -8,7 +8,7 @@ version = "0.1.0"
 requires-python = ">=3.11"
 description = "Evidence-grounded academic policy monitoring and classroom diagnostics"
 dependencies = ["pydantic>=2.12,<3", "numpy", "scipy", "PyMuPDF", "httpx", "rfc3339-validator",
-                "fastapi", "uvicorn", "typer", "jsonschema"]
+                "fastapi", "uvicorn", "typer", "jsonschema", "anyio>=4.1"]
 
 [project.optional-dependencies]
 eval = ["pytest", "jsonschema", "matplotlib"]

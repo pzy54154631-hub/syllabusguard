@@ -29,17 +29,16 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, 
 from .disclosure import create_receipt, render_receipt
 from .glossaries import COMMUNITY, lookup, school_pack
 from .learner_models import PFA, ConstrainedBKT
-from .llm_client import STEPS
+from .llm_client import STEPS, OpenAICompatibleClient, ProviderError
 from .office_hours import PROCEDURAL_QUESTION, clarification_email, coach_question
 from .reference_monitor import ComponentLedger
 from .policy_dsl import PRODUCT_CHARTER, resolve
 from .policy_parser import DocumentBudgetExceeded, MAX_UPLOAD_TEXT_CHARS, decode_pages, parse_pages, parse_text
-from .schemas import (Action, Assessment, ConceptID, Language, PolicyDSL, PublicConceptID, PublicConceptHandoff,
+from .schemas import (ACTION_ORDER, Action, Assessment, ConceptID, Language, PolicyDSL, PublicConceptID, PublicConceptHandoff,
                       Probability, ResponseEvent, SharedProfileImport)
-from .tutor_agent import TutorAgent
+from .tutor_agent import TutorAgent, reviewed_card
 
 ROOT = Path(__file__).resolve().parents[2]
-ACTION_ORDER = get_args(Action)
 EVIDENCE_STATES = ("unknown", "allow-supported", "deny-supported", "conflicting")
 LANGUAGE_MODES = get_args(Language)
 UILanguage = Literal["en-US", "zh-CN"]
@@ -552,6 +551,7 @@ class Session:
     excerpt_id: str | None
     created_at: str
     source_confirmed: bool
+    learner_id: str | None = None
     diagnostic_counts: dict = field(default_factory=dict)
     lock: RLock = field(default_factory=RLock)
 
@@ -623,7 +623,9 @@ class SessionStore:
         key = (learner_id, loaded.course_id, loaded.assessment_id, exercise_id)
         path = self._ledger_path or os.environ.get("SYLLABUSGUARD_LEDGER_PATH")
         ledger = SQLiteComponentLedger(Path(path) if path else Path.home() / ".syllabusguard" / "ledger.sqlite3", key)
-        return _new_session(loaded, language_mode, ledger=ledger, exercise=exercise)
+        session = _new_session(loaded, language_mode, ledger=ledger, exercise=exercise)
+        session.learner_id = learner_id
+        return session
 
     def create(self, request: LearnerPolicySource, language_mode=None) -> Session:
         session = self.start(request, language_mode)
@@ -669,9 +671,36 @@ def session_snapshot(session: Session):
             "state": state.model_dump(mode="json"),
             "assistance_stage": state.assistance_stage,
             "component_catalog": list(STEPS),
+            "agent_endpoint": "/api/agent/turn",
             "turn_count": len(turns),
             "intercepted_turns": [i for i, t in enumerate(turns, 1) if t.decision != "allow"],
         }
+
+
+def provider_client(headers, settings=None):
+    if headers.get("x-llm-mode") == "offline":
+        return None
+    supplied = settings.model_dump(exclude_none=True) if settings else {}
+    for key, header in (("base_url", "x-llm-base-url"), ("model", "x-llm-model"), ("api_key", "x-llm-api-key")):
+        if header in headers:
+            supplied[key] = headers[header]
+    if supplied:
+        if not supplied.get("base_url") or not supplied.get("model"):
+            raise ProviderError("A provider URL and model are required.")
+        client = OpenAICompatibleClient(**supplied, use_env=False)
+    elif os.getenv("SYLLABUSGUARD_MODEL"):
+        client = OpenAICompatibleClient()
+    else:
+        return None
+    return client
+
+
+def agent_turn(store, request, client):
+    from .agent_runtime import NeuroSymbolicTutorAgent
+    content = [request.message, request.learner_id or "", request.concept_id or "", *(h.content for h in request.history)]
+    if client and client.api_key and any(client.api_key in value for value in content):
+        raise InvalidRequest("Credentials cannot be included in tutor content.")
+    return NeuroSymbolicTutorAgent(store.get(request.session_id), client).turn(request)
 
 
 def _glossary_entry(concept_id, mode):
@@ -714,8 +743,16 @@ def run_turn(session: Session, message, language_mode=None, concept_id=None):
         monitor = agent.monitor
         with monitor.release_lock:
             before = monitor.state
-            card = _card(agent, concept_id) if concept_id else None
+            if concept_id:
+                _glossary_entry(concept_id, agent.bilingual_mode)
             trace = agent.learn(message)
+            card = None
+            if trace.decision == "allow" and concept_id:
+                permissions = [resolve(agent.policy, action, before.assessment_id, monitor.assessment_type,
+                                       attempt=bool(before.verified_attempt_evidence),
+                                       stage=before.assistance_stage + 1).decision == "allow"
+                               for action in ("concept_explanation", "bilingual_terminology", "socratic_hint")]
+                card = reviewed_card(concept_id, agent.bilingual_mode, *permissions).model_dump(mode="json")
             state = monitor.state
         quotes = {e.evidence_id: e for e in agent.policy.evidence}
         ruling = {"action": trace.action, "decision": trace.decision, "reason": trace.reason,

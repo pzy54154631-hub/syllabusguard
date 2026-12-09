@@ -63,6 +63,8 @@ pip install -e ".[eval]"
 # 1. Launch local FastAPI server + zero-build bilingual Light/Dark Web SPA (works completely offline without API keys)
 uvicorn syllabusguard.api:app --reload
 # Open http://127.0.0.1:8000 for PDF/MD/TXT syllabus upload, EN/中文 & Light/Dark toggles,
+# the Neuro-Symbolic Monitor-Wrapped Socratic Tutor Agent (BYOK presets for OpenAI, DeepSeek,
+# Qwen, Kimi, GLM, OpenRouter, Gemini, local Ollama + 19-concept contextual offline tutor),
 # 4 campus support packs (CU Boulder, UMich, UW-Madison, UIUC), live BKT vs PFA mastery trajectory SVG,
 # an isolated 1-click 3-turn cumulative leak interception demo, and verifiable Markdown/JSON receipts.
 
@@ -70,7 +72,7 @@ uvicorn syllabusguard.api:app --reload
 syllabusguard --help
 python -m syllabusguard.mcp_server
 
-# 3. Verify all 300 Python & browser-contract tests + reproducible benchmarks
+# 3. Verify all 372 Python & browser-contract tests + reproducible benchmarks
 pytest -q
 python -m eval.run_guardrail_benchmark
 python -m eval.run_learner_benchmark

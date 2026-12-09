@@ -22,9 +22,11 @@ class Element {
   setAttribute(name, value) { this[name] = value; }
   click() {}
   remove() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; this.listeners.get("close")?.(); }
 }
 
-function browser(storage = new Map(), crypto = webcrypto, online = false) {
+function browser(storage = new Map(), crypto = webcrypto, online = false, tabStorage = new Map()) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) {
@@ -41,6 +43,7 @@ function browser(storage = new Map(), crypto = webcrypto, online = false) {
           demo_assessment_id: "hw1", demo_assessment_type: "homework" }] },
         "/api/glossaries?mode=en_only": { glossaries: [{ domain: "statistics", entries: [{ id: "p_value" }] }] },
         "/api/school-packs": { school_packs: [] },
+        "/api/agent/status": { configured: false, model: null, host: null },
       }[url];
       assert.ok(data, url);
       return Promise.resolve({ ok: true, json: async () => data });
@@ -48,7 +51,7 @@ function browser(storage = new Map(), crypto = webcrypto, online = false) {
     return new Promise((resolve, reject) => {
       const body = JSON.parse(options.body);
       const reply = (data, status = 200) => resolve({ ok: status < 400, status, json: async () => data });
-      requests.push({ url, body, reply, offline: () => reject(new TypeError("Failed to fetch")),
+      requests.push({ url, body, reply, headers: options.headers, offline: () => reject(new TypeError("Failed to fetch")),
         preview: () => reply({ handoff: body, boundary: { never_exported: [] } }) });
     });
   }
@@ -59,6 +62,7 @@ function browser(storage = new Map(), crypto = webcrypto, online = false) {
   };
   vm.runInNewContext(app, {
     crypto, localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) },
+    sessionStorage: { getItem: k => tabStorage.get(k), setItem: (k, v) => tabStorage.set(k, v) },
     document, Node: Element, location: { protocol: online ? "http:" : "file:", hash: "" }, fetch, Blob, URLSearchParams, btoa,
     URL: { createObjectURL(blob) { downloads.push(blob); return "blob:test"; }, revokeObjectURL() {} },
     navigator: { clipboard: { writeText: async text => copies.push(JSON.parse(text)) } }, setTimeout: setImmediate,
@@ -208,10 +212,10 @@ function receipt(id) {
     receipt: { turns: [], intercepted_attempts: [], pending_obligations: [], policy_evidence: [], auxiliary_releases: [],
       created_at: "2026-01-01T00:00:00Z", assessment_id: id, policy_version: "hash" } };
 }
-async function acceptPolicy(b, id) {
+async function acceptPolicy(b, id, features = {}) {
   (await b.next("/api/policy/parse")).reply(report(id));
   const opening = await b.next("/api/session");
-  opening.reply(session(id));
+  opening.reply({ ...session(id), ...features });
   (await b.next("/api/concept-card")).reply(card(id));
   (await b.next("/api/evsi/select", id)).reply(probe);
   await tick();
@@ -231,6 +235,119 @@ async function freshReceipt(b, id) {
   await generating;
   assert.equal(b.element("receipt-json-copy").disabled, false);
 }
+
+test("agent credentials stay in tab storage and only accompany provider requests", async () => {
+  const storage = new Map(), tab = new Map();
+  const b = browser(storage, webcrypto, true, tab);
+  await tick();
+  b.element("agent-settings").dispatch("click");
+  b.element("agent-provider").value = "Ollama";
+  b.element("agent-provider").dispatch("change");
+  b.element("agent-key").value = "tab-secret";
+  const probing = b.element("agent-test").dispatch("click");
+  const probeRequest = await b.next("/api/agent/test-connection");
+  assert.equal(probeRequest.headers["X-LLM-API-Key"], "tab-secret");
+  assert.deepEqual(probeRequest.body, {});
+  probeRequest.reply({ ok: true, latency_ms: 12 });
+  await probing;
+  b.element("agent-save").dispatch("click");
+  assert.equal(JSON.parse(tab.get("syllabusguard.llm.session.v1")).key, "tab-secret");
+  assert.ok(!JSON.stringify([...storage]).includes("tab-secret"));
+  assert.equal(b.element("agent-key").value, "");
+  edit(b, "classroom");
+  const loading = b.element("parse-button").dispatch("click");
+  await acceptPolicy(b, "active", { agent_endpoint: "/api/agent/turn" });
+  await loading;
+  for (const message of ["Explain Bayes", "Explain the prior"]) {
+    b.element("message-input").value = message;
+    const sending = b.element("composer").dispatch("submit");
+    const sent = await b.next("/api/agent/turn");
+    assert.equal(sent.headers["X-LLM-Model"], "llama3.2");
+    assert.equal(sent.headers["X-LLM-API-Key"], "tab-secret");
+    assert.equal(sent.body.history.length, message === "Explain Bayes" ? 0 : 2);
+    sent.reply({ ...turn(message), verification_status: "verified_llm", tool_trace: [] });
+    await sending;
+  }
+  const unrelated = b.requests.filter(r => !r.url.startsWith("/api/agent/"));
+  assert.ok(unrelated.every(r => !r.headers["X-LLM-API-Key"]));
+  b.element("agent-settings").dispatch("click");
+  b.element("agent-provider").value = "offline";
+  b.element("agent-provider").dispatch("change");
+  b.element("agent-save").dispatch("click");
+  assert.ok(!tab.get("syllabusguard.llm.session.v1").includes("tab-secret"));
+});
+
+test("a session switch accepts its first send and ignores the old turn's completion", async () => {
+  const b = await classroom();
+  await active(b, "old");
+  const send = message => {
+    b.element("message-input").value = message;
+    return b.element("composer").dispatch("submit");
+  };
+  const first = send("old question");
+  const oldRequest = await b.next("/api/session/turn", "old");
+  await active(b, "new");
+  const second = send("new question");
+  const newRequest = await b.next("/api/session/turn", "new");
+  oldRequest.reply(turn("old question"));
+  await first;
+  assert.equal(b.element("chat-log").childNodes.length, 0);
+  await send("duplicate while pending");
+  assert.equal(b.requests.filter(r => r.url === "/api/session/turn").length, 2);
+  newRequest.reply(turn("new question"));
+  await second;
+  assert.equal(b.element("chat-log").childNodes.length, 1);
+});
+
+test("hosted presets fill their endpoint and model, and invalid headers stay in the dialog", async () => {
+  const tab = new Map();
+  const b = browser(new Map(), webcrypto, true, tab);
+  await tick();
+  b.element("agent-settings").dispatch("click");
+  for (const [preset, url, model] of [
+    ["DeepSeek", "https://api.deepseek.com", "deepseek-flash"],
+    ["Qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"],
+    ["Moonshot", "https://api.moonshot.cn/v1", "moonshot-v1-8k"],
+    ["Zhipu", "https://open.bigmodel.cn/api/paas/v4", "glm-4-plus"],
+  ]) {
+    b.element("agent-provider").value = preset;
+    b.element("agent-provider").dispatch("change");
+    assert.equal(b.element("agent-url").value, url);
+    assert.equal(b.element("agent-model").value, model);
+  }
+  b.element("offline-banner").hidden = true;
+  for (const [field, value] of [["agent-key", "私钥"], ["agent-key", "line\nbreak"], ["agent-model", "模型"]]) {
+    const previous = b.element(field).value;
+    b.element(field).value = value;
+    for (const button of ["agent-test", "agent-save"]) {
+      await b.element(button).dispatch("click");
+      assert.match(b.element("agent-feedback").textContent, /printable ASCII/);
+    }
+    b.element(field).value = previous;
+  }
+  assert.equal(b.element("agent-modal").open, true);
+  assert.equal(tab.size, 0);
+  assert.ok(b.requests.every(r => r.url !== "/api/agent/test-connection"));
+  assert.equal(b.element("offline-banner").hidden, true);
+});
+
+test("an oversized provider reply displays the same reviewed turn that the server recorded", async () => {
+  const b = await classroom();
+  edit(b, "policy");
+  const loading = b.element("parse-button").dispatch("click");
+  await acceptPolicy(b, "active", { agent_endpoint: "/api/agent/turn" });
+  await loading;
+  b.element("message-input").value = "Explain Bayes";
+  const sending = b.element("composer").dispatch("submit");
+  const request = await b.next("/api/agent/turn");
+  request.reply({ detail: "Provider response exceeded the size limit.", turn: {
+    ...turn("Explain Bayes"), session_id: "active", verification_status: "provider_response_too_large",
+    llm_draft_intercepted: true, tool_trace: [],
+  } }, 502);
+  await sending;
+  assert.equal(b.element("message-input").value, "");
+  assert.match(JSON.stringify(b.element("chat-log").childNodes), /Provider reply exceeded 256 KiB/);
+});
 
 test("demo turns and receipt stay with their throwaway session across a real policy switch", async () => {
   const b = await classroom();

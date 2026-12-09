@@ -4,6 +4,7 @@ from email.utils import collapse_rfc2231_value
 import json
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import Body, FastAPI, Query, Request
 from fastapi.concurrency import run_in_threadpool
@@ -12,7 +13,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import service
-from .schemas import Language
+from .llm_client import ProviderError, ProviderResponseTooLarge
+from .schemas import AgentTurnRequest, Language, ProviderSettings
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
                       InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
                       SessionRequest, SessionStore, TurnRequest, UploadOptions)
@@ -92,7 +94,9 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
     app.state.sessions = store
 
     @app.exception_handler(RequestValidationError)
-    async def invalid_request(_: Request, error: RequestValidationError):
+    async def invalid_request(request: Request, error: RequestValidationError):
+        if request.url.path.startswith("/api/agent/"):
+            return JSONResponse({"detail": "Invalid agent request."}, status_code=422)
         return JSONResponse({"detail": service.safe_errors(error.errors())}, status_code=422)
 
     @app.exception_handler(ServiceError)
@@ -151,10 +155,42 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
     def open_session(request: SessionRequest):
         return service.session_snapshot(store.create(request, request.language_mode))
 
+    @app.post("/api/tutor/turn")
     @app.post("/api/session/turn")
     def session_turn(request: TurnRequest):
         session = store.resolve(request, request.language_mode)
         return service.run_turn(session, request.message, request.language_mode, request.concept_id)
+
+    @app.exception_handler(ProviderError)
+    async def provider_error(_: Request, error: ProviderError):
+        if isinstance(error, ProviderResponseTooLarge):
+            return JSONResponse({"ok": False, "detail": error.public_message}, status_code=502)
+        return JSONResponse({"ok": False, "detail": "Check provider settings and connectivity."}, status_code=422)
+
+    @app.get("/api/agent/status")
+    def agent_status():
+        try:
+            client = service.provider_client({})
+        except ProviderError:
+            client = None
+        return {"configured": bool(client), "model": client.model if client else None,
+                "host": urlsplit(client.base_url).hostname if client else None}
+
+    @app.post("/api/agent/test-connection")
+    def test_connection(request: Request, settings: ProviderSettings | None = None):
+        client = service.provider_client(request.headers, settings)
+        if client is None:
+            raise ProviderError("Provider configuration required.")
+        return client.test_connection()
+
+    @app.post("/api/agent/turn")
+    def agent_turn(request: Request, body: AgentTurnRequest):
+        # DNS and provider I/O belong on the allowed side of the monitor.
+        turn = service.agent_turn(store, body, service.provider_client(request.headers))
+        if turn["verification_status"] == "provider_response_too_large":
+            # Include the reviewed turn already recorded in the disclosure receipt.
+            return JSONResponse({"detail": ProviderResponseTooLarge.public_message, "turn": turn}, status_code=502)
+        return turn
 
     @app.post("/api/learner/diagnose")
     def learner_diagnose(request: DiagnoseRequest):

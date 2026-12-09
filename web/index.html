@@ -21,6 +21,7 @@
         </div>
       </div>
       <div class="utility" role="group" aria-label="Interface preferences" data-i18n-attr="aria-label:ui.preferences">
+        <button class="agent-pill" type="button" id="agent-settings" aria-haspopup="dialog" aria-controls="agent-modal" data-i18n="agent.offline">Offline Contextual Agent</button>
         <fieldset class="segmented compact" id="ui-language-toggle">
           <legend data-i18n="ui.language">Interface</legend>
           <label><input type="radio" name="ui-language" value="en-US"><span class="seg" lang="en">EN</span></label>
@@ -58,7 +59,7 @@
           <h2 id="source-heading" data-i18n="source.heading">Course syllabus</h2>
         </header>
         <div class="panel-body">
-          <p class="hint" data-i18n="source.hint">Load a sample syllabus with one click, upload a file, or paste your own text. Everything runs on the local deterministic engine: no API key and no network calls.</p>
+          <p class="hint" data-i18n="source.hint">Load a sample, upload a syllabus, or paste its text. The local monitor resolves the rules for your assessment.</p>
 
           <h3 data-i18n="source.samples">Sample syllabi</h3>
           <div class="chip-list" id="featured-excerpts" aria-label="Featured sample syllabi" data-i18n-attr="aria-label:source.samples.aria"></div>
@@ -368,6 +369,37 @@
       </div>
     </section>
   </main>
+
+  <dialog class="modal agent-modal" id="agent-modal" aria-labelledby="agent-title">
+    <form method="dialog" class="modal-head">
+      <h2 id="agent-title" data-i18n="agent.settings">AI Agent Settings</h2>
+      <button class="button ghost" data-i18n="action.close">Close</button>
+    </form>
+    <p class="hint" data-i18n="agent.disclosure">Live mode sends permitted turns, recent conversation and relevant policy evidence to your provider. The Reference Monitor verifies every model reply before display.</p>
+    <label class="field"><span data-i18n="agent.provider">Provider</span>
+      <select id="agent-provider">
+        <option value="server" data-i18n="agent.server">Server default</option>
+        <option value="offline" data-i18n="agent.offline">Offline Contextual Agent</option>
+        <option>OpenAI</option><option>DeepSeek</option><option>OpenRouter</option><option>Gemini</option>
+        <option value="Qwen" data-i18n="agent.qwen">Qwen / DashScope</option>
+        <option value="Moonshot" data-i18n="agent.moonshot">Moonshot Kimi</option>
+        <option value="Zhipu" data-i18n="agent.zhipu">Zhipu GLM</option>
+        <option value="Ollama" data-i18n="agent.ollama">Local Ollama</option>
+        <option value="custom" data-i18n="agent.custom">Custom</option>
+      </select>
+    </label>
+    <fieldset class="agent-fields" id="agent-fields">
+      <label class="field"><span data-i18n="agent.url">Base URL</span><input id="agent-url" type="url" spellcheck="false" autocomplete="off"></label>
+      <label class="field"><span data-i18n="agent.model">Model ID</span><input id="agent-model" spellcheck="false" autocomplete="off"></label>
+      <label class="field"><span data-i18n="agent.key">API key</span><input id="agent-key" type="password" autocomplete="off"></label>
+      <small class="hint" data-i18n="agent.keynote">Your key is kept in this browser tab for the session.</small>
+    </fieldset>
+    <p id="agent-feedback" role="status" aria-live="polite"></p>
+    <div class="button-row">
+      <button class="button" id="agent-test" type="button" data-i18n="agent.test">Test Connection</button>
+      <button class="button primary" id="agent-save" type="button" data-i18n="agent.save">Use settings</button>
+    </div>
+  </dialog>
 
   <dialog class="modal" id="export-modal" aria-labelledby="export-modal-title">
     <form method="dialog" class="modal-head">

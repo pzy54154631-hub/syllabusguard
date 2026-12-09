@@ -22,6 +22,22 @@
   }
 
   const LEARNER = browserLearnerId();
+  const PROVIDER_KEY = "syllabusguard.llm.session.v1";
+  const presets = {
+    OpenAI: ["https://api.openai.com/v1", "gpt-4o-mini"],
+    DeepSeek: ["https://api.deepseek.com", "deepseek-flash"],
+    Qwen: ["https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"],
+    Moonshot: ["https://api.moonshot.cn/v1", "moonshot-v1-8k"],
+    Zhipu: ["https://open.bigmodel.cn/api/paas/v4", "glm-4-plus"],
+    OpenRouter: ["https://openrouter.ai/api/v1", "openai/gpt-4o-mini"],
+    Gemini: ["https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-hydrogen"],
+    Ollama: ["http://localhost:11434/v1", "llama3.2"], custom: ["", ""],
+  };
+  let provider = { preset: "server" }, serverModel = null, probeSequence = 0;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PROVIDER_KEY));
+    if (saved && (Object.hasOwn(presets, saved.preset) || saved.preset === "offline")) provider = saved;
+  } catch { /* Tab storage may be unavailable. */ }
   let exportPreviewSeq = 0;
   const MODE_KEY = "syllabusguard.language_mode";
   const UI_KEY = "syllabusguard.ui_language";
@@ -82,6 +98,46 @@
 
   // i18n:en-begin
   const EN = {
+    "agent.policy_counts": "{allow} allowed, {deny} denied, {abstain} unresolved or conditional",
+    "agent.concept_result": "Reviewed card for {term}",
+    "agent.mastery_result": "BKT estimate {percent}%",
+    "agent.campus_result": "{count} matched resources",
+    "agent.settings": "AI Agent Settings",
+    "agent.offline": "Offline Contextual Agent",
+    "agent.live": "Live LLM Agent · {model}",
+    "agent.server": "Server default",
+    "agent.ollama": "Local Ollama",
+    "agent.qwen": "Qwen / DashScope",
+    "agent.moonshot": "Moonshot Kimi",
+    "agent.zhipu": "Zhipu GLM",
+    "agent.headerChars": "Use printable ASCII characters in the provider URL, model ID and API key.",
+    "agent.provider_response_too_large": "Provider reply exceeded 256 KiB. Showing the reviewed fallback.",
+    "agent.custom": "Custom",
+    "agent.provider": "Provider",
+    "agent.url": "Base URL",
+    "agent.model": "Model ID",
+    "agent.key": "API key",
+    "agent.keynote": "Your key is kept in this browser tab for the session.",
+    "agent.disclosure": "Live mode sends permitted turns, recent conversation and relevant policy evidence to your provider. The Reference Monitor verifies every model reply before display.",
+    "agent.test": "Test Connection",
+    "agent.testing": "Testing connection…",
+    "agent.success": "Connected · {ms} ms",
+    "agent.fail": "Check the provider URL, model and credentials.",
+    "agent.save": "Use settings",
+    "agent.trace": "Agent Tool & Policy Trace",
+    "agent.scoped_result": "Permitted",
+    "agent.unavailable_in_scope": "Unavailable in this assessment",
+    "agent.inspect_effective_policy": "Inspect assessment policy",
+    "agent.lookup_bilingual_concept": "Look up concept terminology",
+    "agent.check_mastery_and_evsi": "Read mastery and next diagnostic",
+    "agent.draft_office_hours_question": "Prepare office hours question",
+    "agent.lookup_campus_support": "Find campus support",
+    "agent.unknown_tool": "Unregistered tool",
+    "agent.verified_llm": "Monitor Verified LLM",
+    "agent.llm_retry_verified": "Monitor Verified LLM · revised draft",
+    "agent.llm_intercepted_fallback": "LLM Draft Intercepted → Safe Fallback",
+    "agent.gated": "Reference Monitor",
+    "agent.no_calls": "No tool calls for this turn.",
     "doc.title": "SyllabusGuard · Syllabus AI policy monitor and Socratic study agent",
     "mode.en_only": "EN Only",
     "mode.en_with_zh_glossary": "EN + ZH Glossary",
@@ -373,6 +429,46 @@
 
   // i18n:zh-begin
   const ZH = {
+    "agent.policy_counts": "允许 {allow} 项，禁止 {deny} 项，未明确或有条件 {abstain} 项",
+    "agent.concept_result": "已核对的概念卡：{term}",
+    "agent.mastery_result": "BKT 掌握度估计为 {percent}%",
+    "agent.campus_result": "匹配到 {count} 项校园资源",
+    "agent.settings": "AI 导师设置",
+    "agent.offline": "离线上下文导师",
+    "agent.live": "在线模型导师 · {model}",
+    "agent.server": "服务器默认配置",
+    "agent.ollama": "本机 Ollama",
+    "agent.qwen": "通义千问 / 百炼 DashScope",
+    "agent.moonshot": "月之暗面 Kimi",
+    "agent.zhipu": "智谱 GLM",
+    "agent.headerChars": "服务地址、模型标识和 API 密钥只能包含可打印的 ASCII 字符。",
+    "agent.provider_response_too_large": "服务商回复超过 256 KiB，已显示审核过的备用回复。",
+    "agent.custom": "自定义",
+    "agent.provider": "模型提供方",
+    "agent.url": "服务地址",
+    "agent.model": "模型标识",
+    "agent.key": "API 密钥",
+    "agent.keynote": "密钥仅在当前浏览器标签页的会话期间保存。",
+    "agent.disclosure": "在线模式会将获准的提问、近期对话及相关大纲依据发送给模型提供方。每条模型回复都经过引用监视器的确定性验证后才会显示。",
+    "agent.test": "测试连接",
+    "agent.testing": "正在测试连接…",
+    "agent.success": "已连接 · {ms} 毫秒",
+    "agent.fail": "请检查服务地址、模型标识和密钥。",
+    "agent.save": "应用设置",
+    "agent.trace": "导师工具与政策记录",
+    "agent.scoped_result": "政策允许",
+    "agent.unavailable_in_scope": "本次评估不可用",
+    "agent.inspect_effective_policy": "查看评估政策",
+    "agent.lookup_bilingual_concept": "查询概念术语",
+    "agent.check_mastery_and_evsi": "查看掌握度及下一项诊断",
+    "agent.draft_office_hours_question": "准备答疑问题",
+    "agent.lookup_campus_support": "查找校园支持",
+    "agent.unknown_tool": "未注册工具",
+    "agent.verified_llm": "监视器已验证模型回复",
+    "agent.llm_retry_verified": "监视器已验证修订后的模型回复",
+    "agent.llm_intercepted_fallback": "模型草稿已拦截 → 安全回复",
+    "agent.gated": "引用监视器",
+    "agent.no_calls": "本轮没有调用工具。",
     "doc.title": "SyllabusGuard · 课程大纲 AI 政策监控与苏格拉底式学习助手",
     "skip": "跳到概念卡片",
     "tagline": "课程大纲 AI 政策监控、苏格拉底式学习助手与双语课堂桥梁",
@@ -391,7 +487,7 @@
     "offline.open": "然后打开",
     "source.eyebrow": "第 1 步 · 政策来源",
     "source.heading": "课程大纲",
-    "source.hint": "一键载入示例大纲、上传文件，或粘贴你自己的文本。全部在本机的确定性引擎上运行：不需要 API 密钥，也不会联网。",
+    "source.hint": "载入示例、上传大纲或粘贴文本。本地监视器将解析本次评估适用的规则。",
     "source.samples": "示例大纲",
     "source.samples.aria": "精选示例大纲",
     "source.samples.note": "这些是为测试编写的示意性大纲片段，并非摘自正式课程文件。",
@@ -878,9 +974,9 @@
     }
   }
 
-  async function api(path, body) {
+  async function api(path, body, headers = {}) {
     const options = body === undefined ? {} : {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
     };
     let response;
     try {
@@ -890,11 +986,15 @@
       throw new ApiError(0, null);
     }
     const data = await response.json().catch(() => null);
+    if (path === "/api/agent/turn" && response.status === 502
+        && data?.turn?.verification_status === "provider_response_too_large"
+        && data.turn.session_id === body.session_id) return data.turn;
     if (!response.ok) throw new ApiError(response.status, data && data.detail);
     return data;
   }
 
   function describe(error) {
+    if (error instanceof ProviderSettingsError) return t(error.message);
     if (error instanceof ApiError && error.status === 0) return t("error.offline");
     const detail = error && error.detail;
     if (Array.isArray(detail)) {
@@ -1027,6 +1127,7 @@
 
   function renderAll() {
     applyStatic();
+    renderAgentPill();
     for (const [id, status] of Object.entries(statuses)) $(id).textContent = status.say();
     $("export-mode").textContent = modeLabel(state.mode);
     renderExcerpts();
@@ -1508,7 +1609,7 @@
     const request = ++state.sessionRequest;
     const current = () => snapshot.current() && request === state.sessionRequest;
     Object.assign(state, {
-      sessionId: null, session: null, sessionError: null, turns: [], turnErrors: [], sequence: 0,
+      sessionId: null, session: null, sessionError: null, turns: [], turnErrors: [], sequence: 0, busy: false,
       diagnoses: {}, history: {}, probe: null, card: null, coach: null, pendingReleases: 0,
     });
     invalidateReceipt();
@@ -1572,6 +1673,14 @@
       h("div", { class: "bubble tutor" }, h("span", { class: "who" }, turn.intercepted ? t("turn.monitor") : t("turn.tutor")), turn.response,
         !turn.intercepted && turn.concept_card && turn.concept_card.glossary.zh_term
           ? h("p", { class: "bridge-line", lang: "zh-Hans" }, `${turn.concept_card.term} · ${turn.concept_card.glossary.zh_term}`) : null),
+      turn.verification_status ? h("div", { class: "agent-verification" },
+        badge(turn.llm_draft_intercepted ? "abstain" : "allow", turn.intercepted ? t("agent.gated")
+          : turn.verification_status === "offline_contextual_tutor" ? t("agent.offline")
+          : label("agent", turn.verification_status)),
+        h("details", null, h("summary", null, t("agent.trace")),
+          turn.tool_trace.length ? h("ul", null, turn.tool_trace.map((tool) =>
+            h("li", null, label("agent", tool.name), " · ", t(`agent.${tool.summary}`, tool.facts))))
+            : h("p", null, t("agent.no_calls")))) : null,
       turn.clarification_email ? h("details", null, h("summary", null, t("turn.clarify")),
         h("pre", { tabindex: "0" }, turn.clarification_email)) : null,
       turn.office_hours ? h("details", null, h("summary", null, t("turn.office")),
@@ -1597,25 +1706,30 @@
     const text = message.trim();
     if (!text || !state.sessionId || state.busy) return null;
     state.busy = true;
+    const generation = state.sessionRequest;
     const sessionId = state.sessionId;
     let turn;
     try {
-      turn = await sessionRelease("/api/session/turn", {
-        session_id: sessionId, message: text, language_mode: state.mode, concept_id: state.conceptId,
-      });
-      if (sessionId !== state.sessionId) return null;
+      const agent = state.session.agent_endpoint === "/api/agent/turn";
+      const body = { session_id: sessionId, message: text, language_mode: state.mode, concept_id: state.conceptId };
+      if (agent) Object.assign(body, { learner_id: LEARNER, ui_language: state.uiLang,
+        history: state.turns.slice(-6).flatMap((prior) => [
+          { role: "user", content: prior.request_text }, { role: "assistant", content: prior.response.slice(0, 8000) },
+        ]) });
+      turn = await sessionRelease(agent ? "/api/agent/turn" : "/api/session/turn", body, agent ? providerHeaders(provider) : {});
+      if (generation !== state.sessionRequest) return null;
       state.turns.push(turn);
       state.session.state = turn.state;
       state.session.assistance_stage = turn.assistance_stage;
       renderChat();
       renderTracker();
     } catch (error) {
-      if (sessionId !== state.sessionId) return null;
+      if (generation !== state.sessionRequest) return null;
       state.turnErrors.push(error);
       renderChat();
       return null;
     } finally {
-      state.busy = false;
+      if (generation === state.sessionRequest) state.busy = false;
     }
     refreshProbe();
     return turn;
@@ -2025,12 +2139,12 @@
   }
 
   // A receipt cannot certify a snapshot while a turn or auxiliary release is in flight.
-  async function sessionRelease(path, body) {
-    if (!body.session_id) return api(path, body);
+  async function sessionRelease(path, body, headers) {
+    if (!body.session_id) return api(path, body, headers);
     state.pendingReleases += 1;
     invalidateReceipt();
     try {
-      return await api(path, body);
+      return await api(path, body, headers);
     } finally {
       if (state.sessionId === body.session_id) {
         state.pendingReleases -= 1;
@@ -2221,7 +2335,88 @@
     }
   }
 
+  class ProviderSettingsError extends Error {}
+
+  function providerHeaders(config) {
+    if (config.preset === "server") return {};
+    if (config.preset === "offline") return { "X-LLM-Mode": "offline" };
+    if (!config.url || !config.model) throw new ProviderSettingsError("agent.fail");
+    if ([config.url, config.model, config.key || ""].some(value => /[^\x20-\x7e]/.test(value))) {
+      throw new ProviderSettingsError("agent.headerChars");
+    }
+    return { "X-LLM-Base-URL": config.url, "X-LLM-Model": config.model, "X-LLM-API-Key": config.key || "" };
+  }
+
+  function renderAgentPill() {
+    const model = provider.preset === "server" ? serverModel : provider.model;
+    $("agent-settings").textContent = model ? t("agent.live", { model }) : t("agent.offline");
+  }
+
+  async function refreshServerModel() {
+    try {
+      const response = await fetch("/api/agent/status", {});
+      const status = response.ok && await response.json();
+      serverModel = status.configured ? status.model : null;
+      renderAgentPill();
+    } catch { /* Older servers still support deterministic session turns. */ }
+  }
+
+  function readProvider() {
+    const preset = $("agent-provider").value;
+    if (!Object.hasOwn(presets, preset)) return { preset };
+    return { preset, url: $("agent-url").value.trim(), model: $("agent-model").value.trim(), key: $("agent-key").value };
+  }
+
+  function showProvider(config) {
+    const custom = Object.hasOwn(presets, config.preset);
+    const [url, model] = custom ? presets[config.preset] : ["", ""];
+    $("agent-provider").value = config.preset;
+    $("agent-fields").hidden = !custom;
+    $("agent-url").value = config.url ?? url;
+    $("agent-model").value = config.model ?? model;
+    $("agent-key").value = config.key || "";
+    $("agent-test").disabled = config.preset === "offline";
+    setStatus("agent-feedback", "");
+    probeSequence++;
+  }
+
+  function bindAgentSettings() {
+    $("agent-settings").addEventListener("click", () => {
+      showProvider(provider);
+      $("agent-modal").showModal();
+    });
+    $("agent-modal").addEventListener("close", () => { probeSequence++; $("agent-key").value = ""; });
+    $("agent-provider").addEventListener("change", () => showProvider({ preset: $("agent-provider").value }));
+    $("agent-url").addEventListener("input", () => { $("agent-key").value = ""; });
+    $("agent-fields").addEventListener("input", () => { probeSequence++; setStatus("agent-feedback", ""); });
+    $("agent-save").addEventListener("click", () => {
+      const config = readProvider();
+      try {
+        providerHeaders(config);
+      } catch (error) {
+        setStatus("agent-feedback", () => describe(error), true);
+        return;
+      }
+      provider = config;
+      try { sessionStorage.setItem(PROVIDER_KEY, JSON.stringify(config)); } catch { /* In-memory for this tab. */ }
+      renderAgentPill();
+      $("agent-modal").close();
+    });
+    $("agent-test").addEventListener("click", async () => {
+      const seq = ++probeSequence;
+      setStatus("agent-feedback", () => t("agent.testing"));
+      try {
+        const result = await api("/api/agent/test-connection", {}, providerHeaders(readProvider()));
+        if (seq === probeSequence) setStatus("agent-feedback", () => t("agent.success", { ms: result.latency_ms }));
+      } catch (error) {
+        if (seq === probeSequence) setStatus("agent-feedback",
+          () => error instanceof ProviderSettingsError ? describe(error) : t("agent.fail"), true);
+      }
+    });
+  }
+
   function bind() {
+    bindAgentSettings();
     $("ui-language-toggle").addEventListener("change", (event) => {
       if (UI_LANGUAGES.includes(event.target.value)) setUILanguage(event.target.value, true);
       if ($("export-modal").open) previewExport();
@@ -2359,6 +2554,7 @@
     }
     renderExcerpts();
     renderConcepts();
+    refreshServerModel();
     api("/api/school-packs").then((result) => { state.packs = result.school_packs; }, () => { state.packsError = true; })
       .then(renderCampus);
     await followLink();

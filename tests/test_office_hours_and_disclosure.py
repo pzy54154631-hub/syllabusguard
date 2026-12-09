@@ -1,4 +1,6 @@
+from contextlib import asynccontextmanager
 import json
+import httpx
 import pytest
 
 from syllabusguard.disclosure import create_receipt, render_receipt
@@ -129,14 +131,12 @@ def test_glossary_school_pack_and_tutor_update():
 
 
 def test_offline_default_and_openai_compatible_configuration(monkeypatch):
-    class Reply:
-        def raise_for_status(self): pass
-        def json(self): return {"choices":[{"message":{"content":"hello"}}]}
     seen={}
-    def post(url, **kw):
+    @asynccontextmanager
+    async def stream(client, method, url, **kw):
         seen.update(url=url, **kw)
-        return Reply()
-    monkeypatch.setattr("httpx.post",post)
+        yield httpx.Response(200, request=httpx.Request(method, url), json={"choices":[{"message":{"content":"hello"}}]})
+    monkeypatch.setattr(httpx.AsyncClient, "stream", stream)
     monkeypatch.setenv("SYLLABUSGUARD_BASE_URL","http://localhost:11434/v1")
     monkeypatch.setenv("SYLLABUSGUARD_MODEL","demo")
     assert OpenAICompatibleClient().complete([{"role":"user","content":"test"}])=="hello"

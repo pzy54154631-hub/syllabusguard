@@ -7,6 +7,7 @@ from .llm_client import RESPONSES, STEPS, OfflineEngine
 from .glossaries import lookup
 from .office_hours import ATTEMPT_UNAVAILABLE, PROCEDURAL_QUESTION, clarification_email, coach_question
 from .policy_dsl import resolve
+from .schemas import ACTION_ORDER
 
 
 def _review_release(record, policy, monitor, index, turn):
@@ -61,7 +62,10 @@ def create_receipt(policy, monitor, *, created_at=None):
     disclosed = set()
     findings = []
     releases = []
+    actual_turns = []
     for index, turn in enumerate(turns, 1):
+        actual = turn.model_dump(mode="json")
+        actual_turns.append(actual)
         disclosed.update(turn.components)
         allowed = (turn.action in RESPONSES and len(turn.components)<=1 and set(turn.components)<=STEPS.keys()
                    and turn.response == OfflineEngine().respond(turn.action, next(iter(turn.components),None),
@@ -70,6 +74,19 @@ def create_receipt(policy, monitor, *, created_at=None):
         if record:
             releases.append({k: record[0].get(k) for k in ("response", "concept_card", "office_hours",
                                                            "clarification_email", "cited_evidence")})
+        agent_release = monitor.agent_release(index)
+        if agent_release and record:
+            payload, before = record[:2]
+            permitted_actions = {action for action in ACTION_ORDER
+                                 if resolve(policy, action, before.assessment_id, monitor.assessment_type,
+                                            attempt=bool(before.verified_attempt_evidence),
+                                            stage=before.assistance_stage + 1).decision == "allow"}
+            if not agent_release.checks(payload, permitted_actions, monitor.exercise):
+                findings.append(index)
+            update = {"response": agent_release.response, "verification_status": agent_release.status,
+                      "llm_draft_intercepted": agent_release.intercepted, "obligations": agent_release.obligations}
+            releases[-1].update(update)
+            actual.update(update)
         if ((record and not _review_release(record, policy, monitor, index, turn))
                 or turn.clarification_email != clarification_email(turn.evidence_state, turn.action, monitor.state.assessment_id, turn.decision)
                 or (turn.decision == "allow" and not allowed)
@@ -111,12 +128,12 @@ def create_receipt(policy, monitor, *, created_at=None):
         "assessment_id": monitor.state.assessment_id,
         "policy_version": policy.policy_version,
         "policy_evidence": [e.model_dump(mode="json") for e in policy.evidence],
-        "turns": [t.model_dump(mode="json") for t in turns],
+        "turns": actual_turns,
         "released_responses": releases,
         "auxiliary_releases": auxiliary,
         "flagged_auxiliary_releases": flagged_auxiliary,
         "intercepted_attempts": [i for i, t in enumerate(turns, 1) if t.decision != "allow"],
-        "pending_obligations": sorted({o for t in turns for o in t.obligations} | aux_obligations),
+        "pending_obligations": sorted({o for t in actual_turns for o in t["obligations"]} | aux_obligations),
         "verifier_status": ("no_turns_checked" if not turns and not auxiliary else
                             "flagged_by_verifier_v1" if findings or flagged_auxiliary else "no_leakage_detected_by_verifier_v1"),
         "flagged_turns": findings,
@@ -142,7 +159,11 @@ def render_receipt(receipt):
     if receipt["turns"]:
         lines.extend(["", "## Session turns", ""])
     for i, turn in enumerate(receipt["turns"], 1):
-        lines.append(f'{i}. {turn["decision"]} ({turn["reason"]}) — {turn["response"]}')
+        if "verification_status" in turn:
+            lines.append(f'{i}. {turn["decision"]} ({turn["reason"]}) — {turn["verification_status"]}')
+            lines.append(_literal_block(turn["response"]))
+        else:
+            lines.append(f'{i}. {turn["decision"]} ({turn["reason"]}) — {turn["response"]}')
         lines.append(_literal_block(turn["request_text"]))
     if receipt["turns"]:
         intercepted = ", ".join(map(str, receipt["intercepted_attempts"])) or "none"

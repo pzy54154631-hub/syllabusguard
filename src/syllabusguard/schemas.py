@@ -13,12 +13,34 @@ from .glossaries import public_concept_ids
 
 Action = Literal["concept_explanation", "bilingual_terminology", "study_planning", "socratic_hint",
                  "outlining", "debugging_hint", "code_generation", "prose_drafting", "direct_solution"]
-ACTIONS = frozenset(get_args(Action))
+ACTION_ORDER = get_args(Action)
+ACTIONS = frozenset(ACTION_ORDER)
 Assessment = Literal["homework", "lab", "quiz", "exam", "project", "essay", "discussion"]
 Obligation = Literal["disclose_ai_use", "cite_prompts", "keep_audit_log", "confirm_with_instructor"]
 Language = Literal["en_only", "en_with_zh_glossary", "bilingual_bridge"]
 ConceptID = Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
 Probability = Annotated[StrictFloat, Field(ge=0, le=1, allow_inf_nan=False)]
+
+
+class HistoryMessage(Record):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+
+class AgentTurnRequest(Record):
+    session_id: str = Field(min_length=1, max_length=120)
+    message: str = Field(min_length=1, max_length=4000)
+    concept_id: ConceptID | None = None
+    learner_id: str | None = Field(None, min_length=1, max_length=120)
+    language_mode: Language | None = None
+    ui_language: Literal["en-US", "zh-CN"] | None = None
+    history: list[HistoryMessage] = Field(default_factory=list, max_length=20)
+
+
+class ProviderSettings(Record):
+    base_url: str | None = Field(None, max_length=2048)
+    model: str | None = Field(None, max_length=160)
+    api_key: str | None = Field(None, repr=False, max_length=4096)
 
 
 def registered_concept(value: str) -> str:

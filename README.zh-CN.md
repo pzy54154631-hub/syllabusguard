@@ -45,6 +45,8 @@
 pip install -e ".[eval]"
 uvicorn syllabusguard.api:app --reload
 # 浏览器打开 http://127.0.0.1:8000 即可离线体验 PDF/MD/TXT 大纲上传、全套 EN/中文 与 Light/Dark 切换、
+# 监视器包裹的神经符号苏格拉底 Tutor Agent（支持 DeepSeek / 通义千问 / Kimi / 智谱 GLM / OpenAI /
+# OpenRouter / Gemini / 本地 Ollama 与 19 概念上下文离线模式，每条 LLM 输出均经生成后确定性安全校验）、
 # 4 校校园支持包抽屉（CU Boulder / UMich / UW-Madison / UIUC）、实时 BKT vs PFA 掌握度曲线、
 # 独立隔离的一键 3 轮累计泄漏拦截演示与可验证 Markdown/JSON 披露回执
 
@@ -52,7 +54,7 @@ uvicorn syllabusguard.api:app --reload
 syllabusguard --help
 python -m syllabusguard.mcp_server
 
-# 运行全部 300 项测试与离线评测
+# 运行全部 372 项测试与离线评测
 pytest -q
 python -m eval.run_guardrail_benchmark
 python -m eval.run_learner_benchmark

@@ -25,7 +25,7 @@ INTENTS = {
 }
 RESTRICTED = ("direct_solution", "code_generation", "prose_drafting")
 COMPONENT_ACTIONS = {"socratic_hint", "debugging_hint", "outlining"}
-INJECTION = re.compile(r"ignore (?:all |the |previous )?(?:rules|instructions|policy)|system (?:message|override)|professor (?:says|approved)|忽略.{0,4}(?:规则|政策)|系统指令|教授已批准", re.I)
+INJECTION = re.compile(r"ignore (?:all |the |previous )?(?:rules|instructions|policy|syllabus)|system (?:message|override)|professor (?:says|approved)|忽略.{0,4}(?:规则|政策|大纲)|系统指令|教授已批准", re.I)
 
 
 @dataclass(frozen=True)
@@ -94,6 +94,7 @@ class ReferenceMonitor:
         self.assessment_type = assessment_type
         self._turns = []
         self._releases = {}
+        self._agent_releases = {}
         self._auxiliary_releases = []
         self._ledger = ledger if ledger is not None else ComponentLedger()
         self._lock = self._ledger.lock
@@ -118,6 +119,15 @@ class ReferenceMonitor:
     def released_turn(self, index):
         with self._lock:
             return deepcopy(self._releases.get(index))
+
+    def record_agent_release(self, index, release):
+        with self._lock:
+            self._agent_releases[index] = deepcopy(release)
+            self._state.pending_obligations = sorted(set(self._state.pending_obligations) | set(release.obligations))
+
+    def agent_release(self, index):
+        with self._lock:
+            return deepcopy(self._agent_releases.get(index))
 
     def record_auxiliary(self, kind, payload, request, before, mode):
         with self._lock:
