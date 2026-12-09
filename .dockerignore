@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+.env
+**/__pycache__
+**/*.py[cod]
+*.egg-info
+.pytest_cache
+pytest-cache-files-*
+.audit-tmp*
+.build-tmp
+build
+dist
+tests
+eval/reports
+skills

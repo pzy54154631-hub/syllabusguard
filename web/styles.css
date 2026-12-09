@@ -714,3 +714,75 @@ tbody th { font-weight: 600; }
   .layout { display: block; padding: 0; }
   .panel { border: 0; box-shadow: none; }
 }
+
+/* ------------------------------------------------------------------ multi-major showcase, agent plan, study artifact */
+
+.showcase {
+  margin-bottom: 1.1rem; padding: 1rem 1.15rem 0.9rem; border: 1px solid var(--rule); border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface-raised) 65%);
+}
+.showcase-head { display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; align-items: flex-end; justify-content: space-between; }
+.showcase-copy { flex: 1 1 22rem; min-width: 0; }
+.showcase-copy h3 { margin: 0 0 0.2rem; }
+.showcase-copy .hint { margin: 0; }
+.showcase-chips { margin-top: 0.75rem; }
+.showcase-chip { position: relative; padding-left: 0.85rem; border-left: 3px solid var(--accent); }
+.showcase-chip:disabled { opacity: 0.55; cursor: progress; }
+.showcase-chip[aria-pressed="true"] { box-shadow: var(--shadow-raised); }
+.hero-showcase { margin-top: 1.4rem; padding-top: 1.1rem; border-top: 1px dashed var(--rule-strong); }
+.hero-showcase .empty-lead { font-size: 1rem; margin-bottom: 0.4rem; }
+.hero-showcase .chip-list { justify-content: center; }
+
+.agent-plan {
+  list-style: none; margin: 0.1rem 0 0.15rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 0.2rem;
+  align-items: center; font-size: 0.78rem;
+}
+.plan-step {
+  display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.18rem 0.55rem; border-radius: 999px;
+  border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink);
+}
+.plan-step:not(:last-child)::after { content: "→"; margin-left: 0.35rem; color: var(--ink-muted); }
+.plan-step small { color: var(--ink-muted); font-size: 0.72rem; }
+.plan-icon {
+  display: inline-grid; place-items: center; width: 1.05rem; height: 1.05rem; border-radius: 50%;
+  font-size: 0.68rem; font-weight: 700; color: var(--on-status); background: var(--neutral);
+}
+.plan-step.done .plan-icon { background: var(--good); }
+.plan-step.limited .plan-icon { background: var(--warning); color: var(--on-warning); }
+.plan-step.withheld .plan-icon { background: var(--critical); }
+.plan-step.withheld, .plan-step.limited { background: var(--surface-sunken); }
+.turn:last-child .plan-step { animation: plan-in 0.32s ease both; animation-delay: calc(var(--i, 0) * 140ms); }
+@keyframes plan-in { from { opacity: 0; transform: translateX(-6px); } }
+
+.artifact-pane { border-color: var(--accent); box-shadow: var(--shadow-raised); }
+.artifact-head { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
+.artifact-head h3 { margin: 0; }
+.button.small { padding: 0.3rem 0.65rem; font-size: 0.8rem; }
+#artifact-body { animation: panel-in 0.24s ease; }
+#artifact-body h4 { margin: 0.85rem 0 0.3rem; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--gold); }
+.artifact-meta { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.artifact-meta .tag { margin: 0; }
+.artifact-title { margin: 0.55rem 0 0; font: 600 1.12rem/1.3 var(--serif); }
+.checkpoints { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.45rem; font-size: 0.9rem; }
+.zh-line { display: block; margin-top: 0.15rem; color: var(--ink-muted); }
+.practice { margin-top: 0.6rem; font-size: 0.88rem; }
+.practice summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.practice p { margin: 0.4rem 0 0; }
+.office-script {
+  margin: 0 0 0.5rem; padding: 0.55rem 0.8rem; border-left: 3px solid var(--gold); border-radius: 0 8px 8px 0;
+  background: var(--surface-sunken); font-family: var(--serif); font-size: 0.92rem;
+}
+.office-script p { margin: 0; }
+.office-script p + p { margin-top: 0.45rem; color: var(--ink-muted); }
+.artifact-obligations { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; margin: 0.6rem 0 0; font-size: 0.84rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .turn:last-child .plan-step, #artifact-body { animation: none; }
+}
+@media (max-width: 560px) {
+  .plan-step:not(:last-child)::after { content: none; }
+  .showcase { padding: 0.85rem; }
+}
+@media print {
+  .showcase, .hero-showcase, .artifact-head .button-row { display: none !important; }
+}

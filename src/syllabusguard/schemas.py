@@ -18,6 +18,7 @@ ACTIONS = frozenset(ACTION_ORDER)
 Assessment = Literal["homework", "lab", "quiz", "exam", "project", "essay", "discussion"]
 Obligation = Literal["disclose_ai_use", "cite_prompts", "keep_audit_log", "confirm_with_instructor"]
 Language = Literal["en_only", "en_with_zh_glossary", "bilingual_bridge"]
+Discipline = Literal["math_ds", "cs_systems", "econ_finance", "bio_chem", "engineering", "general"]
 ConceptID = Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
 Probability = Annotated[StrictFloat, Field(ge=0, le=1, allow_inf_nan=False)]
 
@@ -34,6 +35,7 @@ class AgentTurnRequest(Record):
     learner_id: str | None = Field(None, min_length=1, max_length=120)
     language_mode: Language | None = None
     ui_language: Literal["en-US", "zh-CN"] | None = None
+    discipline: Discipline | None = None
     history: list[HistoryMessage] = Field(default_factory=list, max_length=20)
 
 

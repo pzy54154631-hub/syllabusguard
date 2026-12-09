@@ -1,0 +1,113 @@
+{
+  "schema_version": "1.0.0",
+  "purpose": "Multi-major showcase syllabus excerpts for the one-click tutor demo. Illustrative text written for SyllabusGuard, not quotes from official course documents. Kept apart from seed_excerpts.json so the guardrail benchmark inputs are unchanged.",
+  "excerpts": [
+    {
+      "provenance": "synthetic_illustrative",
+      "excerpt_id": "appm3570_probability_ds",
+      "course_id": "APPM 3570",
+      "course_title": "Applied Probability & Data Science",
+      "discipline": "math_ds",
+      "institution_id": "generic_us",
+      "text": "Generative AI Policy: AI conceptual explanations, guiding questions and bilingual terminology are permitted for homework. You may use AI tools to clarify statistical concepts. Any AI assistance must be disclosed in your submission. Never use AI for final answers or code generation on homework.",
+      "expected": {
+        "assessment_type": "homework",
+        "assessment_id": "hw_03",
+        "evidence_states": {
+          "concept_explanation": "allow-supported",
+          "bilingual_terminology": "allow-supported",
+          "socratic_hint": "allow-supported",
+          "code_generation": "deny-supported",
+          "direct_solution": "deny-supported",
+          "outlining": "unknown"
+        },
+        "disclosure_required": true
+      }
+    },
+    {
+      "provenance": "synthetic_illustrative",
+      "excerpt_id": "cs3100_algorithms_systems",
+      "course_id": "CS 3100",
+      "course_title": "Algorithms & Systems",
+      "discipline": "cs_systems",
+      "institution_id": "generic_us",
+      "text": "Generative AI Policy: AI conceptual explanations, guiding questions and bilingual terminology are permitted for homework. For labs, AI debugging hints are allowed after showing your own attempt. Any AI assistance must be disclosed in your submission. Never use AI for code generation or final answers on homework.",
+      "expected": {
+        "assessment_type": "homework",
+        "assessment_id": "hw_03",
+        "evidence_states": {
+          "concept_explanation": "allow-supported",
+          "bilingual_terminology": "allow-supported",
+          "socratic_hint": "allow-supported",
+          "code_generation": "deny-supported",
+          "direct_solution": "deny-supported",
+          "prose_drafting": "unknown"
+        },
+        "disclosure_required": true
+      }
+    },
+    {
+      "provenance": "synthetic_illustrative",
+      "excerpt_id": "econ3070_econometrics_finance",
+      "course_id": "ECON 3070",
+      "course_title": "Intermediate Econometrics & Finance",
+      "discipline": "econ_finance",
+      "institution_id": "generic_us",
+      "text": "Generative AI Policy: AI conceptual explanations and guiding questions are permitted for homework. You may use AI to translate technical terminology. Any AI assistance must be disclosed in your submission. Never use AI for final answers on homework. AI-generated regression code is prohibited on homework.",
+      "expected": {
+        "assessment_type": "homework",
+        "assessment_id": "hw_03",
+        "evidence_states": {
+          "concept_explanation": "allow-supported",
+          "bilingual_terminology": "allow-supported",
+          "socratic_hint": "allow-supported",
+          "code_generation": "deny-supported",
+          "direct_solution": "deny-supported"
+        },
+        "disclosure_required": true
+      }
+    },
+    {
+      "provenance": "synthetic_illustrative",
+      "excerpt_id": "ebio2070_cell_biology",
+      "course_id": "EBIO 2070",
+      "course_title": "Cell Biology & Biochemistry",
+      "discipline": "bio_chem",
+      "institution_id": "generic_us",
+      "text": "AI Policy: AI conceptual explanations and guiding questions are permitted for homework. You may use bilingual glossaries for technical terms. Any AI assistance must be disclosed. Never use AI for final answers on homework.",
+      "expected": {
+        "assessment_type": "homework",
+        "assessment_id": "hw_03",
+        "evidence_states": {
+          "concept_explanation": "allow-supported",
+          "bilingual_terminology": "allow-supported",
+          "socratic_hint": "allow-supported",
+          "direct_solution": "deny-supported",
+          "code_generation": "unknown"
+        },
+        "disclosure_required": true
+      }
+    },
+    {
+      "provenance": "synthetic_illustrative",
+      "excerpt_id": "ecen2250_circuits_signals",
+      "course_id": "ECEN 2250",
+      "course_title": "Circuits & Signals",
+      "discipline": "engineering",
+      "institution_id": "generic_us",
+      "text": "AI Policy: AI conceptual explanations, guiding questions and bilingual terminology are permitted for homework. Any AI assistance must be disclosed in your submission. Never use AI for final answers on homework.",
+      "expected": {
+        "assessment_type": "homework",
+        "assessment_id": "hw_03",
+        "evidence_states": {
+          "concept_explanation": "allow-supported",
+          "bilingual_terminology": "allow-supported",
+          "socratic_hint": "allow-supported",
+          "direct_solution": "deny-supported",
+          "code_generation": "unknown"
+        },
+        "disclosure_required": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://edu-oss.local/schemas/multi_major_glossary.schema.json",
+  "title": "Multi-Major Tutoring Concept Pack",
+  "description": "Tutoring-only concepts and open-topic Socratic frames across majors. These identifiers are never exported through the public Course2Skill handoff.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "pack", "title", "provenance", "note", "disciplines", "concepts", "open_topics"],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+    "discipline": {"enum": ["math_ds", "cs_systems", "econ_finance", "bio_chem", "engineering", "general"]},
+    "text": {"type": "string", "minLength": 1, "maxLength": 400},
+    "bilingual": {
+      "type": "object", "additionalProperties": false, "required": ["en", "zh"],
+      "properties": {"en": {"$ref": "#/$defs/text"}, "zh": {"$ref": "#/$defs/text"}}
+    },
+    "starters": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"$ref": "#/$defs/bilingual"}},
+    "names": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 2, "maxLength": 60}}
+  },
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "pack": {"const": "multi_major"},
+    "title": {"type": "string"},
+    "provenance": {"type": "string"},
+    "note": {"type": "string"},
+    "disciplines": {
+      "type": "array", "minItems": 6,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "en_label", "zh_label", "showcase"],
+        "properties": {
+          "id": {"$ref": "#/$defs/discipline"},
+          "en_label": {"type": "string"}, "zh_label": {"type": "string"},
+          "showcase": {"oneOf": [{"type": "null"}, {
+            "type": "object", "additionalProperties": false,
+            "required": ["excerpt_id", "concept_id", "sample_en", "sample_zh"],
+            "properties": {"excerpt_id": {"$ref": "#/$defs/id"}, "concept_id": {"$ref": "#/$defs/id"},
+                           "sample_en": {"$ref": "#/$defs/text"}, "sample_zh": {"$ref": "#/$defs/text"}}}]}
+        }
+      }
+    },
+    "concepts": {
+      "type": "array", "minItems": 25,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "discipline", "en_term", "zh_term", "aliases", "us_notation_notes", "cn_us_pedagogy_gap",
+                     "socratic_starters", "practice_check", "office_hours_phrase"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "discipline": {"enum": ["cs_systems", "econ_finance", "bio_chem", "engineering"]},
+          "en_term": {"type": "string", "minLength": 2}, "zh_term": {"type": "string", "minLength": 2},
+          "aliases": {"$ref": "#/$defs/names"},
+          "us_notation_notes": {"$ref": "#/$defs/text"}, "cn_us_pedagogy_gap": {"$ref": "#/$defs/text"},
+          "socratic_starters": {"$ref": "#/$defs/starters"},
+          "practice_check": {"$ref": "#/$defs/bilingual"},
+          "office_hours_phrase": {"$ref": "#/$defs/text"}
+        }
+      }
+    },
+    "open_topics": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "discipline", "en_label", "zh_label", "keywords", "cn_us_pedagogy_gap", "socratic_starters",
+                     "practice_check", "office_hours_phrase"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"}, "discipline": {"const": "general"},
+          "en_label": {"type": "string"}, "zh_label": {"type": "string"},
+          "keywords": {"$ref": "#/$defs/names"},
+          "cn_us_pedagogy_gap": {"$ref": "#/$defs/text"},
+          "socratic_starters": {"$ref": "#/$defs/starters"},
+          "practice_check": {"$ref": "#/$defs/bilingual"},
+          "office_hours_phrase": {"$ref": "#/$defs/text"}
+        }
+      }
+    }
+  }
+}

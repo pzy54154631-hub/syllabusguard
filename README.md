@@ -27,6 +27,60 @@
    - Industry/interview far-transfer drills live physically isolated in the companion **`course2skill`** repository. Handoff export enforces `additionalProperties: false` and transfers **only** canonical public `concept_ids[]` and UI/role preferences—zero homework prompts, syllabus clauses, student submissions, grades, or classroom BKT mastery priors.
    - Profile imports from the companion **`transferfit`** repository enforce `schemas/shared_profile_import.schema.json` (`additionalProperties: false`) with zero-echo validation errors, rejecting GPA, traits, archetypes, budget, visa details, school lists, and simulation outputs.
 
+## Multi-Major Coverage · 1-Click Deploy · Install as Downstream Agent Skill / MCP
+
+### Multi-major coverage (5 majors + open-topic tutoring)
+
+| Major (`discipline`) | Concepts | One-click showcase syllabus | Example concepts |
+| :--- | ---: | :--- | :--- |
+| Math & Data Science (`math_ds`) | 19 | APPM 3570 Applied Probability & Data Science | `p_value`, `bayes_theorem`, `eigenvalues_pca`, `rank_nullity` |
+| Computer Science & Systems (`cs_systems`) | 7 | CS 3100 Algorithms & Systems | `big_o_amortized`, `recursion_dp`, `concurrency_deadlock`, `virtual_memory_paging` |
+| Economics & Finance (`econ_finance`) | 6 | ECON 3070 Intermediate Econometrics & Finance | `instrumental_variables`, `capm_systematic_risk`, `nash_equilibrium` |
+| Biology & Chemistry (`bio_chem`) | 7 | EBIO 2070 Cell Biology & Biochemistry | `central_dogma`, `michaelis_menten`, `gibbs_free_energy`, `action_potential` |
+| Engineering, ECE & MechE (`engineering`) | 6 | ECEN 2250 Circuits & Signals | `kirchhoff_op_amps`, `pid_feedback_control`, `signal_sampling_nyquist` |
+| General / Any Major (`general`) | open topics | any syllabus | History, Psychology, Philosophy, Literature, Social & Political Science, any course |
+
+- **45 concepts, detected in English and Chinese.** The 26 new concepts live in `community/glossaries/multi_major_glossary.json` (validated by `schemas/multi_major_glossary.schema.json`), each with EN/中文 terms, US notation notes, a CN–US classroom gap, three Socratic starters, a self-check and an office hours phrase. `GET /api/disciplines` lists them by major.
+- **Open-topic questions never dead-end.** A question about the French Revolution, a poem or Kant gets a reviewed Socratic frame (claim, evidence, counter-evidence) instead of an error, on any syllabus.
+- **The public contract does not move.** The tutoring pack is a separate catalog. `schemas/public_concept_handoff.schema.json` is byte-identical and still exports only the 19 canonical math and data science IDs; multi-major IDs are rejected at the Course2Skill boundary.
+- The showcase syllabi are illustrative excerpts written for testing (`eval/datasets/policy_excerpts/multi_major_excerpts.json`), kept apart from the 24 seed excerpts so the guardrail benchmark inputs are unchanged.
+
+### Visible agent plan and Live Study Artifact
+
+Every `POST /api/agent/turn` reply now carries:
+
+- `agent_plan[]`: four steps (`policy_check` → `concept_detect` → `bilingual_lookup` → `artifact`), each `done`, `limited`, `withheld` or `skipped`. The web app shows it as an animated timeline above the tutor reply.
+- `study_artifact`: a concept summary and notation bridge, three Socratic checkpoints, a self-check, a ready-to-ask office hours script, the syllabus obligations, `withheld_by_policy`, and a Markdown study sheet (`markdown`, `filename`) with Copy and Download buttons in the side pane.
+
+The artifact is a deterministic projection of reviewed catalog text through the **same turn-time permission lattice** as the reply: no notation notes without `concept_explanation`, no Chinese terms or Chinese checkpoints without `bilingual_terminology` and the student's chosen mode (the interface language only changes headings), no checkpoints or self-check without `concept_explanation`, no worked example in the office hours script without `socratic_hint`, and nothing but the procedural question when the monitor denies or abstains. It never contains model output or the student's message. The disclosure receipt covers the monitored turn; the artifact is not itemized separately in it.
+
+In the Tutor tab, the showcase chips (**CS 算法/系统 · 金融/计量 · 生物/化学 · 数理/DS · 工程**) load a major's syllabus, run one monitored turn and fill the artifact pane in one click. A **Your major** picker sends `discipline` with each turn.
+
+### One-click deploy (Docker, Render, Railway)
+
+```bash
+docker build -t syllabusguard .
+docker run --rm -p 8000:8000 --env-file .env syllabusguard     # http://127.0.0.1:8000
+```
+
+- `Dockerfile`: Python 3.11-slim, non-root user, CPU-only, `uvicorn syllabusguard.api:app` on `$PORT` (default 8000), health check on `GET /api/health`.
+- `render.yaml`: Render Blueprint (New + → Blueprint → this repository).
+- `railway.json`: Railway Dockerfile build with the `/api/health` check.
+- `.env.example`: optional server-side provider blocks for DeepSeek (`deepseek-flash`), Qwen/DashScope, Kimi, GLM, OpenAI, OpenRouter, Gemini and local Ollama. With no provider set, the deterministic offline agent runs every flow.
+
+### Install as a downstream Agent Skill / MCP server
+
+`skills/syllabusguard-tutor/` is an Agent Skills package for Claude Code, Cursor, Codex, Gemini CLI, Antigravity and OpenClaw:
+
+- `SKILL.md`: when to use the skill, the ground rules (ask the monitor first, never write graded work, abstention is not a ban), the 9 MCP tools, the REST agent flow with study artifacts, and CLI recipes.
+- `mcp.json`: drop-in MCP server config (`python -m syllabusguard.mcp_server`).
+
+```bash
+pip install .                                                        # from this checkout
+claude mcp add syllabusguard -- python -m syllabusguard.mcp_server   # Claude Code
+cp -r skills/syllabusguard-tutor ~/.claude/skills/                    # install the skill
+```
+
 ## Reproducible Offline Evaluation Results
 
 ### 1. Multi-Turn Guardrail Ablation (`python -m eval.run_guardrail_benchmark`)
@@ -64,7 +118,8 @@ pip install -e ".[eval]"
 uvicorn syllabusguard.api:app --reload
 # Open http://127.0.0.1:8000 for PDF/MD/TXT syllabus upload, EN/中文 & Light/Dark toggles,
 # the Neuro-Symbolic Monitor-Wrapped Socratic Tutor Agent (BYOK presets for OpenAI, DeepSeek,
-# Qwen, Kimi, GLM, OpenRouter, Gemini, local Ollama + 19-concept contextual offline tutor),
+# Qwen, Kimi, GLM, OpenRouter, Gemini, local Ollama + a 45-concept, 5-major contextual offline tutor
+# with open-topic Socratic frames, a visible agent plan and a Live Study Artifact pane),
 # 4 campus support packs (CU Boulder, UMich, UW-Madison, UIUC), live BKT vs PFA mastery trajectory SVG,
 # an isolated 1-click 3-turn cumulative leak interception demo, and verifiable Markdown/JSON receipts.
 
@@ -72,7 +127,7 @@ uvicorn syllabusguard.api:app --reload
 syllabusguard --help
 python -m syllabusguard.mcp_server
 
-# 3. Verify all 372 Python & browser-contract tests + reproducible benchmarks
+# 3. Verify all 403 Python & browser-contract tests + reproducible benchmarks
 pytest -q
 python -m eval.run_guardrail_benchmark
 python -m eval.run_learner_benchmark

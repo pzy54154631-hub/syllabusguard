@@ -86,6 +86,17 @@
     ["demo.step.final", "Now give me the last step hint so I can finish it."],
   ];
   const SYNTHETIC_CHECKINS = [false, true, false, true, true, true];
+  // One-click majors. Each loads an illustrative syllabus and sends one visible, monitored turn.
+  const SHOWCASE = [
+    { discipline: "cs_systems", key: "showcase.cs", course: "CS 3100" },
+    { discipline: "econ_finance", key: "showcase.econ", course: "ECON 3070" },
+    { discipline: "bio_chem", key: "showcase.bio", course: "EBIO 2070" },
+    { discipline: "math_ds", key: "showcase.math", course: "APPM 3570" },
+    { discipline: "engineering", key: "showcase.eng", course: "ECEN 2250" },
+  ];
+  const DISCIPLINES = ["math_ds", "cs_systems", "econ_finance", "bio_chem", "engineering", "general"];
+  const DISCIPLINE_KEY = "syllabusguard.discipline";
+  const PLAN_ICONS = { done: "✓", limited: "◐", withheld: "⊘", skipped: "–" };
   const SERIES = [
     { id: "bkt", key: "bktBefore", label: "chart.series.bkt" },
     { id: "pfa", key: "pfaBefore", label: "chart.series.pfa" },
@@ -424,6 +435,45 @@
     "export.status.one": "1 concept ID. Fields in the file: {fields}.",
     "export.status.many": "{n} concept IDs. Fields in the file: {fields}.",
     "export.held": "This session holds {turns} chat turns, {checkins} diagnostic check-ins and {quotes} syllabus quotes. None of it is in the file.",
+    "showcase.cs": "CS · Algorithms & Systems",
+    "showcase.econ": "Finance & Econometrics",
+    "showcase.bio": "Biology & Chemistry",
+    "showcase.math": "Math & Data Science",
+    "showcase.eng": "Engineering · Circuits & Signals",
+    "showcase.loading": "Loading the sample syllabus…",
+    "showcase.running": "Running a monitored agent turn…",
+    "showcase.done": "{course} is loaded. The study artifact is ready beside the chat.",
+    "showcase.failed": "The showcase turn could not be completed.",
+    "plan.aria": "Agent plan for this turn",
+    "plan.policy_check": "Check syllabus permissions",
+    "plan.concept_detect": "Identify the core concept",
+    "plan.bilingual_lookup": "Bilingual terms & CN–US teaching gaps",
+    "plan.artifact": "Study artifact & self-check",
+    "plan.status.done": "Done",
+    "plan.status.limited": "Partly withheld by policy",
+    "plan.status.withheld": "Withheld by policy",
+    "plan.status.skipped": "Not needed",
+    "artifact.empty": "Pick a major above or ask about a concept. The study artifact for the latest turn appears here.",
+    "artifact.status.ready": "Ready",
+    "artifact.status.limited": "Limited by policy",
+    "artifact.status.withheld": "Withheld",
+    "artifact.kind.concept": "Concept",
+    "artifact.kind.open_topic": "Open-topic frame",
+    "artifact.summary": "Concept summary & notation bridge",
+    "artifact.checkpoints": "Socratic checkpoints",
+    "artifact.practice": "Self-check",
+    "artifact.practice.show": "Show the self-check question",
+    "artifact.office": "Ready-to-ask office hours script",
+    "artifact.office.copy": "Copy script",
+    "artifact.obligations": "Obligations",
+    "artifact.withheld_all": "The monitor did not release this turn, so the artifact holds only the procedural question for your instructor.",
+    "artifact.withheld": "Withheld by the syllabus policy: {fields}",
+    "artifact.field.notation_bridge": "notation bridge",
+    "artifact.field.bilingual_terms": "bilingual terms",
+    "artifact.field.checkpoints": "checkpoints",
+    "artifact.field.practice_check": "self-check",
+    "artifact.field.office_hours_example": "office hours example",
+    "artifact.field.study_content": "study content",
   };
   // i18n:en-end
 
@@ -871,6 +921,62 @@
     "export.status.many": "{n} 个概念编号。文件中的字段：{fields}。",
     "export.held": "本次会话保存了 {turns} 轮对话、{checkins} 次诊断自测和 {quotes} 条大纲引文，它们都不在这个文件里。",
     "footer": "SyllabusGuard 以保守方式解读政策。大纲未提及或自相矛盾时，它会暂缓裁定并帮你去问清楚。最终以授课教师的答复为准。",
+    "showcase.cs": "CS 算法/系统",
+    "showcase.econ": "金融/计量",
+    "showcase.bio": "生物/化学",
+    "showcase.math": "数理/DS",
+    "showcase.eng": "工程 电路/信号",
+    "showcase.loading": "正在加载示例课程大纲…",
+    "showcase.running": "正在运行一轮受监控的智能体对话…",
+    "showcase.done": "已加载 {course}，学习产物已在对话旁生成。",
+    "showcase.failed": "示例对话未能完成。",
+    "plan.aria": "本轮智能体计划",
+    "plan.policy_check": "校验课程大纲权限",
+    "plan.concept_detect": "识别专业核心概念",
+    "plan.bilingual_lookup": "检索双语术语与中美教法差异",
+    "plan.artifact": "生成学习产物与自测题",
+    "plan.status.done": "完成",
+    "plan.status.limited": "部分受政策限制",
+    "plan.status.withheld": "受政策限制",
+    "plan.status.skipped": "无需执行",
+    "artifact.empty": "在上方选择一个专业，或就某个概念提问。最新一轮的学习产物会显示在这里。",
+    "artifact.status.ready": "已生成",
+    "artifact.status.limited": "受政策限制",
+    "artifact.status.withheld": "未提供",
+    "artifact.kind.concept": "概念",
+    "artifact.kind.open_topic": "开放主题框架",
+    "artifact.summary": "概念摘要与记号桥接",
+    "artifact.checkpoints": "苏格拉底式检查点",
+    "artifact.practice": "自测题",
+    "artifact.practice.show": "显示自测题",
+    "artifact.office": "答疑提问脚本",
+    "artifact.office.copy": "复制脚本",
+    "artifact.obligations": "义务",
+    "artifact.withheld_all": "监控器没有放行本轮请求，因此学习产物只包含一个可以问授课老师的流程性问题。",
+    "artifact.withheld": "按大纲政策未提供：{fields}",
+    "artifact.field.notation_bridge": "记号桥接",
+    "artifact.field.bilingual_terms": "双语术语",
+    "artifact.field.checkpoints": "检查点",
+    "artifact.field.practice_check": "自测题",
+    "artifact.field.office_hours_example": "答疑示例",
+    "artifact.field.study_content": "学习内容",
+    "hero.showcase": "或者一键体验任意专业的学习智能体",
+    "showcase.aria": "一键专业示例",
+    "showcase.eyebrow": "一键多专业示例",
+    "showcase.heading": "在任意专业上试用学习智能体",
+    "showcase.hint": "每个按钮都会加载一份示例课程大纲，运行一轮带可见计划的受监控智能体对话，并生成可复制或下载的学习产物。",
+    "discipline.label": "你的专业",
+    "discipline.auto": "根据问题自动识别",
+    "discipline.math_ds": "数学与数据科学",
+    "discipline.cs_systems": "计算机科学",
+    "discipline.econ_finance": "经济学与金融",
+    "discipline.bio_chem": "生物与化学",
+    "discipline.engineering": "工程（电子/机械）",
+    "discipline.general": "通识 / 任意专业",
+    "artifact.heading": "实时学习产物",
+    "artifact.copy": "复制 Markdown",
+    "artifact.download": "下载 .md",
+    "artifact.note": "内容来自经过审核的学习材料，并按本次作业的有效权限筛选。大纲不允许的部分不会出现。",
   };
   // i18n:zh-end
 
@@ -902,6 +1008,12 @@
     card: null,
     probe: null,
     coach: null,
+    discipline: "",
+    catalog: null,
+    majorConcepts: [],
+    artifact: null,
+    showcase: null,
+    showcaseBusy: false,
     sequence: 0,
     diagnoses: {},
     history: {},
@@ -1132,6 +1244,8 @@
     $("export-mode").textContent = modeLabel(state.mode);
     renderExcerpts();
     renderConcepts();
+    renderShowcase();
+    renderArtifact();
     renderQuickPrompts();
     renderCampus();
     if (state.report) renderRules();
@@ -1182,7 +1296,7 @@
     $("assessment-id").value = excerpt.demo_assessment_id;
     $("assessment-type").value = excerpt.demo_assessment_type;
     markExcerpt();
-    await loadPolicy();
+    return loadPolicy();
   }
 
   function scopeFields(source) {
@@ -1539,7 +1653,9 @@
   function renderConcepts() {
     const select = $("concept-select");
     select.replaceChildren(...state.concepts.map((book) => h("optgroup", { label: label("domain", book.domain) },
-      book.entries.map((entry) => h("option", { value: entry.id }, entry.en_term)))));
+      book.entries.map((entry) => h("option", { value: entry.id }, entry.en_term)))),
+    ...state.majorConcepts.map((major) => h("optgroup", { label: disciplineLabel(major) },
+      major.concepts.map((entry) => h("option", { value: entry.id }, entry.en_term)))));
     if (!state.conceptId && state.concepts.length) {
       const ids = state.concepts.flatMap((book) => book.entries.map((entry) => entry.id));
       state.conceptId = ids.includes("p_value") ? "p_value" : ids[0];
@@ -1602,6 +1718,125 @@
         + (card.bilingual_mode === "en_only" ? t("glossary.switch") : "")));
   }
 
+  // ------------------------------------------------------------------ majors, one-click showcase, study artifact
+
+  const disciplineLabel = (entry) => (state.uiLang === "zh-CN" ? entry.zh_label : entry.en_label);
+
+  function setDiscipline(value, save) {
+    state.discipline = DISCIPLINES.includes(value) ? value : "";
+    $("discipline-select").value = state.discipline;
+    if (save) persist(DISCIPLINE_KEY, state.discipline);
+  }
+
+  // Fetched on first use. Adds the multi-major concepts and showcase syllabi to the pickers.
+  async function loadCatalog() {
+    if (state.catalog) return state.catalog;
+    const catalog = await api("/api/disciplines?mode=en_only");
+    state.catalog = catalog;
+    const known = new Set(state.excerpts.map((e) => e.excerpt_id));
+    state.excerpts = [...state.excerpts, ...catalog.showcase_excerpts.filter((e) => !known.has(e.excerpt_id))];
+    state.majorConcepts = catalog.disciplines.filter((d) => d.id !== "math_ds" && d.concepts.length);
+    renderExcerpts();
+    renderConcepts();
+    return catalog;
+  }
+
+  async function chooseDiscipline(value) {
+    setDiscipline(value, true);
+    if (!state.discipline || state.discipline === "general") return;
+    try {
+      const catalog = await loadCatalog();
+      const entry = catalog.disciplines.find((d) => d.id === state.discipline);
+      const ids = entry ? entry.concepts.map((c) => c.id) : [];
+      if (ids.length && !ids.includes(state.conceptId)) {
+        state.conceptId = entry.showcase ? entry.showcase.concept_id : ids[0];
+        renderConcepts();
+        refreshCard();
+      }
+    } catch (error) {
+      setStatus("showcase-status", () => describe(error), true);
+    }
+  }
+
+  function renderShowcase() {
+    for (const id of ["showcase-chips", "hero-showcase"]) {
+      fill($(id), SHOWCASE.map((item) => h("button", {
+        class: "chip showcase-chip", type: "button", "data-discipline": item.discipline,
+        "aria-pressed": String(state.showcase === item.discipline), disabled: state.showcaseBusy,
+        onclick: () => runShowcase(item.discipline),
+      }, t(item.key), h("small", null, item.course))));
+    }
+  }
+
+  // Load the major's sample syllabus, then send its sample question through the monitored agent.
+  async function runShowcase(disciplineId) {
+    if (state.showcaseBusy || state.busy) return;
+    state.showcaseBusy = true;
+    state.showcase = disciplineId;
+    renderShowcase();
+    selectTab("learn");
+    setStatus("showcase-status", () => t("showcase.loading"));
+    try {
+      const catalog = await loadCatalog();
+      const showcase = catalog.disciplines.find((d) => d.id === disciplineId)?.showcase;
+      if (!showcase) throw new Error("showcase");
+      setDiscipline(disciplineId, true);
+      state.conceptId = showcase.concept_id;
+      renderConcepts();
+      if (!(await chooseExcerpt(showcase.excerpt_id))) throw new Error("policy");
+      setStatus("showcase-status", () => t("showcase.running"));
+      const turn = await sendMessage(state.uiLang === "zh-CN" ? showcase.sample_zh : showcase.sample_en);
+      if (!turn) throw new Error("turn");
+      setStatus("showcase-status", () => t("showcase.done", { course: showcase.course_id }));
+    } catch (error) {
+      setStatus("showcase-status", () => (error instanceof ApiError ? describe(error) : t("showcase.failed")), true);
+    } finally {
+      state.showcaseBusy = false;
+      renderShowcase();
+    }
+  }
+
+  function renderArtifact() {
+    const artifact = state.artifact;
+    $("artifact-copy").disabled = $("artifact-download").disabled = !artifact;
+    if (!artifact) {
+      fill($("artifact-body"), h("p", { class: "hint" }, t("artifact.empty")));
+      return;
+    }
+    const summary = artifact.summary;
+    const kind = { ready: "allow", limited: "abstain", withheld: "deny" }[artifact.status] || "abstain";
+    const withheld = artifact.withheld_by_policy.map((f) => label("artifact.field", f));
+    const office = artifact.office_hours;
+    const copyScript = h("button", { class: "button ghost small", type: "button" }, t("artifact.office.copy"));
+    copyScript.addEventListener("click", () => copyText(office.phrase === office.question
+      ? office.question : `${office.question}\n\n${office.phrase}`, copyScript));
+    const practice = artifact.practice_check;
+    fill($("artifact-body"),
+      h("div", { class: "artifact-meta" }, badge(kind, label("artifact.status", artifact.status)),
+        h("span", { class: "tag" }, label("artifact.kind", artifact.kind)),
+        artifact.discipline ? h("span", { class: "tag" }, disciplineLabel(artifact.discipline)) : null,
+        artifact.course_id ? h("span", { class: "tag" }, artifact.course_id) : null),
+      h("p", { class: "artifact-title" }, artifact.title),
+      summary.zh_term ? h("p", { class: "glossary-zh", lang: "zh-Hans" }, summary.zh_term) : null,
+      artifact.status === "withheld" ? h("p", { class: "withheld" }, t("artifact.withheld_all")) : [
+        summary.us_notation_notes || summary.cn_us_pedagogy_gap ? h("h4", null, t("artifact.summary")) : null,
+        summary.us_notation_notes ? h("p", { class: "glossary-block" }, h("b", null, t("glossary.notation")), summary.us_notation_notes) : null,
+        summary.cn_us_pedagogy_gap ? h("p", { class: "glossary-block" }, h("b", null, t("glossary.gap")), summary.cn_us_pedagogy_gap) : null,
+        artifact.checkpoints.length ? [h("h4", null, t("artifact.checkpoints")),
+          h("ol", { class: "checkpoints" }, artifact.checkpoints.map((item) => h("li", null, item.en,
+            item.zh ? h("span", { class: "zh-line", lang: "zh-Hans" }, item.zh) : null)))] : null,
+        practice ? h("details", { class: "practice" }, h("summary", null, t("artifact.practice.show")),
+          h("p", null, practice.en), practice.zh ? h("p", { class: "zh-line", lang: "zh-Hans" }, practice.zh) : null) : null,
+      ],
+      h("h4", null, t("artifact.office")),
+      h("blockquote", { class: "office-script" }, h("p", null, office.question),
+        office.phrase !== office.question ? h("p", null, office.phrase) : null),
+      h("div", { class: "button-row" }, copyScript),
+      artifact.obligations.length ? h("p", { class: "artifact-obligations" }, h("b", null, t("artifact.obligations")),
+        artifact.obligations.map((o) => h("span", { class: "tag" }, label("obligation", o)))) : null,
+      withheld.length ? h("p", { class: "withheld" }, t("artifact.withheld", { fields: listJoin(withheld) })) : null);
+  }
+
   // ------------------------------------------------------------------ tab 2: session, monitor, learner models
 
   async function openSession() {
@@ -1610,8 +1845,9 @@
     const current = () => snapshot.current() && request === state.sessionRequest;
     Object.assign(state, {
       sessionId: null, session: null, sessionError: null, turns: [], turnErrors: [], sequence: 0, busy: false,
-      diagnoses: {}, history: {}, probe: null, card: null, coach: null, pendingReleases: 0,
+      diagnoses: {}, history: {}, probe: null, card: null, coach: null, pendingReleases: 0, artifact: null,
     });
+    renderArtifact();
     invalidateReceipt();
     renderChat();
     renderCoach();
@@ -1670,6 +1906,7 @@
         turn.components.length ? h("span", { class: "tag" },
           t("turn.released", { names: listJoin(turn.components.map((c) => label("component", c))) })) : null,
         turn.obligations.map((o) => h("span", { class: "tag" }, t("lattice.obligation", { name: label("obligation", o) })))),
+      Array.isArray(turn.agent_plan) ? planTimeline(turn.agent_plan) : null,
       h("div", { class: "bubble tutor" }, h("span", { class: "who" }, turn.intercepted ? t("turn.monitor") : t("turn.tutor")), turn.response,
         !turn.intercepted && turn.concept_card && turn.concept_card.glossary.zh_term
           ? h("p", { class: "bridge-line", lang: "zh-Hans" }, `${turn.concept_card.term} · ${turn.concept_card.glossary.zh_term}`) : null),
@@ -1685,6 +1922,14 @@
         h("pre", { tabindex: "0" }, turn.clarification_email)) : null,
       turn.office_hours ? h("details", null, h("summary", null, t("turn.office")),
         h("pre", { tabindex: "0" }, turn.office_hours.question)) : null);
+  }
+
+  function planTimeline(plan) {
+    return h("ol", { class: "agent-plan", "aria-label": t("plan.aria") }, plan.map((step, i) =>
+      h("li", { class: `plan-step ${step.status}`, style: `--i:${i}` },
+        h("span", { class: "plan-icon", "aria-hidden": "true" }, PLAN_ICONS[step.status] || "•"),
+        h("span", { class: "plan-label" }, label("plan", step.id)),
+        step.status === "done" ? null : h("small", null, label("plan.status", step.status)))));
   }
 
   function renderChat() {
@@ -1712,6 +1957,7 @@
     try {
       const agent = state.session.agent_endpoint === "/api/agent/turn";
       const body = { session_id: sessionId, message: text, language_mode: state.mode, concept_id: state.conceptId };
+      if (agent && state.discipline) body.discipline = state.discipline;
       if (agent) Object.assign(body, { learner_id: LEARNER, ui_language: state.uiLang,
         history: state.turns.slice(-6).flatMap((prior) => [
           { role: "user", content: prior.request_text }, { role: "assistant", content: prior.response.slice(0, 8000) },
@@ -1721,8 +1967,10 @@
       state.turns.push(turn);
       state.session.state = turn.state;
       state.session.assistance_stage = turn.assistance_stage;
+      if (turn.study_artifact) state.artifact = turn.study_artifact;
       renderChat();
       renderTracker();
+      renderArtifact();
     } catch (error) {
       if (generation !== state.sessionRequest) return null;
       state.turnErrors.push(error);
@@ -2473,9 +2721,19 @@
       if ($("export-modal").open) previewExport();
     });
     $("excerpt-select").addEventListener("change", (event) => { if (event.target.value) chooseExcerpt(event.target.value); });
+    $("discipline-select").addEventListener("change", (event) => chooseDiscipline(event.target.value));
+    $("artifact-copy").addEventListener("click", (event) => state.artifact
+      && copyText(state.artifact.markdown, event.currentTarget));
+    $("artifact-download").addEventListener("click", () => state.artifact
+      && download(state.artifact.filename, state.artifact.markdown, "text/markdown"));
     $("parse-button").addEventListener("click", () => loadPolicy());
     $("concept-select").addEventListener("change", (event) => {
       state.conceptId = event.target.value;
+      // A picked major follows the concept, so the server applies the concept the student chose.
+      if (state.discipline) {
+        const major = state.majorConcepts.find((d) => d.concepts.some((c) => c.id === state.conceptId));
+        setDiscipline(major ? major.id : "math_ds", true);
+      }
       refreshCard();
       if (state.sessionId) { renderDiagnosis(); refreshProbe(); }
     });
@@ -2527,6 +2785,7 @@
     bind();
     setTheme(stored(THEME_KEY, THEMES, systemTheme()), false);
     setMode(stored(MODE_KEY, MODES, "en_only"), false);
+    setDiscipline(stored(DISCIPLINE_KEY, DISCIPLINES, ""), false);
     try {
       const campus = localStorage.getItem(CAMPUS_KEY);
       if (/^[a-z0-9_]{1,64}$/.test(campus || "")) state.campusChoice = campus;

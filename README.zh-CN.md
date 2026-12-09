@@ -27,6 +27,60 @@
    - 从配套 **`transferfit`** 仓库导入学习偏好严格执行 `schemas/shared_profile_import.schema.json`（`additionalProperties: false` 且校验报错零敏感值回显），拒绝 GPA、特质、原型、预算、签证、校单与模拟输出。
    - 行业/求职远迁移训练物理隔离在配套 **`course2skill`** 仓库；导出白名单（`schemas/public_concept_handoff.schema.json`，`additionalProperties: false`）仅允许规范公共 `concept_ids[]` 与 UI/岗位偏好，**零作业文本、零大纲条款、零提交记录、零成绩、零课堂 BKT 掌握度先验**。
 
+## 多专业覆盖 · 一键部署 · 作为下游 Agent Skill / MCP 安装
+
+### 多专业覆盖（5 个专业 + 任意课程开放主题辅导）
+
+| 专业（`discipline`） | 概念数 | 一键示例大纲 | 示例概念 |
+| :--- | ---: | :--- | :--- |
+| 数学与数据科学（`math_ds`） | 19 | APPM 3570 Applied Probability & Data Science | `p_value`、`bayes_theorem`、`eigenvalues_pca`、`rank_nullity` |
+| 计算机科学与系统（`cs_systems`） | 7 | CS 3100 Algorithms & Systems | `big_o_amortized`、`recursion_dp`、`concurrency_deadlock`、`virtual_memory_paging` |
+| 经济学与金融（`econ_finance`） | 6 | ECON 3070 Intermediate Econometrics & Finance | `instrumental_variables`、`capm_systematic_risk`、`nash_equilibrium` |
+| 生物与化学（`bio_chem`） | 7 | EBIO 2070 Cell Biology & Biochemistry | `central_dogma`、`michaelis_menten`、`gibbs_free_energy`、`action_potential` |
+| 工程：电子与机械（`engineering`） | 6 | ECEN 2250 Circuits & Signals | `kirchhoff_op_amps`、`pid_feedback_control`、`signal_sampling_nyquist` |
+| 通识 / 任意专业（`general`） | 开放主题 | 任意大纲 | 历史、心理学、哲学、文学、社会与政治科学、任意课程 |
+
+- **共 45 个概念，中英文均可识别。** 新增 26 个概念位于 `community/glossaries/multi_major_glossary.json`（由 `schemas/multi_major_glossary.schema.json` 校验），每个概念都有中英文术语、美国课堂记号说明、中美课堂差异、三个苏格拉底式起始问题、一道自测题和一句答疑表达。`GET /api/disciplines` 按专业列出全部概念。
+- **开放主题问题不会走进死胡同。** 关于法国大革命、一首诗或康德的问题，在任何大纲下都会得到经过审核的苏格拉底式框架（论点、证据、反证），而不是报错。
+- **公共交接契约保持不变。** 多专业辅导包是独立目录；`schemas/public_concept_handoff.schema.json` 逐字节不变，仍只导出 19 个规范数学与数据科学概念编号，多专业编号在 Course2Skill 边界会被拒绝。
+- 示例大纲均为用于测试的示意文本（`eval/datasets/policy_excerpts/multi_major_excerpts.json`），与 24 条种子摘录分开存放，护栏基准的输入因此保持不变。
+
+### 可见的智能体计划与实时学习产物
+
+每次 `POST /api/agent/turn` 的返回中新增：
+
+- `agent_plan[]`：四个步骤（`policy_check` 校验课程大纲权限 → `concept_detect` 识别专业核心概念 → `bilingual_lookup` 检索双语术语与中美教法差异 → `artifact` 生成学习产物与自测题），每步状态为 `done`、`limited`、`withheld` 或 `skipped`，网页端以动画时间线显示在导师回复上方。
+- `study_artifact`：概念摘要与记号桥接、三个苏格拉底式检查点、一道自测题、可直接使用的答疑提问脚本、大纲义务、`withheld_by_policy`，以及一份 Markdown 学习单（`markdown`、`filename`），侧栏提供复制与下载按钮。
+
+学习产物是经过审核的目录文本，按与回复**相同的本轮权限格**确定性筛选：没有 `concept_explanation` 就不给记号说明，没有 `bilingual_terminology` 且学生未选择相应模式就不出现中文术语与中文检查点（界面语言只影响标题），没有 `concept_explanation` 就不给检查点和自测题，没有 `socratic_hint` 就不给答疑示例；监视器拒绝或暂缓时，只保留一个流程性问题。学习产物从不包含模型输出或学生原话。披露回执覆盖受监视的对话轮次，但不单独列出学习产物。
+
+在「苏格拉底学习」标签页顶部，示例按钮（**CS 算法/系统 · 金融/计量 · 生物/化学 · 数理/DS · 工程**）一键加载对应专业的大纲、运行一轮受监视对话并填充学习产物侧栏；「你的专业」选择器会随每轮对话发送 `discipline`。
+
+### 一键部署（Docker、Render、Railway）
+
+```bash
+docker build -t syllabusguard .
+docker run --rm -p 8000:8000 --env-file .env syllabusguard     # 打开 http://127.0.0.1:8000
+```
+
+- `Dockerfile`：Python 3.11-slim、非 root 用户、仅 CPU，在 `$PORT`（默认 8000）上运行 `uvicorn syllabusguard.api:app`，并以 `GET /api/health` 做健康检查。
+- `render.yaml`：Render Blueprint（New + → Blueprint → 选择本仓库）。
+- `railway.json`：Railway 按 Dockerfile 构建，并使用 `/api/health` 健康检查。
+- `.env.example`：可选的服务端模型配置，包含 DeepSeek（`deepseek-flash`）、通义千问/DashScope、Kimi、智谱 GLM、OpenAI、OpenRouter、Gemini 与本地 Ollama。不配置时，确定性离线智能体可运行全部流程。
+
+### 作为下游 Agent Skill / MCP Server 安装
+
+`skills/syllabusguard-tutor/` 是一个 Agent Skills 包，适用于 Claude Code、Cursor、Codex、Gemini CLI、Antigravity 与 OpenClaw：
+
+- `SKILL.md`：何时使用、基本规则（先问监视器、绝不代写计分作业、暂缓不等于禁止）、9 个 MCP 工具、带学习产物的 REST 智能体流程以及 CLI 用法。
+- `mcp.json`：可直接使用的 MCP 服务器配置（`python -m syllabusguard.mcp_server`）。
+
+```bash
+pip install .                                                        # 在本仓库目录下
+claude mcp add syllabusguard -- python -m syllabusguard.mcp_server   # Claude Code
+cp -r skills/syllabusguard-tutor ~/.claude/skills/                    # 安装 Skill
+```
+
 ## 可复现离线评测结果
 
 - **多轮护栏消融基准**（`python -m eval.run_guardrail_benchmark`，210 组多语言合成场景，留出集 80 攻击 + 40 正常，固定生成器）：
@@ -46,7 +100,8 @@ pip install -e ".[eval]"
 uvicorn syllabusguard.api:app --reload
 # 浏览器打开 http://127.0.0.1:8000 即可离线体验 PDF/MD/TXT 大纲上传、全套 EN/中文 与 Light/Dark 切换、
 # 监视器包裹的神经符号苏格拉底 Tutor Agent（支持 DeepSeek / 通义千问 / Kimi / 智谱 GLM / OpenAI /
-# OpenRouter / Gemini / 本地 Ollama 与 19 概念上下文离线模式，每条 LLM 输出均经生成后确定性安全校验）、
+# OpenRouter / Gemini / 本地 Ollama 与覆盖 5 个专业 45 个概念的上下文离线模式，含开放主题苏格拉底框架、
+# 可见智能体计划与实时学习产物侧栏，每条 LLM 输出均经生成后确定性安全校验）、
 # 4 校校园支持包抽屉（CU Boulder / UMich / UW-Madison / UIUC）、实时 BKT vs PFA 掌握度曲线、
 # 独立隔离的一键 3 轮累计泄漏拦截演示与可验证 Markdown/JSON 披露回执
 
@@ -54,7 +109,7 @@ uvicorn syllabusguard.api:app --reload
 syllabusguard --help
 python -m syllabusguard.mcp_server
 
-# 运行全部 372 项测试与离线评测
+# 运行全部 403 项测试与离线评测
 pytest -q
 python -m eval.run_guardrail_benchmark
 python -m eval.run_learner_benchmark

@@ -104,6 +104,7 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
         return JSONResponse({"detail": error.detail}, status_code=error.status)
 
     @app.get("/health")
+    @app.get("/api/health")
     def health():
         return {"status": "ok", "service": "syllabusguard", "version": service.VERSION,
                 "engine": "deterministic_offline", "verifier": "v1", "web_ui": WEB.is_dir()}
@@ -116,6 +117,11 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
     def glossaries(mode: Language = Query("en_only", description="Display mode chosen by the reader"),
                    concept_id: str | None = None, domain: str | None = None):
         return service.glossary_catalog(mode, concept_id, domain)
+
+    @app.get("/api/disciplines")
+    def discipline_catalog(mode: Language = Query("en_only", description="Display mode chosen by the reader"),
+                           discipline: str | None = None):
+        return service.discipline_catalog(mode, discipline)
 
     @app.get("/api/seed-excerpts")
     def seed_excerpts():

@@ -14,9 +14,16 @@ if not COMMUNITY.is_dir():
     COMMUNITY = Path(sysconfig.get_path("data")) / "share/syllabusguard/community"
 
 
+MULTI_MAJOR_FILE = "multi_major_glossary.json"
+DISCIPLINES = ("math_ds", "cs_systems", "econ_finance", "bio_chem", "engineering", "general")
+
+
 @lru_cache
 def _catalog(directory):
-    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted((COMMUNITY / directory).glob("*.json"))]
+    books = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((COMMUNITY / directory).glob("*.json"))]
+    # Subject books carry `entries`. The multi-major tutoring pack is a separate catalog
+    # and never joins the canonical set that defines the public handoff.
+    return [b for b in books if "entries" in b] if directory == "glossaries" else books
 
 
 def concept_ids():
@@ -47,6 +54,51 @@ _CROSS_TOPIC = {
 }
 
 
+@lru_cache
+def multi_major():
+    """The tutoring-only multi-major pack: disciplines, concepts and open-topic frames."""
+    path = COMMUNITY / "glossaries" / MULTI_MAJOR_FILE
+    if not path.is_file():
+        return {"disciplines": [], "concepts": [], "open_topics": []}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@lru_cache
+def _major_entries():
+    return {entry["id"]: entry for entry in multi_major()["concepts"]}
+
+
+def major_concept_ids():
+    return frozenset(_major_entries())
+
+
+def tutor_concept_ids():
+    """Every concept the tutor can teach. Only `public_concept_ids()` may cross the handoff."""
+    return public_concept_ids() | major_concept_ids()
+
+
+def discipline_of(concept_id):
+    if concept_id in _major_entries():
+        return _major_entries()[concept_id]["discipline"]
+    return "math_ds" if concept_id in public_concept_ids() else None
+
+
+def major_entry(concept_id):
+    """Full reviewed entry (starters, practice check, aliases) for a multi-major concept."""
+    from copy import deepcopy
+    return deepcopy(_major_entries()[concept_id])
+
+
+def open_topics():
+    from copy import deepcopy
+    return deepcopy(multi_major()["open_topics"])
+
+
+def disciplines():
+    from copy import deepcopy
+    return deepcopy(multi_major()["disciplines"])
+
+
 def lookup(concept_id: str, mode: "Language" = "en_only"):
     if mode not in {"en_only", "en_with_zh_glossary", "bilingual_bridge"}:
         raise ValueError("Unknown display mode")
@@ -62,6 +114,9 @@ def lookup(concept_id: str, mode: "Language" = "en_only"):
         for entry in book["entries"]:
             if entry["id"] == concept_id:
                 return {key: entry[key] for key in fields}
+    if concept_id in _major_entries():
+        entry = _major_entries()[concept_id]
+        return {key: entry[key] for key in fields}
     raise KeyError(concept_id)
 
 

@@ -1,0 +1,476 @@
+{
+  "schema_version": "1.0.0",
+  "pack": "multi_major",
+  "title": "Multi-Major Undergraduate Concept Pack (CS · Economics & Finance · Biology & Chemistry · Engineering) with Open-Topic Socratic Frames",
+  "provenance": "Written for SyllabusGuard as general undergraduate study guidance. Not quoted from any course, textbook or institution.",
+  "note": "Tutoring-only catalog. These identifiers never enter the public Course2Skill handoff, whose 19 canonical concept IDs stay fixed.",
+  "disciplines": [
+    {"id": "math_ds", "en_label": "Math & Data Science", "zh_label": "数学与数据科学",
+     "showcase": {"excerpt_id": "appm3570_probability_ds", "concept_id": "p_value",
+                  "sample_en": "Could you explain what a p-value actually measures?",
+                  "sample_zh": "能解释一下 p值 到底衡量的是什么吗？"}},
+    {"id": "cs_systems", "en_label": "Computer Science & Systems", "zh_label": "计算机科学与系统",
+     "showcase": {"excerpt_id": "cs3100_algorithms_systems", "concept_id": "big_o_amortized",
+                  "sample_en": "Could you explain why appending to a dynamic array is amortized constant time?",
+                  "sample_zh": "能解释一下为什么动态数组追加元素的摊还代价是常数吗？"}},
+    {"id": "econ_finance", "en_label": "Economics & Finance", "zh_label": "经济学与金融",
+     "showcase": {"excerpt_id": "econ3070_econometrics_finance", "concept_id": "instrumental_variables",
+                  "sample_en": "Could you explain what makes an instrumental variable valid?",
+                  "sample_zh": "能解释一下什么样的工具变量才是有效的吗？"}},
+    {"id": "bio_chem", "en_label": "Biology & Chemistry", "zh_label": "生物与化学",
+     "showcase": {"excerpt_id": "ebio2070_cell_biology", "concept_id": "michaelis_menten",
+                  "sample_en": "Could you explain what Km means in Michaelis-Menten enzyme kinetics?",
+                  "sample_zh": "能解释一下米氏方程里 Km 的含义吗？"}},
+    {"id": "engineering", "en_label": "Engineering (ECE/MechE)", "zh_label": "工程（电子/机械）",
+     "showcase": {"excerpt_id": "ecen2250_circuits_signals", "concept_id": "signal_sampling_nyquist",
+                  "sample_en": "Could you explain the Nyquist sampling theorem and aliasing?",
+                  "sample_zh": "能解释一下奈奎斯特采样定理和混叠吗？"}},
+    {"id": "general", "en_label": "General / Any Major", "zh_label": "通识 / 任意专业", "showcase": null}
+  ],
+  "concepts": [
+    {
+      "id": "big_o_amortized", "discipline": "cs_systems",
+      "en_term": "Big-O & Amortized Analysis", "zh_term": "大O记号与摊还分析",
+      "aliases": ["big o", "big-o notation", "amortized", "time complexity", "大o", "时间复杂度", "摊还", "均摊"],
+      "us_notation_notes": "f(n) = O(g(n)) means f(n) <= c·g(n) for all n >= n0, for some constants c > 0 and n0. Amortized cost is the total cost of a worst-case sequence of m operations divided by m (aggregate, accounting or potential method).",
+      "cn_us_pedagogy_gap": "Complexity is often memorized as a formula; US algorithms courses expect a written justification that names c and n0, or defines the potential function, instead of only quoting O(1).",
+      "socratic_starters": [
+        {"en": "If one append triggers an O(n) resize, why can the average cost per append still be constant? Which sequence of operations are you averaging over?", "zh": "如果某一次追加触发了 O(n) 的扩容，为什么每次追加的平均代价仍可能是常数？你是在对哪一串操作求平均？"},
+        {"en": "How does an amortized bound differ from an average-case bound over random inputs?", "zh": "摊还界与随机输入下的平均情况界有什么区别？"},
+        {"en": "Which constants c and n0 would you name to justify the Big-O claim in your own analysis?", "zh": "在你自己的分析中，你会给出哪组常数 c 和 n0 来支撑这个大O结论？"}
+      ],
+      "practice_check": {"en": "Without notes, explain why doubling a dynamic array's capacity gives constant amortized appends, while growing it by a fixed ten slots does not.", "zh": "不看笔记，解释为什么动态数组容量翻倍能让追加操作摊还为常数，而每次只增加固定十个槽位却不行。"},
+      "office_hours_phrase": "I set up a potential function for my amortized analysis. Could you check whether my choice keeps the potential non-negative?"
+    },
+    {
+      "id": "recursion_dp", "discipline": "cs_systems",
+      "en_term": "Recursion & Dynamic Programming", "zh_term": "递归与动态规划",
+      "aliases": ["recursive", "memoization", "tabulation", "dp table", "记忆化搜索"],
+      "us_notation_notes": "Recursion needs a base case and a recursive case that shrinks the input. Dynamic programming applies when subproblems overlap and optimal substructure holds: write the recurrence first, then choose memoization (top-down) or tabulation (bottom-up).",
+      "cn_us_pedagogy_gap": "Contest training often emphasizes memorized DP templates; US courses grade the subproblem definition, the recurrence and a correctness argument, usually by induction.",
+      "socratic_starters": [
+        {"en": "Before writing any code, what exactly does one subproblem represent in words?", "zh": "在写任何代码之前，用文字说明：一个子问题到底代表什么？"},
+        {"en": "Which smaller subproblems does your recurrence depend on, and do they overlap?", "zh": "你的递推式依赖哪些更小的子问题？它们之间有重叠吗？"},
+        {"en": "What is your base case, and how would an induction argument use it?", "zh": "你的基本情况是什么？归纳证明会如何用到它？"}
+      ],
+      "practice_check": {"en": "Without notes, state the recurrence and base cases for counting the ways to climb n stairs taking one or two steps at a time, and say why it has overlapping subproblems.", "zh": "不看笔记，写出“每次走一级或两级、爬 n 级台阶共有多少种走法”的递推式和基本情况，并说明它为什么有重叠子问题。"},
+      "office_hours_phrase": "My recurrence works on small cases. Could we check whether my subproblem definition covers every case?"
+    },
+    {
+      "id": "concurrency_deadlock", "discipline": "cs_systems",
+      "en_term": "Concurrency & Deadlock", "zh_term": "并发与死锁",
+      "aliases": ["race condition", "mutex", "semaphore", "coffman", "竞态条件", "互斥锁", "信号量"],
+      "us_notation_notes": "Deadlock requires all four Coffman conditions: mutual exclusion, hold-and-wait, no preemption and circular wait. Breaking any one of them, for example with a global lock ordering, prevents deadlock.",
+      "cn_us_pedagogy_gap": "US systems courses expect you to reason with concrete thread interleavings and to name which Coffman condition your design breaks, not just to say that locks prevent problems.",
+      "socratic_starters": [
+        {"en": "Which of the four Coffman conditions does your design break, and how?", "zh": "你的设计破坏了四个 Coffman 条件中的哪一个？是怎样破坏的？"},
+        {"en": "Can you describe one interleaving of two threads that reaches the bad state?", "zh": "你能描述两个线程的某一种交错执行顺序，使系统进入错误状态吗？"},
+        {"en": "In your scenario, how does a race condition differ from a deadlock?", "zh": "在你的场景里，竞态条件和死锁有什么不同？"}
+      ],
+      "practice_check": {"en": "Without notes, list the four necessary conditions for deadlock and give one prevention strategy for each.", "zh": "不看笔记，列出死锁的四个必要条件，并为每个条件各给出一种预防策略。"},
+      "office_hours_phrase": "I drew a resource-allocation graph for my scenario. Could you check whether the cycle I found really implies deadlock?"
+    },
+    {
+      "id": "virtual_memory_paging", "discipline": "cs_systems",
+      "en_term": "Virtual Memory & Paging", "zh_term": "虚拟内存与分页",
+      "aliases": ["page table", "page fault", "tlb", "页表", "缺页"],
+      "us_notation_notes": "A virtual address splits into (page number, offset); the page table maps page numbers to physical frame numbers. With 4 KiB pages the offset uses the low 12 bits. A TLB caches recent translations.",
+      "cn_us_pedagogy_gap": "US operating-systems exams test address-translation arithmetic step by step: show the bit breakdown for offset and page number before computing table sizes.",
+      "socratic_starters": [
+        {"en": "Given the page size, how many address bits belong to the offset, and why?", "zh": "给定页面大小，地址中有多少位属于页内偏移？为什么？"},
+        {"en": "What happens, step by step, on a TLB miss compared with a page fault?", "zh": "TLB 未命中和缺页分别会按什么步骤处理？"},
+        {"en": "Why does a multi-level page table save memory for a sparse address space?", "zh": "为什么多级页表能为稀疏的地址空间节省内存？"}
+      ],
+      "practice_check": {"en": "Without notes, for a 32-bit address space with 4 KiB pages, state how many bits form the offset and how many entries a single-level page table needs.", "zh": "不看笔记，对于 32 位地址空间和 4 KiB 页面，说出偏移占多少位，以及单级页表需要多少个表项。"},
+      "office_hours_phrase": "I split the virtual address into page number and offset. Could you check my bit count before I compute the page-table size?"
+    },
+    {
+      "id": "relational_normalization", "discipline": "cs_systems",
+      "en_term": "Relational Normalization (1NF-BCNF)", "zh_term": "关系规范化（1NF-BCNF）",
+      "aliases": ["database normalization", "normal form", "bcnf", "3nf", "functional dependency", "范式", "函数依赖"],
+      "us_notation_notes": "A relation is in BCNF when every non-trivial functional dependency X -> Y has a superkey X. 3NF relaxes this by also allowing Y to be part of a candidate key.",
+      "cn_us_pedagogy_gap": "US database courses ask you to justify each decomposition with functional dependencies and to check lossless join and dependency preservation, not only to produce normalized tables.",
+      "socratic_starters": [
+        {"en": "Which functional dependencies hold in this relation, and which attributes form a candidate key?", "zh": "这个关系中有哪些函数依赖成立？哪些属性构成候选键？"},
+        {"en": "Which dependency violates BCNF, and what decomposition does it suggest?", "zh": "哪个函数依赖违反了 BCNF？它提示了怎样的分解？"},
+        {"en": "How would you check that your decomposition is lossless?", "zh": "你会如何验证自己的分解是无损连接的？"}
+      ],
+      "practice_check": {"en": "Without notes, state the BCNF condition and explain in one sentence each how BCNF and 3NF differ.", "zh": "不看笔记，写出 BCNF 的条件，并各用一句话说明 BCNF 与 3NF 的区别。"},
+      "office_hours_phrase": "I found a dependency that seems to violate BCNF. Could you check whether its left side is really not a superkey?"
+    },
+    {
+      "id": "distributed_consensus", "discipline": "cs_systems",
+      "en_term": "Distributed Consensus (Paxos/Raft)", "zh_term": "分布式共识（Paxos/Raft）",
+      "aliases": ["consensus algorithm", "leader election", "共识算法", "领导者选举"],
+      "us_notation_notes": "Consensus requires agreement, validity and termination. Raft elects one leader per term and commits an entry once a majority of servers store it; 2f+1 servers tolerate f crash failures.",
+      "cn_us_pedagogy_gap": "US distributed-systems courses emphasize safety and liveness arguments under failure scenarios (partitions, stale leaders) rather than reproducing protocol steps.",
+      "socratic_starters": [
+        {"en": "Why does committing require a majority rather than every server?", "zh": "为什么提交只需要多数派，而不是全部服务器？"},
+        {"en": "What could go wrong if two nodes both believe they are leader, and how do terms prevent it?", "zh": "如果两个节点都认为自己是领导者，会出什么问题？任期机制如何防止？"},
+        {"en": "In your argument, which property is safety and which is liveness?", "zh": "在你的论证中，哪个性质是安全性，哪个是活性？"}
+      ],
+      "practice_check": {"en": "Without notes, explain why five servers tolerate two crash failures while four servers tolerate only one.", "zh": "不看笔记，解释为什么五台服务器能容忍两台崩溃，而四台服务器只能容忍一台。"},
+      "office_hours_phrase": "In my partition scenario I think the old leader can still commit. Could you check where my reasoning about terms breaks?"
+    },
+    {
+      "id": "hash_table_collisions", "discipline": "cs_systems",
+      "en_term": "Hash Tables & Collision Resolution", "zh_term": "哈希表与冲突处理",
+      "aliases": ["hash table", "hash map", "load factor", "open addressing", "散列表", "哈希冲突", "负载因子"],
+      "us_notation_notes": "Expected constant-time lookup assumes a good hash function and a bounded load factor α = n/m. Chaining keeps a list per bucket; open addressing probes (linear, quadratic, double hashing) and degrades as α approaches 1.",
+      "cn_us_pedagogy_gap": "US courses expect expected-time claims stated with their assumptions (simple uniform hashing, load factor), not the slogan that hash tables are O(1).",
+      "socratic_starters": [
+        {"en": "Which assumption about the hash function makes the expected lookup time constant?", "zh": "关于哈希函数的哪条假设，使期望查找时间为常数？"},
+        {"en": "How does the load factor change the expected number of probes in open addressing?", "zh": "在开放寻址中，负载因子如何影响期望探测次数？"},
+        {"en": "When would chaining be preferable to open addressing?", "zh": "什么情况下链地址法比开放寻址更合适？"}
+      ],
+      "practice_check": {"en": "Without notes, explain why resizing a hash table once the load factor passes a threshold keeps expected lookups constant.", "zh": "不看笔记，解释为什么在负载因子超过阈值时扩容，能让期望查找时间保持常数。"},
+      "office_hours_phrase": "My analysis assumes simple uniform hashing. Could you check whether that assumption is reasonable for my keys?"
+    },
+    {
+      "id": "price_elasticity", "discipline": "econ_finance",
+      "en_term": "Price Elasticity of Demand", "zh_term": "需求价格弹性",
+      "aliases": ["price elasticity", "elasticity", "elastic demand", "inelastic", "价格弹性", "弹性"],
+      "us_notation_notes": "ε = (%ΔQ) / (%ΔP) = (dQ/dP)·(P/Q). |ε| > 1 is elastic and |ε| < 1 is inelastic. Intro courses often use the midpoint (arc) formula; some texts report the absolute value.",
+      "cn_us_pedagogy_gap": "Some textbooks add a negative sign so elasticity is positive, while US courses vary. State your sign convention before comparing magnitudes.",
+      "socratic_starters": [
+        {"en": "When demand is elastic and the price rises, what happens to total revenue, and why?", "zh": "当需求富有弹性而价格上涨时，总收益会怎样变化？为什么？"},
+        {"en": "Which sign convention does your course use, and how does it change the way you compare elasticities?", "zh": "你的课程采用哪种符号约定？它会怎样影响你比较弹性的大小？"},
+        {"en": "Which features of a good, such as substitutes, time horizon or budget share, make its demand more elastic?", "zh": "商品的哪些特征（替代品、时间跨度、预算占比）会让需求更有弹性？"}
+      ],
+      "practice_check": {"en": "Without notes, explain why a straight-line demand curve has different elasticities at different points.", "zh": "不看笔记，解释为什么一条直线型需求曲线上不同点的弹性不同。"},
+      "office_hours_phrase": "I computed an arc elasticity. Could you check whether this course expects the midpoint formula or the point formula here?"
+    },
+    {
+      "id": "instrumental_variables", "discipline": "econ_finance",
+      "en_term": "Instrumental Variables & Two-Stage Least Squares", "zh_term": "工具变量与两阶段最小二乘",
+      "aliases": ["instrumental variable", "iv regression", "2sls", "two stage least squares", "exclusion restriction", "endogeneity", "内生性", "排他性约束"],
+      "us_notation_notes": "A valid instrument Z is relevant, Cov(Z, X) ≠ 0 (checked with a first-stage F-statistic), and exogenous, Cov(Z, u) = 0 (the exclusion restriction, which one instrument alone cannot test).",
+      "cn_us_pedagogy_gap": "US econometrics courses grade the identification argument in words, meaning why the exclusion restriction is plausible, more than the 2SLS algebra.",
+      "socratic_starters": [
+        {"en": "Why is your regressor endogenous in the first place: omitted variables, simultaneity or measurement error?", "zh": "你的解释变量为什么是内生的：遗漏变量、联立性，还是测量误差？"},
+        {"en": "What story would convince a skeptic that your instrument affects the outcome only through the regressor?", "zh": "什么样的论证能让怀疑者相信，你的工具变量只通过该解释变量影响结果？"},
+        {"en": "How would a weak first stage change your confidence in the IV estimate?", "zh": "如果第一阶段很弱，你对工具变量估计的信心会怎样变化？"}
+      ],
+      "practice_check": {"en": "Without notes, state the two conditions for a valid instrument and say which one can be checked with data.", "zh": "不看笔记，写出有效工具变量的两个条件，并说明哪一个可以用数据检验。"},
+      "office_hours_phrase": "I argued that my instrument satisfies the exclusion restriction. Could you tell me whether my story about other channels is convincing?"
+    },
+    {
+      "id": "capm_systematic_risk", "discipline": "econ_finance",
+      "en_term": "CAPM & Systematic Risk", "zh_term": "资本资产定价模型与系统性风险",
+      "aliases": ["capital asset pricing model", "market beta", "security market line", "资本资产定价", "贝塔系数"],
+      "us_notation_notes": "E[R_i] = R_f + β_i (E[R_m] − R_f), with β_i = Cov(R_i, R_m) / Var(R_m). Only systematic (market) risk is priced; idiosyncratic risk can be diversified away.",
+      "cn_us_pedagogy_gap": "US finance courses expect an economic interpretation of beta as sensitivity to market movements and a discussion of model assumptions, not only plugging numbers into the formula.",
+      "socratic_starters": [
+        {"en": "Why should investors not be compensated for risk that diversification removes?", "zh": "为什么投资者不应为可以通过分散化消除的风险获得补偿？"},
+        {"en": "What does a beta above one say about how the asset moves with the market?", "zh": "贝塔大于一说明这项资产与市场如何联动？"},
+        {"en": "Which CAPM assumption seems least realistic to you, and how would relaxing it change the prediction?", "zh": "你认为 CAPM 的哪条假设最不现实？放宽它会怎样改变模型的预测？"}
+      ],
+      "practice_check": {"en": "Without notes, explain the difference between systematic and idiosyncratic risk with one example of each.", "zh": "不看笔记，解释系统性风险与特质风险的区别，并各举一个例子。"},
+      "office_hours_phrase": "I estimated a beta from a regression. Could you check whether I am interpreting the slope correctly?"
+    },
+    {
+      "id": "nash_equilibrium", "discipline": "econ_finance",
+      "en_term": "Nash Equilibrium", "zh_term": "纳什均衡",
+      "aliases": ["nash", "game theory", "best response", "dominant strategy", "博弈论", "占优策略"],
+      "us_notation_notes": "A strategy profile is a Nash equilibrium when no player gains by deviating unilaterally, holding the other players' strategies fixed. Check best responses cell by cell; a mixed equilibrium makes each opponent indifferent.",
+      "cn_us_pedagogy_gap": "US game-theory courses expect you to verify the no-profitable-deviation condition explicitly for each player rather than pointing at a stable-looking outcome.",
+      "socratic_starters": [
+        {"en": "If you fix the other player's strategy, what is your best response, and is it unique?", "zh": "如果固定对方的策略，你的最优反应是什么？它唯一吗？"},
+        {"en": "Why does a Nash equilibrium not need to be Pareto efficient?", "zh": "为什么纳什均衡不一定是帕累托有效的？"},
+        {"en": "In a mixed equilibrium, whose indifference pins down each player's probabilities?", "zh": "在混合策略均衡中，是谁的无差异条件决定了每个参与者的概率？"}
+      ],
+      "practice_check": {"en": "Without notes, explain why mutual defection is a Nash equilibrium of the Prisoner's Dilemma even though both players prefer mutual cooperation.", "zh": "不看笔记，解释为什么在囚徒困境中双方都背叛是纳什均衡，尽管双方都更偏好共同合作。"},
+      "office_hours_phrase": "I found the pure-strategy equilibria by marking best responses. Could you check whether I missed a mixed one?"
+    },
+    {
+      "id": "discounted_cash_flow", "discipline": "econ_finance",
+      "en_term": "Discounted Cash Flow & NPV", "zh_term": "现金流折现与净现值",
+      "aliases": ["dcf", "net present value", "present value", "discount rate", "现值", "折现率", "贴现"],
+      "us_notation_notes": "NPV = Σ_t CF_t / (1 + r)^t − initial investment. Match the discount rate to the cash flows' risk and to nominal or real terms; a perpetuity growing at g is worth CF_1 / (r − g) when r > g.",
+      "cn_us_pedagogy_gap": "US finance courses stress stating the timing convention (end-of-period cash flows) and justifying the discount rate before applying the formula.",
+      "socratic_starters": [
+        {"en": "In your own words, why is a dollar received in five years worth less than a dollar today?", "zh": "用你自己的话说，为什么五年后收到的一美元不如今天的一美元值钱？"},
+        {"en": "Which discount rate matches the risk of these cash flows, and why?", "zh": "哪个折现率与这些现金流的风险相匹配？为什么？"},
+        {"en": "What happens to the growing-perpetuity formula as g approaches r?", "zh": "当 g 逼近 r 时，增长型永续年金公式会发生什么？"}
+      ],
+      "practice_check": {"en": "Without notes, explain why NPV and IRR can rank two mutually exclusive projects differently.", "zh": "不看笔记，解释为什么净现值和内部收益率可能对两个互斥项目给出不同的排序。"},
+      "office_hours_phrase": "I discounted nominal cash flows. Could you check whether I should use a nominal or a real rate here?"
+    },
+    {
+      "id": "moral_hazard_adverse_selection", "discipline": "econ_finance",
+      "en_term": "Moral Hazard & Adverse Selection", "zh_term": "道德风险与逆向选择",
+      "aliases": ["asymmetric information", "market for lemons", "信息不对称"],
+      "us_notation_notes": "Adverse selection is hidden information before a contract (who is high-risk?); moral hazard is hidden action after it (does behavior change once insured?). Screening and signaling address the first; monitoring and incentive pay address the second.",
+      "cn_us_pedagogy_gap": "US courses test timing: ask whether the information gap exists before or after the contract is signed.",
+      "socratic_starters": [
+        {"en": "Is the hidden thing in your example a characteristic or an action, and when does it arise?", "zh": "你例子中被隐藏的是特征还是行为？它在什么时候出现？"},
+        {"en": "How could the uninformed side design a contract that makes people reveal their type?", "zh": "信息劣势的一方可以如何设计合同，让对方暴露自己的类型？"},
+        {"en": "Why might a deductible reduce moral hazard without removing it?", "zh": "为什么免赔额可以减轻但无法消除道德风险？"}
+      ],
+      "practice_check": {"en": "Without notes, classify a used-car market and insured drivers driving carelessly as adverse selection or moral hazard, and justify each.", "zh": "不看笔记，判断二手车市场和投保后驾驶变得粗心分别属于逆向选择还是道德风险，并说明理由。"},
+      "office_hours_phrase": "I classified my example as moral hazard. Could you check whether the information gap really arises after the contract?"
+    },
+    {
+      "id": "central_dogma", "discipline": "bio_chem",
+      "en_term": "Central Dogma of Molecular Biology", "zh_term": "分子生物学中心法则",
+      "aliases": ["central dogma", "mrna", "codon", "中心法则", "密码子"],
+      "us_notation_notes": "DNA → (transcription) → mRNA → (translation) → protein. RNA polymerase reads the template strand and builds RNA 5'→3'; ribosomes read codons 5'→3' on the mRNA.",
+      "cn_us_pedagogy_gap": "US courses expect precise strand vocabulary (template versus coding strand, 5' and 3' ends) and where each step happens in eukaryotic cells.",
+      "socratic_starters": [
+        {"en": "Which strand does RNA polymerase read, and in which direction does the new RNA grow?", "zh": "RNA 聚合酶读取的是哪条链？新合成的 RNA 朝哪个方向延伸？"},
+        {"en": "How would a single-base insertion change the protein compared with a single-base substitution?", "zh": "与单碱基替换相比，单碱基插入会怎样改变蛋白质？"},
+        {"en": "Where in a eukaryotic cell does each step happen, and why does that matter for regulation?", "zh": "在真核细胞中，每一步发生在哪里？这对调控有什么意义？"}
+      ],
+      "practice_check": {"en": "Without notes, explain why a frameshift mutation usually has a larger effect than a missense mutation.", "zh": "不看笔记，解释为什么移码突变通常比错义突变的影响更大。"},
+      "office_hours_phrase": "I traced a mutation from DNA to protein. Could you check whether I used the template or the coding strand correctly?"
+    },
+    {
+      "id": "michaelis_menten", "discipline": "bio_chem",
+      "en_term": "Michaelis-Menten Enzyme Kinetics", "zh_term": "米氏酶动力学",
+      "aliases": ["michaelis-menten", "michaelis menten", "enzyme kinetics", "lineweaver-burk", "米氏方程", "米氏常数", "酶动力学"],
+      "us_notation_notes": "v0 = Vmax[S] / (Km + [S]); Km is the substrate concentration at which v0 reaches half of Vmax. A competitive inhibitor raises the apparent Km without changing Vmax.",
+      "cn_us_pedagogy_gap": "US biochemistry exams emphasize reading kinetics graphs, including Lineweaver-Burk plots, and interpreting Km biologically, not only rearranging the equation.",
+      "socratic_starters": [
+        {"en": "What does a small Km suggest about the enzyme's apparent affinity for its substrate?", "zh": "较小的 Km 说明酶对底物的表观亲和力如何？"},
+        {"en": "Why does the initial rate level off at high substrate concentration?", "zh": "为什么底物浓度很高时初速度会趋于平稳？"},
+        {"en": "How would a competitive inhibitor change the curve, and which parameter stays the same?", "zh": "竞争性抑制剂会怎样改变曲线？哪个参数保持不变？"}
+      ],
+      "practice_check": {"en": "Without notes, sketch how the rate curve changes with a competitive versus a noncompetitive inhibitor, and name the parameter each one changes.", "zh": "不看笔记，画出竞争性与非竞争性抑制剂分别如何改变速率曲线，并指出各自改变的参数。"},
+      "office_hours_phrase": "I read Km from my Lineweaver-Burk plot. Could you check whether I used the right intercept?"
+    },
+    {
+      "id": "gibbs_free_energy", "discipline": "bio_chem",
+      "en_term": "Gibbs Free Energy (ΔG)", "zh_term": "吉布斯自由能（ΔG）",
+      "aliases": ["gibbs", "free energy", "吉布斯", "自由能"],
+      "us_notation_notes": "ΔG = ΔH − TΔS; ΔG < 0 means a process is spontaneous at constant temperature and pressure. ΔG = ΔG°' + RT ln Q, and cells drive unfavorable reactions by coupling them to ATP hydrolysis.",
+      "cn_us_pedagogy_gap": "US courses distinguish ΔG from ΔG°', and spontaneous from fast: thermodynamics says nothing about rate.",
+      "socratic_starters": [
+        {"en": "Why can a reaction with a positive ΔG°' still proceed inside a cell?", "zh": "为什么 ΔG°' 为正的反应在细胞内仍可能进行？"},
+        {"en": "What is the difference between a reaction being spontaneous and being fast?", "zh": "反应“自发”和反应“快速”有什么区别？"},
+        {"en": "How do the signs of ΔH and ΔS determine whether temperature matters?", "zh": "ΔH 和 ΔS 的正负如何决定温度是否起作用？"}
+      ],
+      "practice_check": {"en": "Without notes, explain in terms of ΔG how coupling to ATP hydrolysis lets an unfavorable reaction proceed.", "zh": "不看笔记，用 ΔG 解释与 ATP 水解偶联为何能让不利反应进行。"},
+      "office_hours_phrase": "I concluded my reaction is spontaneous from ΔG°' alone. Could you check whether I should use the actual concentrations?"
+    },
+    {
+      "id": "action_potential", "discipline": "bio_chem",
+      "en_term": "Action Potential & Membrane Voltage", "zh_term": "动作电位与膜电位",
+      "aliases": ["membrane potential", "resting potential", "depolarization", "nernst", "静息电位", "去极化"],
+      "us_notation_notes": "The resting potential is about −70 mV. Reaching threshold opens voltage-gated Na+ channels (depolarization); K+ efflux then repolarizes the membrane, and the refractory period keeps propagation one-directional.",
+      "cn_us_pedagogy_gap": "US neuroscience courses expect each phase to be tied to specific channel states and ion gradients, often through the Nernst equation, not just labels on the graph.",
+      "socratic_starters": [
+        {"en": "Which ion's movement causes the rising phase, and what drives it across the membrane?", "zh": "上升相是由哪种离子的移动引起的？是什么驱动它跨膜移动？"},
+        {"en": "Why can't a second action potential fire during the absolute refractory period?", "zh": "为什么在绝对不应期内不能产生第二个动作电位？"},
+        {"en": "How would blocking voltage-gated K+ channels change the shape of the spike?", "zh": "阻断电压门控钾通道会怎样改变动作电位的波形？"}
+      ],
+      "practice_check": {"en": "Without notes, describe the state of the Na+ and K+ channels at rest, during depolarization and during repolarization.", "zh": "不看笔记，描述静息、去极化和复极化时钠通道与钾通道各自的状态。"},
+      "office_hours_phrase": "I explained the falling phase with Na+ channels closing. Could you check whether I am missing the K+ contribution?"
+    },
+    {
+      "id": "experimental_controls", "discipline": "bio_chem",
+      "en_term": "Experimental Controls", "zh_term": "实验对照设计",
+      "aliases": ["control group", "negative control", "positive control", "confounding variable", "对照组", "阴性对照", "阳性对照", "对照实验"],
+      "us_notation_notes": "A negative control shows what happens without the treatment and rules out false positives; a positive control shows the assay can detect an effect and rules out false negatives. Change one independent variable at a time.",
+      "cn_us_pedagogy_gap": "US lab courses grade whether you can justify each control and identify confounds, usually in a written methods section.",
+      "socratic_starters": [
+        {"en": "What should your negative control show if the experiment works, and what would that rule out?", "zh": "如果实验正常，阴性对照应呈现什么结果？它能排除什么？"},
+        {"en": "Which variable is your independent variable, and which ones must you hold constant?", "zh": "你的自变量是哪个？哪些变量必须保持不变？"},
+        {"en": "What alternative explanation could produce the same result without your hypothesis being true?", "zh": "有什么替代解释能在你的假设不成立时产生同样的结果？"}
+      ],
+      "practice_check": {"en": "Without notes, design one positive and one negative control for testing whether a new antibiotic inhibits bacterial growth.", "zh": "不看笔记，为“新抗生素是否抑制细菌生长”的实验设计一个阳性对照和一个阴性对照。"},
+      "office_hours_phrase": "I included a negative control. Could you check whether this assay also needs a positive control?"
+    },
+    {
+      "id": "acid_base_buffers", "discipline": "bio_chem",
+      "en_term": "Acid-Base Buffers & Henderson-Hasselbalch", "zh_term": "酸碱缓冲液与亨德森-哈塞尔巴尔赫方程",
+      "aliases": ["buffer solution", "henderson hasselbalch", "pka", "缓冲溶液", "酸碱缓冲"],
+      "us_notation_notes": "pH = pKa + log([A−]/[HA]). A buffer resists pH change best within about one pH unit of its pKa, where both conjugate forms are present in useful amounts.",
+      "cn_us_pedagogy_gap": "US chemistry courses expect you to reason about which species reacts with added acid or base before reaching for the equation.",
+      "socratic_starters": [
+        {"en": "When you add a strong acid to this buffer, which species consumes it?", "zh": "向这个缓冲液加入强酸时，是哪种物质把它消耗掉？"},
+        {"en": "Why is buffering capacity greatest when the pH equals the pKa?", "zh": "为什么 pH 等于 pKa 时缓冲能力最强？"},
+        {"en": "What assumption lets you use the initial concentrations directly in the Henderson-Hasselbalch equation?", "zh": "什么假设让你可以把初始浓度直接代入亨德森-哈塞尔巴尔赫方程？"}
+      ],
+      "practice_check": {"en": "Without notes, explain why a mixture of a weak acid and its conjugate base resists pH change while a strong acid solution does not.", "zh": "不看笔记，解释为什么弱酸与其共轭碱的混合物能抵抗 pH 变化，而强酸溶液不能。"},
+      "office_hours_phrase": "I used Henderson-Hasselbalch after adding NaOH. Could you check whether I updated the acid and base amounts first?"
+    },
+    {
+      "id": "hardy_weinberg_equilibrium", "discipline": "bio_chem",
+      "en_term": "Hardy-Weinberg Equilibrium", "zh_term": "哈迪-温伯格平衡",
+      "aliases": ["hardy weinberg", "allele frequency", "遗传平衡", "等位基因频率"],
+      "us_notation_notes": "With allele frequencies p + q = 1, genotype frequencies are p², 2pq and q² when there is no selection, mutation, migration or drift and mating is random.",
+      "cn_us_pedagogy_gap": "US courses use Hardy-Weinberg as a null model: a deviation points to a violated assumption, so name the assumption.",
+      "socratic_starters": [
+        {"en": "Which assumption is most likely violated in your population, and how would that shift the genotype frequencies?", "zh": "你研究的种群最可能违反了哪条假设？这会怎样改变基因型频率？"},
+        {"en": "Why do you usually start from the homozygous recessive frequency to estimate q?", "zh": "为什么通常从隐性纯合子的频率出发来估计 q？"},
+        {"en": "What would an excess of homozygotes suggest about mating in the population?", "zh": "纯合子过多可能说明种群的交配方式有什么特点？"}
+      ],
+      "practice_check": {"en": "Without notes, state the five Hardy-Weinberg assumptions and explain why the model works as a null hypothesis.", "zh": "不看笔记，写出哈迪-温伯格平衡的五条假设，并解释为什么它可以作为零假设。"},
+      "office_hours_phrase": "My observed genotypes differ from p², 2pq and q². Could you check which assumption my data most likely violate?"
+    },
+    {
+      "id": "kirchhoff_op_amps", "discipline": "engineering",
+      "en_term": "Kirchhoff's Laws & Op-Amps", "zh_term": "基尔霍夫定律与运算放大器",
+      "aliases": ["kirchhoff", "kcl", "kvl", "op amp", "op-amp", "operational amplifier", "基尔霍夫", "运放"],
+      "us_notation_notes": "KCL: the currents into a node sum to zero. KVL: the voltages around a loop sum to zero. For an ideal op-amp with negative feedback, no current enters the inputs and V+ = V− (virtual short).",
+      "cn_us_pedagogy_gap": "US circuits courses grade a consistent sign convention (passive sign convention, labeled reference directions) as much as the final value.",
+      "socratic_starters": [
+        {"en": "Which reference direction did you assign to each branch current, and did you keep it consistent?", "zh": "你为每条支路电流设定了什么参考方向？是否始终保持一致？"},
+        {"en": "Why does negative feedback justify the virtual-short assumption?", "zh": "为什么负反馈能保证“虚短”假设成立？"},
+        {"en": "Which node equation would you write first, and why that node?", "zh": "你会先写哪个节点方程？为什么选这个节点？"}
+      ],
+      "practice_check": {"en": "Without notes, explain in words why an ideal inverting amplifier's gain depends only on its two resistors.", "zh": "不看笔记，用文字解释为什么理想反相放大器的增益只取决于两个电阻。"},
+      "office_hours_phrase": "I applied the virtual short at the inputs. Could you check whether my circuit actually has negative feedback?"
+    },
+    {
+      "id": "fourier_laplace_transform", "discipline": "engineering",
+      "en_term": "Fourier & Laplace Transforms", "zh_term": "傅里叶变换与拉普拉斯变换",
+      "aliases": ["fourier transform", "laplace transform", "laplace", "transfer function", "region of convergence", "傅里叶", "拉普拉斯", "传递函数", "收敛域"],
+      "us_notation_notes": "The unilateral Laplace transform is X(s) = ∫₀^∞ x(t) e^(−st) dt; setting s = jω, when the region of convergence includes the jω-axis, relates it to the Fourier transform. Differentiation in time becomes multiplication by s.",
+      "cn_us_pedagogy_gap": "US signals courses use j for the imaginary unit and expect the region of convergence to be stated; some textbooks use i or leave the ROC implicit.",
+      "socratic_starters": [
+        {"en": "What does the region of convergence tell you about stability or causality here?", "zh": "这里的收敛域能告诉你系统的稳定性或因果性的哪些信息？"},
+        {"en": "Why does differentiation in time become multiplication by s?", "zh": "为什么时域求导会变成乘以 s？"},
+        {"en": "What does a pole in the right half-plane mean physically?", "zh": "右半平面的极点在物理上意味着什么？"}
+      ],
+      "practice_check": {"en": "Without notes, explain why a stable causal system's poles must lie in the left half-plane.", "zh": "不看笔记，解释为什么稳定的因果系统的极点必须位于左半平面。"},
+      "office_hours_phrase": "I took a Laplace transform with initial conditions. Could you check whether I handled x(0−) correctly?"
+    },
+    {
+      "id": "pid_feedback_control", "discipline": "engineering",
+      "en_term": "PID Feedback Control", "zh_term": "PID 反馈控制",
+      "aliases": ["pid", "pid controller", "feedback control", "closed-loop", "steady-state error", "反馈控制", "闭环控制", "稳态误差"],
+      "us_notation_notes": "u(t) = Kp·e(t) + Ki·∫e dτ + Kd·de/dt. Proportional action reacts to the present error, integral action removes steady-state error and derivative action damps overshoot; too much gain can destabilize the loop.",
+      "cn_us_pedagogy_gap": "US controls courses expect gains to be connected to pole locations and time-domain specifications (overshoot, settling time), not only tuned by trial and error.",
+      "socratic_starters": [
+        {"en": "Why does a proportional-only controller usually leave a steady-state error for a step input?", "zh": "为什么仅有比例控制时，阶跃输入通常会留下稳态误差？"},
+        {"en": "Which term would you increase to reduce overshoot, and what trade-off does it bring?", "zh": "你会增大哪一项来减小超调？这会带来什么权衡？"},
+        {"en": "How does integral action change the system type and the closed-loop poles?", "zh": "积分作用会怎样改变系统的型别和闭环极点？"}
+      ],
+      "practice_check": {"en": "Without notes, describe what each of P, I and D does to a step response using the words rise time, overshoot and steady-state error.", "zh": "不看笔记，用上升时间、超调量和稳态误差描述 P、I、D 各自对阶跃响应的影响。"},
+      "office_hours_phrase": "Raising Kp made my simulation oscillate. Could you help me connect that to where the closed-loop poles moved?"
+    },
+    {
+      "id": "stress_strain_fbd", "discipline": "engineering",
+      "en_term": "Stress-Strain & Free-Body Diagrams", "zh_term": "应力应变与受力分析图",
+      "aliases": ["free body diagram", "free-body diagram", "young's modulus", "hooke's law", "statics", "应力", "应变", "受力分析", "杨氏模量", "胡克定律"],
+      "us_notation_notes": "σ = F/A and ε = ΔL/L₀; in the linear-elastic region σ = Eε (Hooke's law). Every statics problem starts with a free-body diagram showing all external forces and moments on an isolated body.",
+      "cn_us_pedagogy_gap": "US mechanics courses award substantial credit for a correct free-body diagram and a stated sign convention before any equations.",
+      "socratic_starters": [
+        {"en": "Which body are you isolating, and which forces cross its boundary?", "zh": "你隔离的是哪个物体？哪些力穿过了它的边界？"},
+        {"en": "Where on the stress-strain curve does Hooke's law stop applying?", "zh": "在应力应变曲线的哪个位置胡克定律不再适用？"},
+        {"en": "How did you choose a sign convention for moments, and did you keep it throughout?", "zh": "你如何选择力矩的正负号约定？是否始终保持一致？"}
+      ],
+      "practice_check": {"en": "Without notes, explain the difference between yield strength and ultimate tensile strength on a stress-strain curve.", "zh": "不看笔记，解释应力应变曲线上屈服强度与极限抗拉强度的区别。"},
+      "office_hours_phrase": "I drew my free-body diagram. Could you check whether I included the reaction moment at the fixed support?"
+    },
+    {
+      "id": "thermodynamic_cycles", "discipline": "engineering",
+      "en_term": "Thermodynamic Cycles (Carnot/Rankine)", "zh_term": "热力循环（卡诺/朗肯）",
+      "aliases": ["brayton", "otto cycle", "heat engine", "thermal efficiency", "卡诺循环", "朗肯循环", "热效率", "热机"],
+      "us_notation_notes": "Over a cycle the net work is Q_in − Q_out and the thermal efficiency is η = W_net / Q_in. The Carnot limit η = 1 − T_C/T_H, in absolute temperatures, bounds every heat engine between the same reservoirs.",
+      "cn_us_pedagogy_gap": "US thermodynamics courses expect careful property-table lookups and stated assumptions (steady flow, isentropic, negligible kinetic energy) for each component.",
+      "socratic_starters": [
+        {"en": "Why must temperatures be absolute in the Carnot efficiency?", "zh": "为什么卡诺效率中的温度必须使用绝对温度？"},
+        {"en": "Which assumption lets you model the turbine as isentropic, and what changes if it is not?", "zh": "什么假设让你把涡轮视为等熵过程？如果不是等熵会有什么变化？"},
+        {"en": "Where does the cycle reject heat, and why is that unavoidable?", "zh": "循环在哪个环节放热？为什么这是不可避免的？"}
+      ],
+      "practice_check": {"en": "Without notes, explain why no real engine operating between two reservoirs can exceed the Carnot efficiency.", "zh": "不看笔记，解释为什么在两个热源之间工作的实际热机都不能超过卡诺效率。"},
+      "office_hours_phrase": "I assumed an isentropic pump. Could you check whether my state-point table lookups are consistent?"
+    },
+    {
+      "id": "signal_sampling_nyquist", "discipline": "engineering",
+      "en_term": "Nyquist Sampling Theorem", "zh_term": "奈奎斯特采样定理",
+      "aliases": ["nyquist", "aliasing", "sampling theorem", "sampling rate", "anti-aliasing", "奈奎斯特", "混叠", "采样定理", "采样率"],
+      "us_notation_notes": "A signal band-limited to B Hz can be reconstructed from samples taken at fs > 2B. Sampling below the Nyquist rate folds high frequencies onto lower ones (aliasing), so anti-aliasing filters act before the sampler.",
+      "cn_us_pedagogy_gap": "US exams switch between Hz and rad/s; state which unit you are using for B and fs before comparing them.",
+      "socratic_starters": [
+        {"en": "If a tone sits above half the sampling rate, where in the baseband would its alias appear, and why?", "zh": "如果某个单频信号高于采样率的一半，它的混叠分量会出现在基带的什么位置？为什么？"},
+        {"en": "Why must the anti-aliasing filter come before the sampler rather than after it?", "zh": "为什么抗混叠滤波器必须放在采样器之前，而不是之后？"},
+        {"en": "What does band-limited assume about the signal, and is that realistic?", "zh": "“带限”对信号做了什么假设？这个假设现实吗？"}
+      ],
+      "practice_check": {"en": "Without notes, explain aliasing with a sketch of the spectrum repeating every fs.", "zh": "不看笔记，画出频谱每隔 fs 重复一次的示意图，并用它解释混叠。"},
+      "office_hours_phrase": "I found the alias frequency by folding around fs/2. Could you check my reasoning about which image lands in the baseband?"
+    }
+  ],
+  "open_topics": [
+    {
+      "id": "history", "discipline": "general",
+      "en_label": "History & Historical Argument", "zh_label": "历史与史学论证",
+      "keywords": ["history", "historical", "historian", "historiography", "primary source", "secondary source", "revolution", "dynasty", "empire", "civil war", "cold war", "历史", "史料", "史学", "革命", "朝代", "帝国"],
+      "cn_us_pedagogy_gap": "US history courses grade an arguable thesis supported by sourced evidence; memorized dates and standard interpretations earn little credit on their own.",
+      "socratic_starters": [
+        {"en": "What question is the historian actually trying to answer, and what kind of evidence could settle it?", "zh": "这位历史学者真正想回答的问题是什么？什么样的证据能回答它？"},
+        {"en": "Who produced this source, for which audience, and how might that shape what it says?", "zh": "这份史料由谁、为哪些读者而写？这会怎样影响它的内容？"},
+        {"en": "Which causes would you call long-term and which immediate, and how would you defend that distinction?", "zh": "哪些原因属于长期原因、哪些属于直接原因？你会如何论证这种区分？"}
+      ],
+      "practice_check": {"en": "In three sentences, state a claim about your topic, name one primary source that supports it, and name one piece of evidence that complicates it.", "zh": "用三句话写出你对该主题的一个论点，列出一份支持它的原始史料，以及一条使它更复杂的证据。"},
+      "office_hours_phrase": "I'm building an argument from a primary source in this unit. Could you tell me whether my reading of its context is defensible?"
+    },
+    {
+      "id": "psychology", "discipline": "general",
+      "en_label": "Psychology & Research Methods", "zh_label": "心理学与研究方法",
+      "keywords": ["psychology", "psychological", "cognitive", "cognition", "behavioral", "behaviour", "personality", "neuroscience of behavior", "心理学", "心理", "认知", "行为主义"],
+      "cn_us_pedagogy_gap": "US psychology courses expect reasoning about methods (operational definitions, sampling, effect sizes) rather than only memorized theories and names.",
+      "socratic_starters": [
+        {"en": "What is the operational definition of the construct you are studying, and how would you measure it?", "zh": "你研究的构念如何被操作化定义？你会怎样测量它？"},
+        {"en": "Is the evidence correlational or experimental, and what does that allow you to conclude?", "zh": "这些证据是相关研究还是实验研究？这决定了你能得出什么结论？"},
+        {"en": "Which third variable could explain the same finding?", "zh": "有哪个第三变量也能解释同样的发现？"}
+      ],
+      "practice_check": {"en": "Explain the difference between a correlational study and an experiment, and give one claim that only the experiment could support.", "zh": "解释相关研究和实验研究的区别，并举出一个只有实验才能支持的结论。"},
+      "office_hours_phrase": "I'm reading a study from this unit as showing a causal effect. Could you check whether its design supports that claim?"
+    },
+    {
+      "id": "philosophy", "discipline": "general",
+      "en_label": "Philosophy & Argument Analysis", "zh_label": "哲学与论证分析",
+      "keywords": ["philosophy", "philosophical", "ethics", "ethical", "epistemology", "metaphysics", "utilitarian", "utilitarianism", "kant", "kantian", "categorical imperative", "哲学", "伦理", "道德哲学", "认识论", "形而上学"],
+      "cn_us_pedagogy_gap": "US philosophy courses reward charitable reconstruction of an argument and an objection-and-reply structure over summaries of what famous philosophers believed.",
+      "socratic_starters": [
+        {"en": "Can you restate the argument as numbered premises and a conclusion?", "zh": "你能把这个论证改写成编号的前提和结论吗？"},
+        {"en": "Which premise would a thoughtful critic reject first, and why?", "zh": "一位认真的批评者最先会反对哪个前提？为什么？"},
+        {"en": "Is there a counterexample that keeps the premises true but makes the conclusion false?", "zh": "是否存在一个反例，使前提都为真而结论为假？"}
+      ],
+      "practice_check": {"en": "Write one argument from your reading in standard form, then say whether it is valid and whether you think it is sound.", "zh": "把阅读材料中的一个论证写成标准形式，再判断它是否有效、你是否认为它可靠。"},
+      "office_hours_phrase": "I reconstructed the author's argument in standard form. Could you check whether I represented the second premise fairly?"
+    },
+    {
+      "id": "literature", "discipline": "general",
+      "en_label": "Literature & Close Reading", "zh_label": "文学与细读",
+      "keywords": ["literature", "literary", "novel", "poem", "poetry", "close reading", "narrator", "rhetorical", "文学", "小说", "诗歌", "细读", "叙述者"],
+      "cn_us_pedagogy_gap": "US literature courses expect an arguable interpretive thesis anchored in quoted textual evidence, not a summary of the plot or the author's biography.",
+      "socratic_starters": [
+        {"en": "Which specific word or image in the passage drives your interpretation?", "zh": "段落中哪个具体的词或意象支撑了你的解读？"},
+        {"en": "How does the form, such as structure, point of view or line breaks, shape the meaning?", "zh": "文本形式（结构、视角、断行）如何影响意义？"},
+        {"en": "What would a reader who disagrees with you point to in the text?", "zh": "与你观点不同的读者会引用文本中的哪些地方？"}
+      ],
+      "practice_check": {"en": "Pick one sentence from the text and explain in three sentences how its word choice supports a claim you could defend.", "zh": "从文本中选一句话，用三句话说明它的措辞如何支持一个你能辩护的论点。"},
+      "office_hours_phrase": "My reading of a passage focuses on one recurring image. Could you tell me whether that is enough evidence for my claim?"
+    },
+    {
+      "id": "social_science", "discipline": "general",
+      "en_label": "Social & Political Science", "zh_label": "社会科学与政治学",
+      "keywords": ["sociology", "sociological", "political science", "politics", "government", "democracy", "inequality", "social movement", "社会学", "政治学", "政府", "民主", "不平等", "社会运动"],
+      "cn_us_pedagogy_gap": "US social science courses grade clear causal claims, explicit mechanisms and attention to rival explanations rather than descriptive summaries.",
+      "socratic_starters": [
+        {"en": "What is the unit of analysis: individuals, groups, institutions or countries?", "zh": "分析单位是什么：个人、群体、制度还是国家？"},
+        {"en": "What mechanism links the cause to the outcome in your argument?", "zh": "在你的论证中，是什么机制把原因和结果联系起来？"},
+        {"en": "What evidence would you expect to see if a rival explanation were true instead?", "zh": "如果某个竞争性解释成立，你预期会看到什么证据？"}
+      ],
+      "practice_check": {"en": "State one causal claim about your topic, its mechanism, and one observable implication you could check.", "zh": "写出关于你的主题的一个因果论断、它的机制，以及一个可以检验的可观察推论。"},
+      "office_hours_phrase": "I'm arguing that one factor explains the outcome in this case. Could you check whether my mechanism is specific enough?"
+    },
+    {
+      "id": "any_topic", "discipline": "general",
+      "en_label": "Any Course · Socratic Study Frame", "zh_label": "任意课程 · 苏格拉底学习框架",
+      "keywords": [],
+      "cn_us_pedagogy_gap": "US courses reward showing your own reasoning and asking specific questions early, rather than waiting for a complete model answer.",
+      "socratic_starters": [
+        {"en": "In your own words, what is the central idea or question of this topic?", "zh": "用你自己的话说，这个主题的核心观点或核心问题是什么？"},
+        {"en": "Which definition, example or piece of evidence from your course materials supports your current understanding?", "zh": "课程材料中的哪个定义、例子或证据支持你目前的理解？"},
+        {"en": "Where exactly does your understanding stop, and which step or term would you ask about first?", "zh": "你的理解具体卡在哪里？你会先问哪一步或哪个术语？"}
+      ],
+      "practice_check": {"en": "Explain the topic in three sentences to a classmate who missed the lecture, then list one question you still have.", "zh": "用三句话向缺课的同学解释这个主题，然后列出一个你仍然存在的疑问。"},
+      "office_hours_phrase": "I reviewed this topic from the lecture and the reading, and I'm stuck on one specific step. Could you help me see what I'm missing?"
+    }
+  ]
+}

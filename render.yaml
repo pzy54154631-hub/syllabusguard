@@ -1,0 +1,20 @@
+# One-click deploy on Render: New + > Blueprint > select this repository.
+# Without provider variables the app runs the deterministic offline agent.
+services:
+  - type: web
+    name: syllabusguard
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # Optional: a server-side OpenAI-compatible provider (see .env.example).
+      # Students can also bring their own key from the in-app AI Agent Settings.
+      - key: SYLLABUSGUARD_BASE_URL
+        sync: false
+      - key: SYLLABUSGUARD_MODEL
+        sync: false
+      - key: SYLLABUSGUARD_API_KEY
+        sync: false

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "syllabusguard": {
+      "command": "python",
+      "args": ["-m", "syllabusguard.mcp_server"],
+      "env": {
+        "CUDA_VISIBLE_DEVICES": ""
+      }
+    }
+  }
+}

@@ -27,7 +27,8 @@ import jsonschema
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
 
 from .disclosure import create_receipt, render_receipt
-from .glossaries import COMMUNITY, lookup, school_pack
+from .glossaries import (COMMUNITY, discipline_of, disciplines, lookup, major_concept_ids, open_topics,
+                         public_concept_ids, school_pack)
 from .learner_models import PFA, ConstrainedBKT
 from .llm_client import STEPS, OpenAICompatibleClient, ProviderError
 from .office_hours import PROCEDURAL_QUESTION, clarification_email, coach_question
@@ -272,18 +273,73 @@ def seed_excerpts():
     return deepcopy(list(_seed_document()))
 
 
+@lru_cache
+def _showcase_document():
+    """Multi-major showcase syllabi. Served with the discipline catalog, apart from the seed set."""
+    path = resource("eval", "datasets", "policy_excerpts", "multi_major_excerpts.json")
+    if not path.is_file():
+        return ()
+    rows = []
+    for row in json.loads(path.read_text(encoding="utf-8"))["excerpts"]:
+        expected = row["expected"]
+        rows.append({"excerpt_id": row["excerpt_id"], "course_id": row["course_id"],
+                     "course_title": row["course_title"], "discipline": row["discipline"],
+                     "institution_id": row.get("institution_id"), "text": row["text"],
+                     "provenance": row["provenance"], "label": row["course_title"], "featured": False,
+                     "demo_assessment_type": expected["assessment_type"],
+                     "demo_assessment_id": expected["assessment_id"]})
+    return tuple(rows)
+
+
+def showcase_excerpts():
+    return deepcopy(list(_showcase_document()))
+
+
 def seed_excerpt(excerpt_id):
-    for row in _seed_document():
+    for row in (*_seed_document(), *_showcase_document()):
         if row["excerpt_id"] == excerpt_id:
             return dict(row)
     raise NotFound(f"Unknown seed excerpt: {excerpt_id}")
 
 
+def discipline_catalog(mode: Language = "en_only", discipline=None):
+    """Majors the tutor covers, their concepts, and a one-click showcase syllabus for each."""
+    if mode not in LANGUAGE_MODES:
+        raise InvalidRequest(f"Unknown language mode: {mode}")
+    excerpts = {row["excerpt_id"]: row for row in (*_seed_document(), *_showcase_document())}
+    rows = []
+    for entry in disciplines():
+        if discipline not in (None, entry["id"]):
+            continue
+        ids = sorted(c for c in public_concept_ids() | major_concept_ids() if discipline_of(c) == entry["id"])
+        concepts = []
+        for concept_id in ids:
+            card = lookup(concept_id, mode)
+            concepts.append({k: card[k] for k in ("id", "en_term", "zh_term") if k in card})
+        showcase = entry["showcase"]
+        if showcase:
+            excerpt = excerpts[showcase["excerpt_id"]]
+            showcase = {**showcase, "course_id": excerpt["course_id"], "text": excerpt["text"],
+                        "demo_assessment_type": excerpt["demo_assessment_type"],
+                        "demo_assessment_id": excerpt["demo_assessment_id"]}
+        rows.append({"id": entry["id"], "en_label": entry["en_label"], "zh_label": entry["zh_label"],
+                     "concept_count": len(concepts), "concepts": concepts, "showcase": showcase,
+                     "open_topic": entry["id"] == "general"})
+    if discipline and not rows:
+        raise NotFound(f"Unknown discipline: {discipline}")
+    return {"mode": mode, "user_controlled": True, "disciplines": rows,
+            "total_concepts": len(public_concept_ids() | major_concept_ids()),
+            "open_topics": [{"id": t["id"], "en_label": t["en_label"], "zh_label": t["zh_label"]} for t in open_topics()],
+            "showcase_excerpts": showcase_excerpts(),
+            "handoff_note": "Only the 19 canonical math and data science concept IDs can be exported to Course2Skill."}
+
+
 @lru_cache
 def _glossary_books():
+    books = (json.loads(p.read_text(encoding="utf-8")) for p in sorted((COMMUNITY / "glossaries").glob("*.json")))
+    # The multi-major tutoring pack has its own endpoint, `/api/disciplines`.
     return tuple((book["domain"], book["title"], tuple(e["id"] for e in book["entries"]))
-                 for book in (json.loads(p.read_text(encoding="utf-8"))
-                              for p in sorted((COMMUNITY / "glossaries").glob("*.json"))))
+                 for book in books if "entries" in book)
 
 
 def glossary_catalog(mode: Language = "en_only", concept_id=None, domain=None):

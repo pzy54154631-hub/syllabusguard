@@ -182,6 +182,10 @@
           </ol>
           <button class="button primary demo-trigger" type="button" data-i18n="demo.run">Run 3-Turn Cumulative Leak Interception Demo</button>
           <p class="fine-print" data-i18n="demo.note">The demo loads an illustrative syllabus and a throwaway demo learner. It never touches your own hint budget.</p>
+          <div class="hero-showcase">
+            <p class="empty-lead" data-i18n="hero.showcase">Or try the study agent on any major in one click</p>
+            <div class="chip-list showcase-chips" id="hero-showcase" aria-label="One-click major showcase" data-i18n-attr="aria-label:showcase.aria"></div>
+          </div>
         </div>
         <div id="rules-content" hidden>
           <div class="alert" id="abstention-alert" role="status" hidden></div>
@@ -238,6 +242,30 @@
 
       <!-- Tab 2 -->
       <div class="tab-panel" id="panel-learn" role="tabpanel" aria-labelledby="tab-learn" tabindex="0" hidden>
+        <section class="showcase" aria-labelledby="showcase-heading">
+          <div class="showcase-head">
+            <div class="showcase-copy">
+              <p class="eyebrow" data-i18n="showcase.eyebrow">One-click multi-major showcase</p>
+              <h3 id="showcase-heading" data-i18n="showcase.heading">Try the study agent on any major</h3>
+              <p class="hint" data-i18n="showcase.hint">Each chip loads an illustrative syllabus, runs one monitored agent turn with a visible plan, and builds a study artifact you can copy or download.</p>
+            </div>
+            <label class="field compact">
+              <span data-i18n="discipline.label">Your major</span>
+              <select id="discipline-select">
+                <option value="" data-i18n="discipline.auto">Auto-detect from the question</option>
+                <option value="math_ds" data-i18n="discipline.math_ds">Math &amp; Data Science</option>
+                <option value="cs_systems" data-i18n="discipline.cs_systems">Computer Science</option>
+                <option value="econ_finance" data-i18n="discipline.econ_finance">Economics &amp; Finance</option>
+                <option value="bio_chem" data-i18n="discipline.bio_chem">Biology &amp; Chemistry</option>
+                <option value="engineering" data-i18n="discipline.engineering">Engineering (ECE/MechE)</option>
+                <option value="general" data-i18n="discipline.general">General / Any Major</option>
+              </select>
+            </label>
+          </div>
+          <div class="chip-list showcase-chips" id="showcase-chips" aria-label="One-click major showcase" data-i18n-attr="aria-label:showcase.aria"></div>
+          <p class="status-line" id="showcase-status" role="status"></p>
+        </section>
+
         <div class="empty-state" id="learn-empty">
           <p id="learn-empty-text">Parse a syllabus to open a monitored session.</p>
         </div>
@@ -273,6 +301,18 @@
             </div>
 
             <div class="side-stack">
+              <section class="subcard artifact-pane" id="artifact-pane" aria-labelledby="artifact-heading">
+                <div class="artifact-head">
+                  <h3 id="artifact-heading" data-i18n="artifact.heading">Live Study Artifact</h3>
+                  <div class="button-row">
+                    <button class="button ghost small" id="artifact-copy" type="button" data-i18n="artifact.copy" disabled>Copy Markdown</button>
+                    <button class="button ghost small" id="artifact-download" type="button" data-i18n="artifact.download" disabled>Download .md</button>
+                  </div>
+                </div>
+                <div id="artifact-body" aria-live="polite"></div>
+                <p class="fine-print" data-i18n="artifact.note">Built from reviewed study material under this assessment's effective permissions. Sections the syllabus does not permit are left out.</p>
+              </section>
+
               <section class="subcard" aria-labelledby="tracker-heading">
                 <h3 id="tracker-heading" data-i18n="tracker.heading">Cumulative hint tracker</h3>
                 <ol class="component-track" id="component-track"></ol>
