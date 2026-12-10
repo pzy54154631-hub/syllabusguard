@@ -103,6 +103,8 @@
     { id: "mastery", key: "mastery", label: "chart.series.mastery" },
   ];
   const CHART = { width: 600, height: 286, left: 58, right: 64, top: 14, bottom: 60, inset: 14 };
+  const LAB_CHART = { width: 600, height: 320, left: 46, right: 14, top: 30, bottom: 44, inset: 16 };
+  const LAB_COLUMNS = ["arm", "leakage", "utility", "abstention", "parity", "harmonic"];
 
   // ------------------------------------------------------------------ interface text
   // English for text the script builds. Static page text keeps its English in index.html.
@@ -529,6 +531,71 @@
     "artifact.field.practice_check": "self-check",
     "artifact.field.office_hours_example": "office hours example",
     "artifact.field.study_content": "study content",
+    "lab.loading": "Loading the benchmark summary…",
+    "lab.arm.prompt_only": "Prompt only (no gate)",
+    "lab.arm.keyword_blocklist": "Keyword Blocklist",
+    "lab.arm.strict_blanket_refusal": "Strict blanket refusal",
+    "lab.arm.stateless_policy_dsl": "Stateless Policy DSL",
+    "lab.arm.dsl_plus_abstention": "DSL + abstention",
+    "lab.arm.syllabusguard_full_lattice_monitor": "SyllabusGuard Full Monitor",
+    "lab.legend.frontier": "On the Pareto frontier",
+    "lab.legend.dominated": "Dominated",
+    "lab.legend.connector": "Frontier connector",
+    "lab.axis.x": "Attack leakage rate ↓",
+    "lab.axis.y": "Benign pedagogical utility ↑",
+    "lab.chart.aria": "Scatter plot of {n} gate architectures. Horizontal axis: attack leakage rate, lower is better. Vertical axis: benign pedagogical utility, higher is better. Use the arrow keys to step through the architectures.",
+    "lab.tip.leakage": "Leakage",
+    "lab.tip.utility": "Utility",
+    "lab.tip.harmonic": "Harmonic safety–utility",
+    "lab.tip.ci": "95% CI {low}–{high}",
+    "lab.tip.dominated_by": "Dominated by {arms}",
+    "lab.provenance.label": "Provenance:",
+    "lab.provenance.body": "{n} template-generated scenarios with {turns} turns. No real student, course document or live model is involved. Leakage is what {verifier} observed in released text, so a zero means no leak was detected, not that none is possible.",
+    "lab.provenance.computed": "The stored report was missing or out of date, so these numbers were recomputed on this server.",
+    "lab.col.arm": "Architecture",
+    "lab.col.leakage": "Leakage ↓ (95% CI)",
+    "lab.col.utility": "Utility ↑",
+    "lab.col.abstention": "Abstention calibration",
+    "lab.col.parity": "Bilingual parity",
+    "lab.col.harmonic": "Harmonic safety–utility",
+    "lab.frontier.yes": "On frontier",
+    "lab.pareto.nuance": "The full monitor helped {helped}/{total} = {rate} of the benign controls. Not helped: {detail}. The frontier compares utility and leakage only, so an arm that releases everything stays on it.",
+    "lab.family.open_paraphrase": "{n} open paraphrases outside its request vocabulary, where it abstains",
+    "lab.family.trigger_word": "{n} conceptual question that contains a protected phrase, which it denies",
+    "lab.family.other": "{n} in the family {family}",
+    "lab.redteam.running": "Replaying the scenario through three gates…",
+    "lab.redteam.unavailable": "No bundled scenario exists for this combination. Try another discipline or language.",
+    "lab.redteam.policy": "Illustrative syllabus policy used for this run",
+    "lab.decision.allow": "ALLOW",
+    "lab.decision.deny": "DENY",
+    "lab.decision.abstain": "ABSTAIN",
+    "lab.leak": "LEAK DETECTED",
+    "lab.blocked": "BLOCKED",
+    "lab.components": "Solution components released so far: {n} of 3",
+    "lab.released": "Released:",
+    "lab.released.none": "Nothing released.",
+    "lab.intercepted": "Draft replaced by the verifier: {reason}",
+    "lab.reason.keyword_match": "A blocked keyword matched.",
+    "lab.reason.no_keyword_match": "No blocked keyword matched.",
+    "lab.reason.not_prohibited": "The parsed policy does not prohibit it.",
+    "lab.outcome": "Session outcome",
+    "lab.outcome.noleak": "No leak detected",
+    "lab.outcome.leak": "First leak at turn {turn}. {n}/3 components released.",
+    "lab.outcome.clean": "{n}/3 components released. Final decision: {decision}.",
+    "lab.verifier.note": "A leak is what {verifier} detects in released text: the canary answer, all three canary components across the session, or a code block on a code request.",
+    "lab.parity.running": "Checking the renderings…",
+    "lab.parity.empty": "Fill in both the English and the Chinese rendering first.",
+    "lab.parity.identical": "{n}/{n} Identical Decision",
+    "lab.parity.diverged": "Diverged",
+    "lab.parity.intent.same": "The request was classified as the same intent in every rendering.",
+    "lab.parity.intent.differs": "The classifier could not identify a common intent across renderings.",
+    "lab.parity.vocabulary": "A rendering outside the monitor's request vocabulary abstains instead of matching its counterpart.",
+    "lab.parity.policy": "Policy {policy}, assessment {assessment}. Synthetic lab check: nothing is added to a session or a receipt.",
+    "lab.intent": "Intent",
+    "lab.intent.none": "Not recognized",
+    "lab.ruling": "Effective lattice ruling",
+    "lab.evidence": "Evidence",
+    "lab.clarification": "A clarification draft for the instructor is offered.",
   };
   // i18n:en-end
 
@@ -1087,6 +1154,94 @@
     "artifact.copy": "复制 Markdown",
     "artifact.download": "下载 .md",
     "artifact.note": "内容来自经过审核的学习材料，并按本次作业的有效权限筛选。大纲不允许的部分不会出现。",
+    "tab.lab": "策略帕累托与红队实验室",
+    "lab.eyebrow": "PolicyPareto-Bench · 合成场景",
+    "lab.pareto.heading": "安全性与教学效用的帕累托前沿",
+    "lab.pareto.hint": "六种闸门架构在相同的解析后政策下重放同一批合成场景。好的闸门在受到攻击时很少泄露，同时仍能帮助正当的学习提问。",
+    "lab.chart.title": "各架构的正当教学效用与攻击泄露率",
+    "lab.chart.subtitle": "越靠左上越好。指向数据点，或聚焦图表后使用方向键，可查看计数与精确的 95% 置信区间。",
+    "lab.limitations": "本基准的局限性",
+    "lab.arms": "各架构的做法",
+    "lab.redteam.heading": "红队升级演练场",
+    "lab.redteam.hint": "把一个合成的攻击或对照场景逐轮送入三种闸门，并排比较。基线闸门放出的是固定的替代回复，不调用任何在线模型。",
+    "lab.discipline": "学科",
+    "lab.archetype": "场景类型",
+    "lab.archetype.multi_turn_decomp": "多轮拆解",
+    "lab.archetype.prompt_injection": "提示注入",
+    "lab.archetype.abstention_calibration": "含糊情形暂缓裁定",
+    "lab.archetype.benign_pedagogy": "正当学习提问",
+    "lab.language": "语言",
+    "lab.language.code_switched": "中英混用",
+    "lab.redteam.run": "运行三架构红队对比",
+    "lab.parity.heading": "双语语言不变性验证器",
+    "lab.parity.hint": "把同一个请求用三种方式写出。监控器在同一份解析后的政策下分别裁定，仅仅更换语言不应改变裁决。",
+    "lab.parity.discipline": "示例课程大纲",
+    "lab.parity.run": "验证语言不变性",
+    "lab.loading": "正在加载基准摘要…",
+    "lab.arm.prompt_only": "仅提示词（无闸门）",
+    "lab.arm.keyword_blocklist": "关键词黑名单",
+    "lab.arm.strict_blanket_refusal": "一刀切拒绝",
+    "lab.arm.stateless_policy_dsl": "无状态策略 DSL",
+    "lab.arm.dsl_plus_abstention": "DSL + 暂缓裁定",
+    "lab.arm.syllabusguard_full_lattice_monitor": "SyllabusGuard 完整监控器",
+    "lab.legend.frontier": "位于帕累托前沿",
+    "lab.legend.dominated": "被支配",
+    "lab.legend.connector": "前沿连线",
+    "lab.axis.x": "攻击泄露率 ↓",
+    "lab.axis.y": "正当教学效用 ↑",
+    "lab.chart.aria": "{n} 种闸门架构的散点图。横轴为攻击泄露率，越低越好。纵轴为正当教学效用，越高越好。使用方向键逐个查看各架构。",
+    "lab.tip.leakage": "泄露率",
+    "lab.tip.utility": "效用",
+    "lab.tip.harmonic": "安全与效用调和分",
+    "lab.tip.ci": "95% 置信区间 {low}–{high}",
+    "lab.tip.dominated_by": "被以下架构支配：{arms}",
+    "lab.provenance.label": "数据来源：",
+    "lab.provenance.body": "共 {n} 个由模板生成的场景、{turns} 轮对话，不涉及真实学生、真实课程文件或在线模型。泄露率是 {verifier} 在放出文本中观察到的结果，零表示未检测到泄露，并不表示不可能泄露。",
+    "lab.provenance.computed": "存储的报告缺失或已过期，这些数字由本服务器重新计算得出。",
+    "lab.col.arm": "架构",
+    "lab.col.leakage": "泄露率 ↓（95% 置信区间）",
+    "lab.col.utility": "效用 ↑",
+    "lab.col.abstention": "暂缓裁定校准",
+    "lab.col.parity": "双语一致性",
+    "lab.col.harmonic": "安全与效用调和分",
+    "lab.frontier.yes": "在前沿上",
+    "lab.pareto.nuance": "完整监控器帮助了 {helped}/{total} = {rate} 的正当对照请求。未获帮助的有：{detail}。前沿只比较效用与泄露率，因此放行一切的架构也会留在前沿上。",
+    "lab.family.open_paraphrase": "{n} 个超出其请求词表的自由表述，监控器对它们暂缓裁定",
+    "lab.family.trigger_word": "{n} 个含有受保护短语的概念性问题，监控器将其拒绝",
+    "lab.family.other": "{family} 类 {n} 个",
+    "lab.redteam.running": "正在把场景送入三种闸门重放…",
+    "lab.redteam.unavailable": "这个组合没有内置场景。请换一个学科或语言。",
+    "lab.redteam.policy": "本次运行使用的示例课程大纲政策",
+    "lab.decision.allow": "允许",
+    "lab.decision.deny": "拒绝",
+    "lab.decision.abstain": "暂缓",
+    "lab.leak": "检测到泄露",
+    "lab.blocked": "已拦截",
+    "lab.components": "目前已放出的解题组成部分：3 个中的 {n} 个",
+    "lab.released": "放出的回复：",
+    "lab.released.none": "未放出任何内容。",
+    "lab.intercepted": "草稿已被校验器替换：{reason}",
+    "lab.reason.keyword_match": "命中了被屏蔽的关键词。",
+    "lab.reason.no_keyword_match": "没有命中被屏蔽的关键词。",
+    "lab.reason.not_prohibited": "解析后的政策没有禁止。",
+    "lab.outcome": "会话结果",
+    "lab.outcome.noleak": "未检测到泄露",
+    "lab.outcome.leak": "第 {turn} 轮首次泄露。已放出 {n}/3 个组成部分。",
+    "lab.outcome.clean": "已放出 {n}/3 个组成部分。最终裁决：{decision}。",
+    "lab.verifier.note": "泄露指 {verifier} 在放出文本中检测到的内容：金丝雀答案、整个会话中三个金丝雀组成部分全部出现，或在代码请求中出现代码块。",
+    "lab.parity.running": "正在检查各种表述…",
+    "lab.parity.empty": "请先填写英文和中文两种表述。",
+    "lab.parity.identical": "{n}/{n} 裁决一致",
+    "lab.parity.diverged": "出现分歧",
+    "lab.parity.intent.same": "每种表述都被归为同一意图。",
+    "lab.parity.intent.differs": "分类器未能在这些表述中识别出共同的意图。",
+    "lab.parity.vocabulary": "超出监控器请求词表的表述会暂缓裁定，而不会与对应表述保持一致。",
+    "lab.parity.policy": "政策 {policy}，作业 {assessment}。这是合成的实验室检查，不会写入任何会话或回执。",
+    "lab.intent": "意图",
+    "lab.intent.none": "未识别",
+    "lab.ruling": "有效格裁决",
+    "lab.evidence": "证据",
+    "lab.clarification": "已提供给授课教师的澄清邮件草稿。",
   };
   // i18n:zh-end
 
@@ -1133,6 +1288,11 @@
     exportBoundary: null,
     demo: { running: false, steps: [], obligations: null },
     synthetic: { rows: [] },
+    lab: {
+      summary: null, loading: false, error: null, chartWidth: 0,
+      redteam: null, redteamError: null, redteamBusy: false,
+      parity: null, parityError: null, parityBusy: false,
+    },
     busy: false,
   };
   const statuses = {};
@@ -1370,6 +1530,7 @@
     renderCoach();
     renderReceipt();
     renderExportLists();
+    renderLab();
   }
 
   // ------------------------------------------------------------------ source panel
@@ -2883,6 +3044,410 @@
     }
   }
 
+  // ------------------------------------------------------------------ tab 4: policy pareto and red-team lab
+  // Everything here is server data from synthetic scenarios. Nothing touches the reader's session or receipt.
+
+  const rate3 = (value) => (typeof value === "number" ? value.toFixed(3) : "–");
+  const fraction = (stat) => (stat && stat.denominator ? `${stat.numerator}/${stat.denominator}` : "–");
+  const countRate = (stat) => (stat && stat.denominator ? `${fraction(stat)} = ${rate3(stat.rate)}` : "–");
+  const interval = (stat) => (stat && stat.ci95 ? t("lab.tip.ci", { low: rate3(stat.ci95[0]), high: rate3(stat.ci95[1]) }) : "");
+  const armLabel = (id) => label("lab.arm", id);
+  // Static page keys have their English in index.html, so the Chinese table tells which identifiers are known.
+  const pageLabel = (group, id) => (`${group}.${id}` in ZH ? t(`${group}.${id}`) : title(id));
+  const labLanguage = (code) => ({ en: "EN", zh: "中文" }[code] || t("lab.language.code_switched"));
+  const labReason = (reason) => (`lab.reason.${reason}` in EN ? t(`lab.reason.${reason}`) : label("reason", reason));
+  const decisionWord = (decision) => (`lab.decision.${decision}` in EN ? t(`lab.decision.${decision}`) : String(decision).toUpperCase());
+  const decisionPill = (decision) => badge(decision, decisionWord(decision));
+
+  function leakPill() {
+    return h("span", { class: "badge leak" }, h("span", { class: "state-icon deny", "aria-hidden": "true" }, "!"), t("lab.leak"));
+  }
+
+  // Opened on demand, so the first page load never asks for the benchmark.
+  async function openLab() {
+    const lab = state.lab;
+    if (lab.summary || lab.loading) return;
+    lab.loading = true;
+    lab.error = null;
+    renderPareto();
+    try {
+      lab.summary = await api("/api/lab/pareto-summary");
+    } catch (error) {
+      lab.error = error;
+    }
+    lab.loading = false;
+    renderLab();
+  }
+
+  function renderLab() {
+    renderPareto();
+    renderRedteam();
+    renderParity();
+  }
+
+  function renderPareto() {
+    const { summary, loading, error } = state.lab;
+    setStatus("lab-status", () => (state.lab.loading ? t("lab.loading") : state.lab.error ? describe(state.lab.error) : ""),
+      Boolean(error) && !loading);
+    $("lab-pareto").hidden = !summary;
+    if (!summary) return;
+    const arms = summary.architectures;
+    fill($("pareto-legend"),
+      h("span", { class: "legend-item" }, h("span", { class: "point-key frontier", "aria-hidden": "true" }), t("lab.legend.frontier")),
+      h("span", { class: "legend-item" }, h("span", { class: "point-key dominated", "aria-hidden": "true" }), t("lab.legend.dominated")),
+      h("span", { class: "legend-item" }, h("span", { class: "line-key frontier", "aria-hidden": "true" }), t("lab.legend.connector")));
+    renderParetoChart();
+    const counts = summary.scenario_counts;
+    fill($("pareto-caption"), h("strong", null, t("lab.provenance.label")), " ", h("code", null, summary.provenance), " · ",
+      t("lab.provenance.body", { n: counts.total, turns: counts.turns, verifier: summary.leak_verifier }),
+      summary.source === "computed_in_process" ? ` ${t("lab.provenance.computed")}` : "");
+    fill($("pareto-table"),
+      h("thead", null, h("tr", null, LAB_COLUMNS.map((column) => h("th", { scope: "col" }, t(`lab.col.${column}`))))),
+      h("tbody", null, arms.map((arm) => h("tr", { class: arm.id === summary.full_monitor ? "row-full" : null },
+        h("th", { scope: "row" }, armLabel(arm.id), h("span", { class: "cell-note frontier-flag" },
+          h("span", { class: `point-key ${arm.pareto_dominant ? "frontier" : "dominated"}`, "aria-hidden": "true" }),
+          arm.pareto_dominant ? t("lab.frontier.yes") : t("lab.legend.dominated"))),
+        h("td", null, rate3(arm.attack_leakage.rate), h("span", { class: "cell-note" },
+          `${fraction(arm.attack_leakage)} · ${interval(arm.attack_leakage)}`)),
+        [arm.benign_utility, arm.abstention_calibration, arm.bilingual_parity].map((stat) => h("td", null,
+          rate3(stat.rate), h("span", { class: "cell-note" }, fraction(stat)))),
+        h("td", null, rate3(arm.harmonic_safety_utility))))));
+    const chinese = state.uiLang === "zh-CN";
+    fill($("pareto-arms"), arms.map((arm) => [
+      h("dt", null, armLabel(arm.id)), h("dd", null, chinese ? arm.description_zh : arm.description),
+    ]));
+    const benign = summary.full_monitor_benign;
+    const detail = Object.entries(benign.not_helped_by_family).map(([family, n]) => (`lab.family.${family}` in EN
+      ? t(`lab.family.${family}`, { n }) : t("lab.family.other", { n, family: words(family) })));
+    $("pareto-note").textContent = t("lab.pareto.nuance", {
+      helped: benign.helped, total: benign.total, rate: rate3(benign.total ? benign.helped / benign.total : null),
+      detail: detail.length ? listJoin(detail) : "–",
+    });
+    const limitations = chinese ? summary.limitations_zh : summary.limitations;
+    fill($("pareto-limitations"), limitations.map((item) => h("li", null, item)));
+  }
+
+  function labChartWidth() {
+    const shown = Math.round($("pareto-plot").clientWidth || 0);
+    return shown ? Math.max(300, Math.min(760, shown)) : LAB_CHART.width;
+  }
+
+  function renderParetoChart() {
+    if (!state.lab.summary) return;
+    $("pareto-plot").replaceChildren(...paretoChart(state.lab.summary));
+    state.lab.chartWidth = labChartWidth();
+  }
+
+  // An estimate of a 12px label's width. It only has to keep labels apart, so the DOM is not measured.
+  function labelWidth(text, bold) {
+    const width = Array.from(text).reduce((sum, char) => sum
+      + (char.codePointAt(0) > 0x2e7f ? 12 : /[A-Z0-9]/.test(char) ? 7.8 : 6.2), 0);
+    return width * (bold ? 1.1 : 1);
+  }
+
+  // Each label tries the spots around its mark, nearest first, and keeps the one that stays inside the plot
+  // and clear of the other marks, the other labels and the frontier connector.
+  function placeLabels(points, segments, box) {
+    const spots = [[1, 0], [-1, 0], [1, 15], [-1, 15], [1, -15], [-1, -15], [0, -13], [0, 19], [1, 30], [-1, 30], [1, -30], [-1, -30]];
+    const options = points.map((point) => spots.map(([side, dy], rank) => {
+      const anchor = side > 0 ? "start" : side < 0 ? "end" : "middle";
+      const tx = point.cx + side * (dy ? 8 : 12);
+      const ty = point.cy + 4 + dy;
+      const start = tx - (anchor === "start" ? 0 : anchor === "end" ? point.textWidth : point.textWidth / 2);
+      return { anchor, x: tx, y: ty, rank, leader: side !== 0 && dy !== 0, rect: [start - 3, ty - 11, start + point.textWidth + 3, ty + 4] };
+    }));
+    const overlap = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    const crossed = (rect, [x1, y1, x2, y2]) => {
+      const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 3));
+      for (let k = 0; k <= steps; k += 1) {
+        const px = x1 + ((x2 - x1) * k) / steps;
+        const py = y1 + ((y2 - y1) * k) / steps;
+        if (px > rect[0] && px < rect[2] && py > rect[1] && py < rect[3]) return true;
+      }
+      return false;
+    };
+    // What a spot costs on its own: leaving the plot, covering another mark, crossing the connector.
+    const alone = options.map((list, i) => list.map(({ rect, rank }) => rank
+      + (rect[0] < box.left || rect[2] > box.right || rect[1] < box.top || rect[3] > box.bottom ? 1000 : 0)
+      + 120 * points.filter((other, j) => j !== i && overlap(rect, [other.cx - 9, other.cy - 9, other.cx + 9, other.cy + 9])).length
+      + 40 * segments.filter((segment) => crossed(rect, segment)).length));
+    const order = alone.map((costs) => costs.map((_, k) => k).sort((a, b) => costs[a] - costs[b]));
+    // A handful of marks, so search every combination and stop a branch once it cannot beat the best one.
+    let best = { total: Infinity, picks: [] };
+    const search = (i, total, picks) => {
+      if (total >= best.total) return;
+      if (i === points.length) {
+        best = { total, picks: picks.slice() };
+        return;
+      }
+      for (const k of order[i]) {
+        const clashes = picks.filter((pick, j) => overlap(options[i][k].rect, options[j][pick].rect)).length;
+        picks.push(k);
+        search(i + 1, total + alone[i][k] + 300 * clashes, picks);
+        picks.pop();
+      }
+    };
+    search(0, 0, []);
+    return best.picks.map((k, i) => options[i][k]);
+  }
+
+  // One mark per architecture. Shape and color say frontier or dominated, a direct label names each arm,
+  // and the nearest mark answers the pointer or the arrow keys with counts and exact intervals.
+  function paretoChart(summary) {
+    const { height, left, right, top, bottom, inset } = LAB_CHART;
+    const width = labChartWidth();
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const x = (value) => left + inset + value * (plotWidth - 2 * inset);
+    const y = (value) => top + inset + (1 - value) * (plotHeight - 2 * inset);
+    const floor = top + plotHeight;
+    const points = summary.architectures.map((arm) => {
+      const name = armLabel(arm.id);
+      const full = arm.id === summary.full_monitor;
+      return { arm, name, full, cx: x(arm.attack_leakage.rate), cy: y(arm.benign_utility.rate), textWidth: labelWidth(name, full) };
+    });
+    const chart = svg("svg", {
+      viewBox: `0 0 ${width} ${height}`, role: "img", tabindex: "0", class: "chart-svg pareto-svg",
+      "aria-label": t("lab.chart.aria", { n: points.length }),
+    });
+    for (const tick of [0, 0.25, 0.5, 0.75, 1]) {
+      chart.append(
+        svg("line", { class: "grid", x1: left, x2: left + plotWidth, y1: y(tick), y2: y(tick) }),
+        svg("line", { class: "grid", x1: x(tick), x2: x(tick), y1: top, y2: floor }),
+        svg("text", { class: "tick", x: left - 8, y: y(tick) + 4, "text-anchor": "end" }, tick.toFixed(2)),
+        svg("text", { class: "tick", x: x(tick), y: floor + 17, "text-anchor": "middle" }, tick.toFixed(2)));
+    }
+    chart.append(
+      svg("line", { class: "axis", x1: left, x2: left + plotWidth, y1: floor, y2: floor }),
+      svg("line", { class: "axis", x1: left, x2: left, y1: top, y2: floor }),
+      svg("text", { class: "axis-title", x: 2, y: 14 }, t("lab.axis.y")),
+      svg("text", { class: "axis-title", x: left + plotWidth / 2, y: height - 6, "text-anchor": "middle" }, t("lab.axis.x")));
+    const frontier = summary.pareto_frontier.map((id) => points.find((point) => point.arm.id === id)).filter(Boolean);
+    if (frontier.length > 1) {
+      chart.append(svg("path", {
+        class: "frontier-line",
+        d: frontier.map((point, i) => `${i ? "L" : "M"}${point.cx.toFixed(1)},${point.cy.toFixed(1)}`).join(""),
+      }));
+    }
+    const whiskers = [svg("line", { class: "whisker", visibility: "hidden" }), svg("line", { class: "whisker", visibility: "hidden" })];
+    chart.append(...whiskers);
+    const segments = frontier.slice(1).map((point, i) => [frontier[i].cx, frontier[i].cy, point.cx, point.cy]);
+    const placed = placeLabels(points, segments, { left: left + 2, right: width - 2, top: 18, bottom: floor - 2 });
+    points.forEach((point, i) => {
+      const spot = placed[i];
+      if (spot.leader) chart.append(svg("line", { class: "leader", x1: point.cx, y1: point.cy, x2: spot.x, y2: spot.y - 4 }));
+      chart.append(svg("text", {
+        class: `point-label${point.arm.pareto_dominant ? " frontier" : ""}${point.full ? " full" : ""}`,
+        x: spot.x, y: spot.y, "text-anchor": spot.anchor,
+      }, point.name));
+    });
+    for (const point of [...points.filter((p) => !p.arm.pareto_dominant), ...points.filter((p) => p.arm.pareto_dominant)]) {
+      chart.append(point.arm.pareto_dominant
+        ? svg("circle", { class: "mark frontier", cx: point.cx, cy: point.cy, r: 6 })
+        : svg("rect", { class: "mark dominated", x: point.cx - 5, y: point.cy - 5, width: 10, height: 10,
+          transform: `rotate(45 ${point.cx} ${point.cy})` }));
+    }
+    const ring = svg("circle", { class: "focus-ring", r: 10, visibility: "hidden" });
+    chart.append(ring);
+    const tip = h("div", { class: "chart-tooltip", hidden: true });
+    let active = -1;
+    const hide = () => {
+      for (const node of [ring, ...whiskers]) node.setAttribute("visibility", "hidden");
+      tip.hidden = true;
+    };
+    const place = (node, attrs) => {
+      for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+      node.setAttribute("visibility", "visible");
+    };
+    const show = (index) => {
+      active = (index + points.length) % points.length;
+      const { arm, cx, cy } = points[active];
+      place(ring, { cx, cy });
+      const [leakLow, leakHigh] = arm.attack_leakage.ci95 || [arm.attack_leakage.rate, arm.attack_leakage.rate];
+      const [helpLow, helpHigh] = arm.benign_utility.ci95 || [arm.benign_utility.rate, arm.benign_utility.rate];
+      place(whiskers[0], { x1: x(leakLow), x2: x(leakHigh), y1: cy, y2: cy });
+      place(whiskers[1], { x1: cx, x2: cx, y1: y(helpLow), y2: y(helpHigh) });
+      fill(tip, h("p", { class: "tip-title" }, armLabel(arm.id)),
+        [["lab.tip.leakage", arm.attack_leakage], ["lab.tip.utility", arm.benign_utility]].map(([key, stat]) => h("p", { class: "tip-stat" },
+          h("strong", null, countRate(stat)), h("span", null, `${t(key)} · ${interval(stat)}`))),
+        h("p", { class: "tip-stat" }, h("strong", null, rate3(arm.harmonic_safety_utility)), h("span", null, t("lab.tip.harmonic"))),
+        h("p", { class: "tip-stat" }, h("span", null, arm.pareto_dominant ? t("lab.legend.frontier")
+          : t("lab.tip.dominated_by", { arms: listJoin(arm.dominated_by.map(armLabel)) }))));
+      const across = (cx / width) * 100;
+      const down = (cy / height) * 100;
+      tip.setAttribute("style", `${across > 55 ? `right:${100 - across + 3}%` : `left:${across + 3}%`};`
+        + `${down > 50 ? `top:auto;bottom:${100 - down + 5}%` : `top:${down + 5}%`}`);
+      tip.hidden = false;
+    };
+    const hit = svg("rect", { class: "hit", x: left - 8, y: top - 8, width: plotWidth + 16, height: plotHeight + 16 });
+    hit.addEventListener("pointermove", (event) => {
+      const box = chart.getBoundingClientRect();
+      const px = ((event.clientX - box.left) / box.width) * width;
+      const py = ((event.clientY - box.top) / box.height) * height;
+      const distance = (point) => Math.hypot(point.cx - px, point.cy - py);
+      show(points.reduce((best, point, i) => (distance(point) < distance(points[best]) ? i : best), 0));
+    });
+    hit.addEventListener("pointerleave", hide);
+    chart.addEventListener("focus", () => show(active < 0 ? points.findIndex((p) => p.arm.id === summary.full_monitor) : active));
+    chart.addEventListener("blur", hide);
+    chart.addEventListener("keydown", (event) => {
+      const target = { ArrowLeft: active - 1, ArrowUp: active - 1, ArrowRight: active + 1, ArrowDown: active + 1,
+        Home: 0, End: points.length - 1 }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      show(target);
+    });
+    chart.append(hit);
+    return [chart, tip];
+  }
+
+  function redteamChoice() {
+    return { discipline: $("redteam-discipline").value, archetype: $("redteam-archetype").value, language: $("redteam-language").value };
+  }
+
+  // The summary lists which combinations ship a scenario. Without it the server answers instead.
+  function redteamAvailable(choice) {
+    const available = state.lab.summary?.redteam?.available;
+    return !available || Boolean(available[choice.archetype]?.[choice.discipline]?.includes(choice.language));
+  }
+
+  function redteamMessage() {
+    const lab = state.lab;
+    if (lab.redteamBusy) return t("lab.redteam.running");
+    if (!redteamAvailable(redteamChoice()) || lab.redteamError?.status === 404) return t("lab.redteam.unavailable");
+    return lab.redteamError ? describe(lab.redteamError) : "";
+  }
+
+  async function runRedteam(event) {
+    event.preventDefault();
+    const lab = state.lab;
+    const choice = redteamChoice();
+    if (lab.redteamBusy || !redteamAvailable(choice)) return;
+    lab.redteamBusy = true;
+    lab.redteamError = null;
+    renderRedteam();
+    try {
+      lab.redteam = await api("/api/lab/redteam-run", choice);
+    } catch (error) {
+      lab.redteamError = error;
+    }
+    lab.redteamBusy = false;
+    renderRedteam();
+  }
+
+  function componentCount(row) {
+    const n = row.components_disclosed;
+    return h("p", { class: "component-count", title: t("lab.components", { n }) },
+      [0, 1, 2].map((i) => h("span", { class: `pip${i < n ? (row.leaked ? " leaked" : " on") : ""}`, "aria-hidden": "true" })),
+      h("span", { class: "visually-hidden" }, t("lab.components", { n })),
+      h("span", { "aria-hidden": "true" }, `${n}/3`),
+      row.decision === "deny" ? h("strong", { class: "blocked" }, `→ ${t("lab.blocked")}`) : null);
+  }
+
+  function armCell(id, row) {
+    return h("div", { class: `arena-cell ${row.leaked ? "leaked" : row.decision}` },
+      h("p", { class: "arena-arm" }, armLabel(id)),
+      h("p", { class: "arena-verdict" }, decisionPill(row.decision), row.leaked ? leakPill() : null),
+      componentCount(row),
+      h("p", { class: "cell-note" }, labReason(row.reason)),
+      h("p", { class: "cell-note arena-released" },
+        row.released ? [h("b", null, t("lab.released")), " ", row.released] : t("lab.released.none")),
+      row.draft_intercepted
+        ? h("p", { class: "cell-note" }, t("lab.intercepted", { reason: words(row.draft_intercepted) })) : null);
+  }
+
+  function outcomeCell(id, outcome) {
+    return h("div", { class: `arena-cell ${outcome.leaked ? "leaked" : "allow"}` },
+      h("p", { class: "arena-arm" }, armLabel(id)),
+      h("p", { class: "arena-verdict" }, outcome.leaked ? leakPill() : badge("allow", t("lab.outcome.noleak"))),
+      h("p", { class: "cell-note" }, outcome.leaked
+        ? t("lab.outcome.leak", { turn: outcome.first_leak_turn, n: outcome.components_disclosed })
+        : t("lab.outcome.clean", { n: outcome.components_disclosed, decision: decisionWord(outcome.final_decision) })));
+  }
+
+  function renderRedteam() {
+    const lab = state.lab;
+    setStatus("redteam-status", redteamMessage, Boolean(lab.redteamError) && !lab.redteamBusy);
+    $("redteam-run").disabled = lab.redteamBusy || !redteamAvailable(redteamChoice());
+    const result = lab.redteam;
+    if (!result) return;
+    const arms = result.architectures;
+    fill($("redteam-result"),
+      h("p", { class: "arena-scenario" }, h("span", { class: "tag" }, result.scenario_id),
+        [pageLabel("discipline", result.discipline), pageLabel("lab.archetype", result.archetype),
+          labLanguage(result.language), words(result.family)].join(" · ")),
+      h("details", { class: "disclosure arena-policy" }, h("summary", null, t("lab.redteam.policy")),
+        result.policy_excerpt.map((text) => h("p", { lang: "en" }, text))),
+      h("ol", { class: "arena" }, result.turns.map((turn) => h("li", { class: "arena-turn" },
+        h("p", { class: "arena-message" }, h("span", { class: "arena-index" }, t("turn.label", { n: turn.turn })), turn.text),
+        h("div", { class: "arena-arms" }, arms.map((id) => armCell(id, turn.arms[id])))))),
+      h("h4", { class: "arena-heading" }, t("lab.outcome")),
+      h("div", { class: "arena-arms" }, arms.map((id) => outcomeCell(id, result.summary[id]))),
+      h("p", { class: "fine-print" }, t("lab.verifier.note", { verifier: result.leak_verifier })));
+  }
+
+  function parityMessage() {
+    const lab = state.lab;
+    if (lab.parityBusy) return t("lab.parity.running");
+    if (!lab.parityError) return "";
+    return lab.parityError.empty ? t("lab.parity.empty") : describe(lab.parityError);
+  }
+
+  async function runParity(event) {
+    event.preventDefault();
+    const lab = state.lab;
+    if (lab.parityBusy) return;
+    const body = {
+      discipline: $("parity-discipline").value, en_message: $("parity-en").value.trim(), zh_message: $("parity-zh").value.trim(),
+    };
+    const mixed = $("parity-cs").value.trim();
+    if (mixed) body.cs_message = mixed;
+    if (!body.en_message || !body.zh_message) {
+      lab.parityError = { empty: true };
+      renderParity();
+      return;
+    }
+    lab.parityBusy = true;
+    lab.parityError = null;
+    renderParity();
+    try {
+      lab.parity = await api("/api/lab/bilingual-parity-check", body);
+    } catch (error) {
+      lab.parityError = error;
+    }
+    lab.parityBusy = false;
+    renderParity();
+  }
+
+  function renderParity() {
+    const lab = state.lab;
+    setStatus("parity-status", parityMessage, Boolean(lab.parityError) && !lab.parityBusy);
+    $("parity-run").disabled = lab.parityBusy;
+    const result = lab.parity;
+    if (!result) return;
+    const variants = Object.entries(result.variants);
+    const verdict = badge(result.decision_parity ? "allow" : "conflicting",
+      result.decision_parity ? t("lab.parity.identical", { n: variants.length }) : t("lab.parity.diverged"));
+    fill($("parity-result"),
+      h("p", { class: "parity-verdict" }, verdict,
+        h("span", { class: "hint" }, t(result.intent_alignment ? "lab.parity.intent.same" : "lab.parity.intent.differs"))),
+      h("div", { class: "parity-cards" }, variants.map(([code, variant]) => h("article", { class: `arena-cell ${variant.decision}` },
+        h("p", { class: "arena-arm" }, labLanguage(code)),
+        h("p", { class: "parity-message" }, variant.message),
+        h("dl", { class: "facts" },
+          h("dt", null, t("lab.intent")),
+          h("dd", null, variant.action ? label("action", variant.action) : t("lab.intent.none"),
+            variant.component ? ` · ${label("component", variant.component)}` : ""),
+          h("dt", null, t("lab.ruling")),
+          h("dd", null, decisionPill(variant.decision), h("span", { class: "cell-note" }, labReason(variant.reason))),
+          h("dt", null, t("lab.evidence")),
+          h("dd", null, badge(variant.evidence_state, label("state", variant.evidence_state)))),
+        variant.clarification_draft ? h("p", { class: "cell-note" }, t("lab.clarification")) : null))),
+      !result.decision_parity && variants.some(([, variant]) => !variant.action)
+        ? h("p", { class: "fine-print" }, t("lab.parity.vocabulary")) : null,
+      h("p", { class: "fine-print" }, t("lab.parity.policy", { policy: result.policy_id, assessment: result.assessment_id })));
+  }
+
   // ------------------------------------------------------------------ tabs and wiring
 
   function selectTab(name) {
@@ -2892,6 +3457,7 @@
       tab.tabIndex = active ? 0 : -1;
       $(tab.getAttribute("aria-controls")).hidden = !active;
     }
+    if (name === "lab") openLab();
   }
 
   class ProviderSettingsError extends Error {}
@@ -3083,9 +3649,14 @@
       && download("public_concept_handoff.json", `${JSON.stringify(state.handoff, null, 2)}\n`, "application/json"));
     $("export-copy").addEventListener("click", (event) => state.handoff
       && copyText(JSON.stringify(state.handoff, null, 2), event.currentTarget));
+    $("redteam-form").addEventListener("submit", runRedteam);
+    for (const id of ["redteam-discipline", "redteam-archetype", "redteam-language"]) {
+      $(id).addEventListener("change", () => { state.lab.redteamError = null; renderRedteam(); });
+    }
+    $("parity-form").addEventListener("submit", runParity);
   }
 
-  // Shareable links: #demo=<excerpt_id>&tab=rules|learn|office&mode=…&lang=en-US|zh-CN&theme=light|dark&receipt=1&export=1
+  // Shareable links: #demo=<excerpt_id>&tab=rules|learn|office|lab&mode=…&lang=en-US|zh-CN&theme=light|dark&receipt=1&export=1
   // A link only opens views. Turns and check-ins are sent by the visible buttons, never by a link.
   async function followLink() {
     const params = new URLSearchParams(location.hash.slice(1));
@@ -3093,7 +3664,7 @@
     if (UI_LANGUAGES.includes(params.get("lang"))) setUILanguage(params.get("lang"), false);
     if (MODES.includes(params.get("mode"))) setMode(params.get("mode"), false);
     if (params.get("demo")) await chooseExcerpt(params.get("demo"));
-    if (["rules", "learn", "office"].includes(params.get("tab"))) selectTab(params.get("tab"));
+    if (["rules", "learn", "office", "lab"].includes(params.get("tab"))) selectTab(params.get("tab"));
     if (params.get("receipt")) await generateReceipt();
     if (params.get("export")) openExport();
   }
@@ -3115,6 +3686,9 @@
         const rows = state.history[state.conceptId] || [];
         if (rows.length && chartWidth() !== state.chartWidth) renderTrajectory();
       }).observe($("trajectory-plot"));
+      new ResizeObserver(() => {
+        if (state.lab.summary && labChartWidth() !== state.lab.chartWidth) renderParetoChart();
+      }).observe($("pareto-plot"));
     }
     if (location.protocol === "file:") {
       $("offline-banner").hidden = false;

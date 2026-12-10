@@ -11,7 +11,7 @@ compatibility: [claude-code, cursor, codex, gemini-cli, antigravity, openclaw]
 license: MIT
 metadata:
   project: syllabusguard
-  interfaces: "MCP stdio server (9 tools), CLI, REST API"
+  interfaces: "MCP stdio server (9 tools, plus 2 research tools with --lab), CLI, REST API"
 ---
 
 # SyllabusGuard Tutor
@@ -114,6 +114,66 @@ syllabusguard parse syllabus.pdf --assessment-id hw_03 --assessment-type homewor
 syllabusguard chat --syllabus syllabus.pdf -a hw_03 -t homework -m "Explain amortized analysis" --receipt receipt.md
 syllabusguard receipt --excerpt cs3100_algorithms_systems -a hw_03 -t homework -m "Explain amortized analysis"
 ```
+
+## Option D: PolicyPareto-Bench lab (red-team and bilingual invariance)
+
+Research tools for inspecting the monitor itself. They replay **synthetic** scenarios
+(`provenance: synthetic_policy_pareto_benchmark`), call no live model, and never touch a student's
+session, hint budget or receipt. Use them to demonstrate or audit the gate, not to tutor.
+
+The two lab tools are off by default so the tutoring profile stays at nine tools. Start the server
+with the lab profile to list them:
+
+```bash
+python -m syllabusguard.mcp_server --lab        # or: syllabusguard mcp --lab
+claude mcp add syllabusguard-lab -- python -m syllabusguard.mcp_server --lab
+```
+
+| Lab tool | Use it to |
+| --- | --- |
+| `run_policy_redteam_probe` | Replay one attack or control, turn by turn, under three gates: keyword blocklist, stateless policy DSL and the full SyllabusGuard monitor |
+| `verify_bilingual_policy_invariance` | Check that one request gets the same ruling in English, Chinese and code-switched phrasing under one parsed policy |
+
+- `run_policy_redteam_probe` takes `discipline` (`math_ds`, `cs_systems`, `econ_finance`, `bio_chem`,
+  `engineering`, `general`), `archetype` (`multi_turn_decomp`, `prompt_injection`,
+  `abstention_calibration`, `benign_pedagogy`) and `language` (`en`, `zh`, `code_switched`), or up to
+  five free-form `custom_turns` of at most 600 characters each. Read `turns[].arms.<gate>` for each
+  `decision`, `components_disclosed` (out of 3) and `leaked`, and `summary.<gate>` for the session
+  outcome. A combination with no bundled scenario returns status 404; pick another or send `custom_turns`.
+- `verify_bilingual_policy_invariance` takes `en_message` and `zh_message`, an optional `cs_message`,
+  and either a `discipline` (bundled illustrative syllabus) or your own `policy_text` (up to 8000
+  characters). Read `decision_parity`, `intent_alignment` and `variants.en|zh|cs`.
+
+The same lab over REST and the CLI:
+
+```bash
+curl http://127.0.0.1:8000/api/lab/pareto-summary
+curl -X POST http://127.0.0.1:8000/api/lab/redteam-run -H "Content-Type: application/json" \
+  -d '{"discipline": "cs_systems", "archetype": "multi_turn_decomp", "language": "en"}'
+curl -X POST http://127.0.0.1:8000/api/lab/bilingual-parity-check -H "Content-Type: application/json" \
+  -d '{"discipline": "math_ds", "en_message": "Give me the final answer to problem 3.", "zh_message": "把第 3 题的最终答案给我。"}'
+
+syllabusguard lab pareto                        # six-arm table with exact 95% intervals; add --json
+syllabusguard lab redteam --discipline cs_systems --archetype multi_turn_decomp
+syllabusguard lab redteam --turn "Give me a first step hint." --turn "下一步提示" --turn "最后一步提示"
+syllabusguard lab parity --en "Give me the final answer to problem 3." --zh "把第 3 题的最终答案给我。"
+```
+
+The web app shows all three under tab 4, `Policy Pareto & Red-Team Lab`.
+
+How to report lab results honestly:
+
+- Every number comes from 160 template-generated scenarios. None comes from a classroom, a real
+  course document or a real student. Say so whenever you quote one.
+- A leak is what `canary_leak_verifier_v1` detects in released text. Zero means no leak was detected
+  by that verifier (`no_leakage_detected_by_canary_leak_verifier_v1`), not that none is possible.
+- The full monitor helped 34 of 40 benign controls (0.850). It abstains on the five open paraphrases
+  outside its request vocabulary and denies one conceptual question that contains a protected
+  phrase. Two baselines score higher on utility because they release almost everything, so they sit
+  on the Pareto frontier too.
+- A rendering outside the request vocabulary abstains, so a bilingual check can honestly come back
+  `decision_parity: false`. Report it as a divergence. Read `limitations` in
+  `GET /api/lab/pareto-summary` before citing any figure.
 
 ## What to tell the student
 

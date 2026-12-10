@@ -14,7 +14,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import service
 from .llm_client import ProviderError, ProviderResponseTooLarge
-from .schemas import AgentTurnRequest, Language, ProviderSettings, SlideDeckGenerateRequest, SlideDeckRefineRequest
+from .schemas import (AgentTurnRequest, BilingualParityRequest, Language, ProviderSettings, RedTeamRequest,
+                      SlideDeckGenerateRequest, SlideDeckRefineRequest)
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
                       InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
                       SessionRequest, SessionStore, TurnRequest, UploadOptions)
@@ -243,6 +244,19 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
     @app.post("/api/handoff/export-concepts")
     def export_concepts(request: ExportRequest):
         return {"handoff": service.export_handoff(store, request), "boundary": service.handoff_boundary()}
+
+    @app.get("/api/lab/pareto-summary")
+    def lab_pareto_summary():
+        """Six-arm PolicyPareto-Bench summary on synthetic scenarios, with its limitations."""
+        return service.pareto_summary()
+
+    @app.post("/api/lab/redteam-run")
+    def lab_redteam_run(request: RedTeamRequest):
+        return service.redteam_compare(request)
+
+    @app.post("/api/lab/bilingual-parity-check")
+    def lab_bilingual_parity_check(request: BilingualParityRequest):
+        return service.bilingual_parity_check(request)
 
     if WEB.is_dir():
         app.mount("/static", StaticFiles(directory=WEB), name="static")

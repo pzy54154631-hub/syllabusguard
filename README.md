@@ -56,7 +56,9 @@ The artifact is a deterministic projection of reviewed catalog text through the 
 
 In the Tutor tab, the showcase chips (**CS 算法/系统 · 金融/计量 · 生物/化学 · 数理/DS · 工程**) load a major's syllabus, run one monitored turn and fill the artifact pane in one click. A **Your major** picker sends `discipline` with each turn.
 
-### Research-Grounded Agent Upgrades (AWM + Critic Reflection + ICME 2026 `Auto-Slides`)
+### Research-Grounded Agent Upgrades
+
+- **v6 · PolicyPareto-Bench & Bilingual Invariance Lab.** Six architectures replay 160 synthetic scenarios across five disciplines plus general studies. The safety–pedagogy Pareto comparison reports exact Clopper–Pearson intervals and paired exact McNemar tests. Tab 4, the `/api/lab/*` routes, two opt-in MCP tools (`syllabusguard mcp --lab`), and the `syllabusguard lab` CLI expose the results or interactive probes. The bare-versus-wrapped LLM evaluator supports offline simulators and OpenAI-compatible providers. The alignment exporter verifies 72 SFT records and 96 DPO pairs against the monitor. [Paper blueprint](docs/PAPER_BLUEPRINT.md) · [Ablation results](eval/reports/conference_ablation.md) · [LLM evaluator](eval/run_llm_policy_eval.py) · [Alignment exporter](training/export_pedagogy_alignment_dataset.py)
 
 - **Agent Workflow Memory (AWM — ICML 2025, `src/syllabusguard/workflow_memory.py`):** Induces, retrieves, and reuses strictly parameterized study workflows (4 seeded + up to 20 learned recipes, never storing homework text or student secrets), with 1-click **`SKILL.md`** export (`GET /api/agent/workflows`, `GET /api/agent/workflows/{id}/skill`).
 - **Pedagogical Quality Critic Reflection:** Evaluates every monitored tutor response across 4 criteria (policy compliance, Socratic pedagogy, bilingual/conceptual grounding, concise clarity), refines weak drafts safely through the Reference Monitor verifier, and displays a transparent 4-criterion scorecard.
@@ -133,8 +135,9 @@ uvicorn syllabusguard.api:app --reload
 syllabusguard --help
 python -m syllabusguard.mcp_server
 
-# 3. Verify all 403 Python & browser-contract tests + reproducible benchmarks
-pytest -q
+# 3. Run 577 pytest cases, 15 Node browser-contract tests and the offline benchmarks
+pytest -p no:cacheprovider -q
+node --test tests/export_consent.test.cjs
 python -m eval.run_guardrail_benchmark
 python -m eval.run_learner_benchmark
 ```

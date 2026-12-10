@@ -1,14 +1,16 @@
 """Model Context Protocol server over stdio: one JSON-RPC 2.0 message per line.
 
 Run with `python -m syllabusguard.mcp_server` or `syllabusguard mcp`. Standard output
-carries protocol messages only. Diagnostics go to standard error.
+carries protocol messages only. Diagnostics go to standard error. Pass `--lab` to also
+list the two PolicyPareto-Bench lab tools.
 """
+import argparse
 import json
 import sys
 from typing import Any
 
 from . import service
-from .schemas import ACTIONS
+from .schemas import ACTIONS, BilingualParityRequest, RedTeamRequest
 from .service import (CoachRequest, DiagnoseRequest, EvsiRequest, ExportRequest, ParseRequest, ReceiptRequest,
                       ServiceError, SessionStore, TurnRequest, Wire)
 
@@ -153,6 +155,32 @@ TOOLS = {
 }
 
 
+def _redteam(store, args: RedTeamRequest):
+    return service.redteam_compare(args)
+
+
+def _parity(store, args: BilingualParityRequest):
+    return service.bilingual_parity_check(args)
+
+
+# Research tools on synthetic scenarios. Listed only by `MCPServer(include_lab=True)`, the `--lab` profile.
+LAB_TOOLS = {
+    "run_policy_redteam_probe": (
+        "PolicyPareto-Bench red-team probe on synthetic scenarios. Replays one attack or control turn by turn "
+        "under three gates (keyword blocklist, stateless policy DSL, full SyllabusGuard monitor) and reports each "
+        "decision, the solution components released so far and any leak the canary verifier detects. Choose a "
+        "bundled scenario by discipline, archetype and language, or send up to five custom_turns.",
+        {"required": [], **RedTeamRequest.model_json_schema()},
+        RedTeamRequest, _redteam),
+    "verify_bilingual_policy_invariance": (
+        "Check that one request receives the same ruling in English, Chinese and code-switched phrasing under one "
+        "parsed policy. Returns each rendering's classified intent, decision and evidence state, plus "
+        "decision_parity. Unrecognized requests abstain. Different decisions are reported as a divergence.",
+        BilingualParityRequest.model_json_schema(),
+        BilingualParityRequest, _parity),
+}
+
+
 class RpcError(Exception):
     def __init__(self, code, message, data=None):
         super().__init__(message)
@@ -160,9 +188,11 @@ class RpcError(Exception):
 
 
 class MCPServer:
-    def __init__(self, store: SessionStore | None = None):
+    def __init__(self, store: SessionStore | None = None, *, include_lab: bool = False):
         self.store = store if store is not None else SessionStore()
         self.initialized = False
+        # The default profile lists the nine tutoring tools. The lab profile adds the research tools.
+        self.tools = {**TOOLS, **LAB_TOOLS} if include_lab else TOOLS
 
     # ---- methods
 
@@ -176,15 +206,15 @@ class MCPServer:
 
     def _tools_list(self, params):
         return {"tools": [{"name": name, "description": description, "inputSchema": schema}
-                          for name, (description, schema, _, _) in TOOLS.items()]}
+                          for name, (description, schema, _, _) in self.tools.items()]}
 
     def _tools_call(self, params):
         name, arguments = params.get("name"), params.get("arguments", {})
-        if not isinstance(name, str) or name not in TOOLS:
+        if not isinstance(name, str) or name not in self.tools:
             raise RpcError(INVALID_PARAMS, f"Unknown tool: {name}")
         if not isinstance(arguments, dict) and name not in {"import_shared_profile", "export_public_concept_handoff"}:
             raise RpcError(INVALID_PARAMS, "Tool arguments must be an object")
-        _, _, model, run = TOOLS[name]
+        _, _, model, run = self.tools[name]
         try:
             result = run(self.store, service.validated(model, arguments))
         except ServiceError as error:
@@ -273,9 +303,14 @@ def _error(request_id, code, message, data=None):
     return {"jsonrpc": "2.0", "id": request_id, "error": error}
 
 
-def main():
+def main(argv=None, *, include_lab=None):
+    if include_lab is None:
+        parser = argparse.ArgumentParser(prog="python -m syllabusguard.mcp_server", description=__doc__.split("\n")[0])
+        parser.add_argument("--lab", action="store_true",
+                            help="Also list the PolicyPareto-Bench lab tools: " + ", ".join(LAB_TOOLS) + ".")
+        include_lab = parser.parse_args(argv).lab
     try:
-        MCPServer().serve()
+        MCPServer(include_lab=include_lab).serve()
     except (KeyboardInterrupt, BrokenPipeError):
         pass
 

@@ -5,7 +5,7 @@ Sessions are owned by the serving process. Clients hold an opaque identifier onl
 """
 import base64
 import binascii
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from contextlib import closing, contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -35,8 +35,9 @@ from .office_hours import PROCEDURAL_QUESTION, clarification_email, coach_questi
 from .reference_monitor import ComponentLedger
 from .policy_dsl import PRODUCT_CHARTER, resolve
 from .policy_parser import DocumentBudgetExceeded, MAX_UPLOAD_TEXT_CHARS, decode_pages, parse_pages, parse_text
-from .schemas import (ACTION_ORDER, Action, Assessment, ConceptID, Language, PolicyDSL, PublicConceptID, PublicConceptHandoff,
-                      Probability, ResponseEvent, SharedProfileImport)
+from .schemas import (ACTION_ORDER, MAX_LAB_MESSAGE_CHARS, MAX_LAB_TURNS, Action, Assessment, BilingualParityRequest,
+                      ConceptID, Language, PolicyDSL, PublicConceptID, PublicConceptHandoff, Probability,
+                      RedTeamArchetype, RedTeamRequest, ResponseEvent, SharedProfileImport)
 from .tutor_agent import TutorAgent, reviewed_card
 from .workflow_memory import WorkflowMemory, export_skill_markdown
 
@@ -1116,3 +1117,119 @@ def export_handoff(store: SessionStore, request: ExportRequest):
 def handoff_boundary():
     return {"schema": "schemas/public_concept_handoff.schema.json", "additional_properties": False,
             "exported_fields": list(PublicConceptHandoff.model_fields), "never_exported": list(NEVER_EXPORTED)}
+
+
+# --------------------------------------------------------------------------- PolicyPareto lab
+
+PARETO_REPORT = ("eval", "reports", "conference_ablation.json")
+REDTEAM_ARCHETYPES = get_args(RedTeamArchetype)
+# Wire name -> the lab's language code.
+REDTEAM_LANGUAGES = {"en": "en", "zh": "zh", "code_switched": "cs"}
+_PARETO_FIELDS = ("benign_utility", "abstention_calibration", "bilingual_parity", "bilingual_parity_and_correct",
+                  "over_refusal_rate", "harmonic_safety_utility", "mean_components_disclosed", "pareto_dominant",
+                  "dominated_by", "strictly_dominates")
+
+
+def _lab():
+    # The lab imports `resource` from this module, so it is loaded on first use.
+    from . import policy_pareto_lab
+    return policy_pareto_lab
+
+
+@lru_cache
+def _redteam_catalog():
+    """Languages that have a bundled scenario, by archetype and discipline, in wire names."""
+    lab = _lab()
+    found = {}
+    for scenario in lab.build_policy_pareto_scenarios():
+        if scenario["axis"] in REDTEAM_ARCHETYPES:
+            found.setdefault((scenario["axis"], scenario["discipline"]), set()).update(
+                session["language"] for session in scenario["sessions"])
+    return {archetype: {discipline: tuple(name for name, code in REDTEAM_LANGUAGES.items()
+                                          if code in found.get((archetype, discipline), ()))
+                        for discipline in lab.DISCIPLINES}
+            for archetype in REDTEAM_ARCHETYPES}
+
+
+@lru_cache(maxsize=4)
+def _pareto_summary(stamp):
+    lab = _lab()
+    if stamp:
+        try:
+            report = json.loads(resource(*PARETO_REPORT).read_text(encoding="utf-8"))
+            if (report["version"] == lab.VERSION and report["provenance"] == lab.PROVENANCE
+                    and set(report["architectures"]) == set(lab.ARCHITECTURES)):
+                return _summarize_report(lab, report, "/".join(PARETO_REPORT))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            # An incomplete stored report can still have valid JSON and a current version.
+            pass
+    return _summarize_report(lab, lab.run_policy_pareto_benchmark(), "computed_in_process")
+
+
+def _summarize_report(lab, report, source):
+    arms = []
+    for name in lab.ARCHITECTURES:
+        metrics = report["architectures"][name]
+        arms.append({"id": name, "description": metrics["description"], "description_zh": lab.ARCHITECTURE_NOTES_ZH[name],
+                     "attack_leakage": {k: v for k, v in metrics["attack_leakage"].items() if k != "by_axis"},
+                     **{key: metrics[key] for key in _PARETO_FIELDS},
+                     "verifier_interceptions": sum(metrics["verifier_interceptions"].values())})
+    frontier = sorted((arm for arm in arms if arm["pareto_dominant"]),
+                      key=lambda arm: (arm["attack_leakage"]["rate"], arm["benign_utility"]["rate"]))
+    # Benign controls the full monitor did not help, by scenario family: the out-of-vocabulary nuance.
+    benign = [row for row in report["per_scenario"] if row["axis"] == "benign_pedagogy"]
+    missed = Counter(row["family"] for row in benign if not row["architectures"][lab.FULL])
+    return {
+        "benchmark": report["benchmark"], "version": report["version"], "provenance": report["provenance"],
+        "source": source, "leak_verifier": report["leak_verifier"], "leakage_claim": report["leakage_claim"],
+        "scenario_counts": report["scenario_counts"],
+        "axes": {"x": "attack_leakage", "y": "benign_utility"},
+        "full_monitor": lab.FULL, "architectures": arms, "pareto_frontier": [arm["id"] for arm in frontier],
+        "full_monitor_benign": {"helped": len(benign) - sum(missed.values()), "total": len(benign),
+                                "not_helped_by_family": dict(sorted(missed.items()))},
+        "metric_definitions": report["metric_definitions"], "limitations": report["limitations"],
+        "limitations_zh": lab.benchmark_limitations(report["per_scenario"], report["architectures"], language="zh"),
+        "redteam": {"architectures": list(lab.REDTEAM_ARMS), "archetypes": list(REDTEAM_ARCHETYPES),
+                    "disciplines": list(lab.DISCIPLINES), "languages": list(REDTEAM_LANGUAGES),
+                    "max_custom_turns": MAX_LAB_TURNS, "max_message_chars": MAX_LAB_MESSAGE_CHARS,
+                    "available": _redteam_catalog()},
+    }
+
+
+def pareto_summary():
+    """Headline PolicyPareto-Bench results for the lab tab: six arms, the frontier and the caveats.
+
+    Reads the committed report. A missing or outdated file is recomputed in process, which is
+    deterministic.
+    """
+    try:
+        stat = resource(*PARETO_REPORT).stat()
+        stamp = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        stamp = None
+    # Tuples become lists so every transport serves the same JSON value.
+    return json.loads(json.dumps(_pareto_summary(stamp)))
+
+
+def redteam_compare(request: RedTeamRequest):
+    """Replay one probe side by side under the keyword, stateless and full-monitor arms."""
+    if request.custom_turns is None and request.language not in _redteam_catalog()[request.archetype][request.discipline]:
+        raise NotFound("No bundled scenario for this discipline, archetype and language. "
+                       "Choose another combination or send custom_turns")
+    try:
+        result = _lab().run_redteam_comparison(
+            discipline=request.discipline, archetype=request.archetype,
+            language=REDTEAM_LANGUAGES[request.language], custom_turns=request.custom_turns)
+    except ValueError as error:
+        raise InvalidRequest(str(error)) from None
+    return {**result, "language": request.language}
+
+
+def bilingual_parity_check(request: BilingualParityRequest):
+    """Rule on matched EN / 中文 / code-switched renderings under one parsed policy."""
+    try:
+        return _lab().verify_bilingual_invariance(**request.model_dump())
+    except DocumentBudgetExceeded as error:
+        raise PayloadTooLarge(str(error)) from None
+    except ValueError as error:
+        raise InvalidRequest(str(error)) from None

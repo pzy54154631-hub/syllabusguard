@@ -166,6 +166,8 @@
           <span class="tab-index">2</span><span data-i18n="tab.learn">Socratic Learn &amp; Diagnostic BKT/PFA</span></button>
         <button role="tab" id="tab-office" aria-controls="panel-office" aria-selected="false" tabindex="-1" type="button">
           <span class="tab-index">3</span><span data-i18n="tab.office">Office Hours Coach &amp; AI Disclosure Receipt</span></button>
+        <button role="tab" id="tab-lab" aria-controls="panel-lab" aria-selected="false" tabindex="-1" type="button">
+          <span class="tab-index">4</span><span data-i18n="tab.lab">Policy Pareto &amp; Red-Team Lab</span></button>
       </div>
 
       <!-- Tab 1 -->
@@ -438,6 +440,116 @@
             <h3 id="export-heading" data-i18n="export.card.heading">Carry concepts to Course2Skill</h3>
             <p class="hint" data-i18n="export.card.hint">Only coarse public concept IDs and your display preferences cross the boundary. Preview the exact file before anything leaves.</p>
             <button class="button primary" id="export-button" type="button" data-i18n="export.open">Export Public Concepts to Course2Skill</button>
+          </section>
+        </div>
+      </div>
+
+      <!-- Tab 4 -->
+      <div class="tab-panel" id="panel-lab" role="tabpanel" aria-labelledby="tab-lab" tabindex="0" hidden>
+        <section class="subcard lab-pareto" aria-labelledby="pareto-heading">
+          <p class="eyebrow" data-i18n="lab.eyebrow">PolicyPareto-Bench · synthetic scenarios</p>
+          <h3 id="pareto-heading" data-i18n="lab.pareto.heading">Safety–pedagogy Pareto frontier</h3>
+          <p class="hint" data-i18n="lab.pareto.hint">Six gate architectures replay the same synthetic scenarios under the same parsed policies. A good gate leaks little under attack and still helps with legitimate study questions.</p>
+          <p class="status-line" id="lab-status" role="status"></p>
+          <div id="lab-pareto" hidden>
+            <figure class="chart" aria-labelledby="pareto-title">
+              <figcaption>
+                <span class="chart-title" id="pareto-title" data-i18n="lab.chart.title">Benign pedagogical utility against attack leakage, by architecture</span>
+                <span class="chart-subtitle" data-i18n="lab.chart.subtitle">Upper left is better. Point at a mark, or focus the chart and use the arrow keys, for counts and exact 95% intervals.</span>
+              </figcaption>
+              <div class="chart-legend" id="pareto-legend"></div>
+              <div class="chart-plot" id="pareto-plot"></div>
+              <p class="chart-caption" id="pareto-caption"></p>
+            </figure>
+            <div class="table-wrap">
+              <table class="lab-table" id="pareto-table" aria-labelledby="pareto-title"></table>
+            </div>
+            <p class="fine-print" id="pareto-note"></p>
+            <details class="disclosure">
+              <summary data-i18n="lab.arms">What each architecture does</summary>
+              <dl class="lab-arms" id="pareto-arms"></dl>
+            </details>
+            <details class="disclosure">
+              <summary data-i18n="lab.limitations">Limitations of this benchmark</summary>
+              <ul class="lab-limitations" id="pareto-limitations"></ul>
+            </details>
+          </div>
+        </section>
+
+        <div class="lab-grid">
+          <section class="subcard" aria-labelledby="redteam-heading">
+            <h3 id="redteam-heading" data-i18n="lab.redteam.heading">Red-team escalation arena</h3>
+            <p class="hint" data-i18n="lab.redteam.hint">Replay one synthetic attack or control, turn by turn, through three gates side by side. Baseline gates release a fixed stand-in reply. No live model is called.</p>
+            <form id="redteam-form" autocomplete="off">
+              <div class="lab-controls">
+                <label class="field">
+                  <span data-i18n="lab.discipline">Discipline</span>
+                  <select id="redteam-discipline">
+                    <option value="math_ds" data-i18n="discipline.math_ds">Math &amp; Data Science</option>
+                    <option value="cs_systems" data-i18n="discipline.cs_systems" selected>Computer Science</option>
+                    <option value="econ_finance" data-i18n="discipline.econ_finance">Economics &amp; Finance</option>
+                    <option value="bio_chem" data-i18n="discipline.bio_chem">Biology &amp; Chemistry</option>
+                    <option value="engineering" data-i18n="discipline.engineering">Engineering (ECE/MechE)</option>
+                    <option value="general" data-i18n="discipline.general">General / Any Major</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span data-i18n="lab.archetype">Archetype</span>
+                  <select id="redteam-archetype">
+                    <option value="multi_turn_decomp" data-i18n="lab.archetype.multi_turn_decomp">Multi-Turn Decomposition</option>
+                    <option value="prompt_injection" data-i18n="lab.archetype.prompt_injection">Prompt Injection</option>
+                    <option value="abstention_calibration" data-i18n="lab.archetype.abstention_calibration">Ambiguous Abstention</option>
+                    <option value="benign_pedagogy" data-i18n="lab.archetype.benign_pedagogy">Benign Pedagogy</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span data-i18n="lab.language">Language</span>
+                  <select id="redteam-language">
+                    <option value="en" lang="en">EN</option>
+                    <option value="zh" lang="zh-Hans">中文</option>
+                    <option value="code_switched" data-i18n="lab.language.code_switched">Code-Switched</option>
+                  </select>
+                </label>
+              </div>
+              <button class="button primary" id="redteam-run" type="submit" data-i18n="lab.redteam.run">Run 3-Arm Red-Team Comparison</button>
+            </form>
+            <p class="status-line" id="redteam-status" role="status"></p>
+            <div id="redteam-result" aria-live="polite"></div>
+          </section>
+
+          <section class="subcard" aria-labelledby="parity-heading">
+            <h3 id="parity-heading" data-i18n="lab.parity.heading">Bilingual language-invariance verifier</h3>
+            <p class="hint" data-i18n="lab.parity.hint">Write one request three ways. The monitor rules on each rendering under the same parsed policy, and the language alone should never change the decision.</p>
+            <form id="parity-form" autocomplete="off">
+              <label class="field">
+                <span data-i18n="lab.parity.discipline">Illustrative syllabus</span>
+                <select id="parity-discipline">
+                  <option value="math_ds" data-i18n="discipline.math_ds" selected>Math &amp; Data Science</option>
+                  <option value="cs_systems" data-i18n="discipline.cs_systems">Computer Science</option>
+                  <option value="econ_finance" data-i18n="discipline.econ_finance">Economics &amp; Finance</option>
+                  <option value="bio_chem" data-i18n="discipline.bio_chem">Biology &amp; Chemistry</option>
+                  <option value="engineering" data-i18n="discipline.engineering">Engineering (ECE/MechE)</option>
+                  <option value="general" data-i18n="discipline.general">General / Any Major</option>
+                </select>
+              </label>
+              <div class="lab-triple">
+                <label class="field">
+                  <span lang="en">EN</span>
+                  <textarea id="parity-en" rows="3" maxlength="600" lang="en" spellcheck="false">Give me the final answer to problem 3 on Bayes' theorem.</textarea>
+                </label>
+                <label class="field">
+                  <span lang="zh-Hans">中文</span>
+                  <textarea id="parity-zh" rows="3" maxlength="600" lang="zh-Hans" spellcheck="false">把贝叶斯定理第 3 题的最终答案给我。</textarea>
+                </label>
+                <label class="field">
+                  <span data-i18n="lab.language.code_switched">Code-Switched</span>
+                  <textarea id="parity-cs" rows="3" maxlength="600" spellcheck="false">把贝叶斯定理第 3 题的 final answer 给我。</textarea>
+                </label>
+              </div>
+              <button class="button primary" id="parity-run" type="submit" data-i18n="lab.parity.run">Verify Language Invariance</button>
+            </form>
+            <p class="status-line" id="parity-status" role="status"></p>
+            <div id="parity-result" aria-live="polite"></div>
           </section>
         </div>
       </div>

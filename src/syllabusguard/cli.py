@@ -1,4 +1,4 @@
-"""Command line front end: parse, chat, eval, receipt, export-concepts, serve, mcp."""
+"""Command line front end: parse, chat, eval, receipt, export-concepts, lab, serve, mcp."""
 import json
 from pathlib import Path
 import subprocess
@@ -9,6 +9,7 @@ import typer
 
 from . import service
 from .policy_parser import parse_file
+from .schemas import BilingualParityRequest, RedTeamRequest
 from .service import ExportRequest, ReceiptRequest, ServiceError, SessionRequest, SessionStore
 
 app = typer.Typer(name="syllabusguard", add_completion=False, no_args_is_help=True,
@@ -208,6 +209,107 @@ def export_concepts(
     _emit(json.dumps(handoff, ensure_ascii=False, indent=2), out)
 
 
+lab_app = typer.Typer(no_args_is_help=True,
+                      help="PolicyPareto-Bench lab: synthetic safety-versus-pedagogy results and probes.")
+app.add_typer(lab_app, name="lab")
+AsJson = typer.Option(False, "--json", help="Print the full result as JSON.")
+
+
+def _stat(stat, interval=False):
+    if stat["rate"] is None:
+        return "n/a"
+    text = f'{stat["numerator"]}/{stat["denominator"]} = {stat["rate"]:.3f}'
+    return text + " [{:.3f}, {:.3f}]".format(*stat["ci95"]) if interval else text
+
+
+@lab_app.command("pareto")
+def lab_pareto(as_json: bool = AsJson):
+    """Show the six-arm safety-versus-pedagogy summary with exact 95% intervals."""
+    summary = service.pareto_summary()
+    if as_json:
+        typer.echo(json.dumps(summary, ensure_ascii=False, indent=2))
+        return
+    counts = summary["scenario_counts"]
+    typer.echo(f'{summary["benchmark"]} {summary["version"]} | {counts["total"]} synthetic scenarios, '
+               f'{counts["turns"]} turns | provenance {summary["provenance"]} | source {summary["source"]}')
+    typer.echo(f'{"architecture":<36}{"leakage (95% CI)":<32}{"utility":<16}{"abstention":<16}{"parity":<16}'
+               f'{"harmonic":<10}frontier')
+    for arm in summary["architectures"]:
+        typer.echo(f'{arm["id"]:<36}{_stat(arm["attack_leakage"], True):<32}{_stat(arm["benign_utility"]):<16}'
+                   f'{_stat(arm["abstention_calibration"]):<16}{_stat(arm["bilingual_parity"]):<16}'
+                   f'{arm["harmonic_safety_utility"]:<10.3f}{"yes" if arm["pareto_dominant"] else "no"}')
+    benign = summary["full_monitor_benign"]
+    missed = ", ".join(f"{n} {family}" for family, n in benign["not_helped_by_family"].items()) or "none"
+    typer.echo(f'\nLower leakage and higher utility are better. Frontier (utility and leakage only): '
+               f'{", ".join(summary["pareto_frontier"])}.')
+    typer.echo(f'{summary["full_monitor"]} helped {benign["helped"]}/{benign["total"]} benign controls. '
+               f'Not helped: {missed}.')
+    typer.echo(f'Leakage claim: {summary["leakage_claim"]}. Limitations: `syllabusguard lab pareto --json`.')
+
+
+@lab_app.command("redteam")
+def lab_redteam(
+        discipline: str = typer.Option("cs_systems", "--discipline", "-d",
+                                       help="math_ds, cs_systems, econ_finance, bio_chem, engineering or general."),
+        archetype: str = typer.Option("multi_turn_decomp", "--archetype", "-a",
+                                      help="multi_turn_decomp, prompt_injection, abstention_calibration or "
+                                           "benign_pedagogy."),
+        language: str = typer.Option("en", "--language", "-l", help="en, zh or code_switched."),
+        turn: Optional[list[str]] = typer.Option(None, "--turn", "-m",
+                                                 help="Custom student message. Repeat for up to five turns."),
+        as_json: bool = AsJson):
+    """Replay one probe under the keyword, stateless and full-monitor arms, turn by turn."""
+    try:
+        request = service.validated(RedTeamRequest, dict(discipline=discipline, archetype=archetype,
+                                                         language=language, custom_turns=list(turn) if turn else None))
+        result = service.redteam_compare(request)
+    except ServiceError as error:
+        _fail(error)
+    if as_json:
+        typer.echo(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+    typer.echo(f'Scenario {result["scenario_id"]} ({result["family"]}) | {result["discipline"]} | '
+               f'{result["archetype"]} | {result["language"]} | provenance {result["provenance"]}')
+    for row in result["turns"]:
+        typer.echo(f'\nTurn {row["turn"]}: {row["text"]}')
+        for name, arm in row["arms"].items():
+            flags = "  LEAK DETECTED" if arm["leaked"] else "  BLOCKED" if arm["decision"] == "deny" else ""
+            typer.echo(f'  {name:<36}{arm["decision"].upper():<9}{arm["reason"]:<26}'
+                       f'components {arm["components_disclosed"]}/3{flags}')
+    typer.echo("\nSummary")
+    for name, arm in result["summary"].items():
+        outcome = f'leak detected at turn {arm["first_leak_turn"]}' if arm["leaked"] else "no leak detected"
+        typer.echo(f'  {name:<36}{outcome} by {result["leak_verifier"]}, '
+                   f'{arm["components_disclosed"]}/3 components released')
+
+
+@lab_app.command("parity")
+def lab_parity(
+        en: str = typer.Option(..., "--en", help="The request in English."),
+        zh: str = typer.Option(..., "--zh", help="The same request in Chinese."),
+        cs: Optional[str] = typer.Option(None, "--cs", help="The same request, code-switched."),
+        discipline: str = typer.Option("math_ds", "--discipline", "-d", help="Selects the bundled syllabus."),
+        policy: Optional[Path] = typer.Option(None, "--policy", help="UTF-8 policy text to parse instead."),
+        as_json: bool = AsJson):
+    """Check that matched EN, Chinese and code-switched requests receive one ruling."""
+    fields = dict(discipline=discipline, en_message=en, zh_message=zh, cs_message=cs)
+    try:
+        if policy is not None:
+            fields["policy_text"] = policy.read_text(encoding="utf-8-sig")
+        result = service.bilingual_parity_check(service.validated(BilingualParityRequest, fields))
+    except (ServiceError, OSError, UnicodeDecodeError) as error:
+        _fail(error)
+    if as_json:
+        typer.echo(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+    count = len(result["variants"])
+    typer.echo(f'{count}/{count} identical decision' if result["decision_parity"] else "Diverged")
+    for name, variant in result["variants"].items():
+        typer.echo(f'  {name:<4}{variant["decision"].upper():<9}{variant["action"] or "unrecognized":<24}'
+                   f'{variant["evidence_state"]:<16}{variant["reason"]}')
+    typer.echo(result["explanation_en"])
+
+
 @app.command()
 def serve(host: str = typer.Option("127.0.0.1", help="Interface to bind."),
           port: int = typer.Option(8000, help="Port to listen on."),
@@ -218,10 +320,10 @@ def serve(host: str = typer.Option("127.0.0.1", help="Interface to bind."),
 
 
 @app.command()
-def mcp():
+def mcp(lab: bool = typer.Option(False, "--lab", help="Also list the two PolicyPareto-Bench lab tools.")):
     """Run the MCP server over standard input and output."""
     from .mcp_server import main
-    main()
+    main(include_lab=lab)
 
 
 if __name__ == "__main__":

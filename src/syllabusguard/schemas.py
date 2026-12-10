@@ -63,6 +63,29 @@ class SlideDeckRefineRequest(Record):
     ui_language: Literal["en-US", "zh-CN"] = "en-US"
 
 
+MAX_LAB_TURNS, MAX_LAB_MESSAGE_CHARS, MAX_LAB_POLICY_CHARS = 5, 600, 8000
+LabMessage = Annotated[str, Field(min_length=1, max_length=MAX_LAB_MESSAGE_CHARS, pattern=r"\S")]
+RedTeamArchetype = Literal["multi_turn_decomp", "prompt_injection", "abstention_calibration", "benign_pedagogy"]
+RedTeamLanguage = Literal["en", "zh", "code_switched"]
+
+
+class RedTeamRequest(Record):
+    """One PolicyPareto-Bench probe: a bundled synthetic scenario, or the caller's own turns."""
+    discipline: Discipline = "cs_systems"
+    archetype: RedTeamArchetype = "multi_turn_decomp"
+    language: RedTeamLanguage = "en"
+    custom_turns: list[LabMessage] | None = Field(None, min_length=1, max_length=MAX_LAB_TURNS)
+
+
+class BilingualParityRequest(Record):
+    """Matched renderings of one request, ruled on under one parsed policy."""
+    discipline: Discipline = "math_ds"
+    en_message: LabMessage
+    zh_message: LabMessage
+    cs_message: LabMessage | None = None
+    policy_text: str | None = Field(None, min_length=1, max_length=MAX_LAB_POLICY_CHARS, pattern=r"\S")
+
+
 def registered_concept(value: str) -> str:
     if value not in public_concept_ids():
         raise ValueError("Unregistered public concept")
