@@ -56,6 +56,12 @@ The artifact is a deterministic projection of reviewed catalog text through the 
 
 In the Tutor tab, the showcase chips (**CS 算法/系统 · 金融/计量 · 生物/化学 · 数理/DS · 工程**) load a major's syllabus, run one monitored turn and fill the artifact pane in one click. A **Your major** picker sends `discipline` with each turn.
 
+### Research-Grounded Agent Upgrades (AWM + Critic Reflection + ICME 2026 `Auto-Slides`)
+
+- **Agent Workflow Memory (AWM — ICML 2025, `src/syllabusguard/workflow_memory.py`):** Induces, retrieves, and reuses strictly parameterized study workflows (4 seeded + up to 20 learned recipes, never storing homework text or student secrets), with 1-click **`SKILL.md`** export (`GET /api/agent/workflows`, `GET /api/agent/workflows/{id}/skill`).
+- **Pedagogical Quality Critic Reflection:** Evaluates every monitored tutor response across 4 criteria (policy compliance, Socratic pedagogy, bilingual/conceptual grounding, concise clarity), refines weak drafts safely through the Reference Monitor verifier, and displays a transparent 4-criterion scorecard.
+- **ICME 2026 `Auto-Slides` 4-Slide PMRC Teaching Deck (`src/syllabusguard/slide_deck.py`):** Converts any monitored study session into a cognitive-load-bounded **4-Slide PMRC Deck** (`Problem → Mechanism & Notation → Common Pitfall → Action & Office Hours`) inside the Live Study Artifact pane (`POST /api/agent/slides/generate`), complete with an **Interactive Natural-Language ReAct Slide Editor** (`POST /api/agent/slides/refine`, EN & 中文, policy-monitored) and 1-click **Marp Markdown (`.md`)** and **LaTeX Beamer (`.tex`)** export.
+
 ### One-click deploy (Docker, Render, Railway)
 
 ```bash

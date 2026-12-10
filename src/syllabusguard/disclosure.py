@@ -131,9 +131,10 @@ def create_receipt(policy, monitor, *, created_at=None):
         "turns": actual_turns,
         "released_responses": releases,
         "auxiliary_releases": auxiliary,
+        "slide_activity": monitor.slide_activity,
         "flagged_auxiliary_releases": flagged_auxiliary,
         "intercepted_attempts": [i for i, t in enumerate(turns, 1) if t.decision != "allow"],
-        "pending_obligations": sorted({o for t in actual_turns for o in t["obligations"]} | aux_obligations),
+        "pending_obligations": sorted(set(monitor.state.pending_obligations) | aux_obligations),
         "verifier_status": ("no_turns_checked" if not turns and not auxiliary else
                             "flagged_by_verifier_v1" if findings or flagged_auxiliary else "no_leakage_detected_by_verifier_v1"),
         "flagged_turns": findings,
@@ -173,6 +174,10 @@ def render_receipt(receipt):
         for release in receipt["auxiliary_releases"]:
             lines.append(f'- {release["kind"].replace("_", " ")}')
             lines.append(_literal_block(json.dumps(release["response"], ensure_ascii=False, indent=2)))
+    if receipt.get("slide_activity"):
+        lines.extend(["", "## Teaching deck activity", ""])
+        for event in receipt["slide_activity"]:
+            lines.append(f'- {event["subject"]} · v{event["revision"]} · {event["status"]}')
     if receipt["pending_obligations"]:
         lines.extend(["", f'Pending obligations: {", ".join(receipt["pending_obligations"])}'])
     return "\n".join(lines) + "\n", json.dumps(receipt, ensure_ascii=False, indent=2)

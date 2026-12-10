@@ -96,6 +96,7 @@ class ReferenceMonitor:
         self._releases = {}
         self._agent_releases = {}
         self._auxiliary_releases = []
+        self._slide_activity = []
         self._ledger = ledger if ledger is not None else ComponentLedger()
         self._lock = self._ledger.lock
         # Trusted grading adapter supplies expected traces for this assessment.
@@ -137,6 +138,19 @@ class ReferenceMonitor:
     def auxiliary_releases(self):
         with self._lock:
             return deepcopy(self._auxiliary_releases)
+
+    def record_slide_activity(self, deck, obligations):
+        with self._lock:
+            self._slide_activity.append({
+                "subject": deck["open_topic"] or deck["concept_id"], "revision": deck["revision"],
+                "status": deck["revision_log"][-1]["status"] if deck["revision_log"] else "generated",
+            })
+            self._state.pending_obligations = sorted(set(self._state.pending_obligations) | set(obligations))
+
+    @property
+    def slide_activity(self):
+        with self._lock:
+            return deepcopy(self._slide_activity)
 
     @property
     def state(self):

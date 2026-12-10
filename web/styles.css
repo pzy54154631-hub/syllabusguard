@@ -755,8 +755,44 @@ tbody th { font-weight: 600; }
 @keyframes plan-in { from { opacity: 0; transform: translateX(-6px); } }
 
 .artifact-pane { border-color: var(--accent); box-shadow: var(--shadow-raised); }
+
+.artifact-switch, .deck-tabs { display: flex; gap: .25rem; flex-wrap: wrap; margin: .65rem 0; }
+.artifact-switch button, .deck-tabs button {
+  padding: .35rem .65rem; border: 1px solid var(--rule-strong); border-radius: var(--radius-small);
+  background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; font-size: .84rem;
+}
+.artifact-switch button[aria-pressed=true], .deck-tabs button[aria-pressed=true] {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+}
+.deck-toolbar { margin-block: .75rem; }
+.deck-stage {
+  box-sizing: border-box; width: 100%; aspect-ratio: 16 / 9; overflow: auto; padding: clamp(.8rem, 2vw, 1.6rem);
+  overflow-wrap: anywhere; border: 1px solid var(--rule-strong); border-top: 3px solid var(--gold);
+  border-radius: var(--radius-small); background: var(--surface-raised);
+}
+.deck-meta, .deck-nav { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; }
+.deck-version { margin-left: auto; font: .8rem var(--mono); color: var(--ink-muted); }
+.deck-subject { margin: .8rem 0 .25rem; color: var(--ink-muted); font-size: .8rem; }
+.deck-stage h4 { font: 600 clamp(1.1rem, 2vw, 1.55rem) var(--serif); margin: 0; }
+.deck-message { border-left: 3px solid var(--gold); padding-left: .7rem; }
+.deck-formula { display: block; padding: .5rem; background: var(--accent-soft); white-space: pre-wrap; }
+.deck-nav { justify-content: space-between; margin: .5rem 0; }
+#deck-note-text { white-space: pre-line; }
+#deck-editor { border-top: 1px solid var(--rule); margin-top: .8rem; padding-top: .65rem; }
+#deck-editor label { display: block; margin-top: .65rem; }
+.deck-input { display: flex; gap: .4rem; }
+.deck-input input { flex: 1; min-width: 0; }
+
 .artifact-head { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
 .artifact-head h3 { margin: 0; }
+.workflow-drawer { margin: 1rem 0; padding: .85rem 1.1rem; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); }
+.workflow-drawer summary, .critic-scorecard summary { cursor: pointer; color: var(--accent); font-weight: 650; }
+.workflow-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .8rem; padding: 0; list-style: none; }
+.workflow-list li { padding: .85rem; border: 1px solid var(--rule); border-radius: var(--radius-small); background: var(--surface-sunken); }
+.workflow-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.learned-workflow { background: var(--good-soft); }
+.critic-scorecard ul { padding: 0; list-style: none; }
+.critic-scorecard li { display: flex; justify-content: space-between; gap: 1rem; padding: .2rem 0; border-bottom: 1px solid var(--rule); }
 .button.small { padding: 0.3rem 0.65rem; font-size: 0.8rem; }
 #artifact-body { animation: panel-in 0.24s ease; }
 #artifact-body h4 { margin: 0.85rem 0 0.3rem; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--gold); }

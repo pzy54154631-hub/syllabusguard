@@ -45,6 +45,24 @@ class ProviderSettings(Record):
     api_key: str | None = Field(None, repr=False, max_length=4096)
 
 
+class SlideDeckGenerateRequest(Record):
+    session_id: str = Field(min_length=1, max_length=120)
+    concept_id: ConceptID | None = Field(None, max_length=120)
+    discipline: Discipline | None = None
+    language_mode: Language | None = None
+    ui_language: Literal["en-US", "zh-CN"] = "en-US"
+
+
+class SlideDeckRefineRequest(Record):
+    session_id: str = Field(min_length=1, max_length=120)
+    instruction: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+    slide_index: Annotated[StrictInt, Field(ge=1, le=4)] | Literal["all"] | None = None
+    revision: int | None = Field(None, ge=1)
+    deck: dict | None = Field(None, max_length=20)
+    language_mode: Language | None = None
+    ui_language: Literal["en-US", "zh-CN"] = "en-US"
+
+
 def registered_concept(value: str) -> str:
     if value not in public_concept_ids():
         raise ValueError("Unregistered public concept")

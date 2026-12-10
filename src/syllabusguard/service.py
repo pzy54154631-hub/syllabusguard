@@ -38,6 +38,7 @@ from .policy_parser import DocumentBudgetExceeded, MAX_UPLOAD_TEXT_CHARS, decode
 from .schemas import (ACTION_ORDER, Action, Assessment, ConceptID, Language, PolicyDSL, PublicConceptID, PublicConceptHandoff,
                       Probability, ResponseEvent, SharedProfileImport)
 from .tutor_agent import TutorAgent, reviewed_card
+from .workflow_memory import WorkflowMemory, export_skill_markdown
 
 ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE_STATES = ("unknown", "allow-supported", "deny-supported", "conflicting")
@@ -609,6 +610,8 @@ class Session:
     source_confirmed: bool
     learner_id: str | None = None
     diagnostic_counts: dict = field(default_factory=dict)
+    slide_deck: dict | None = None
+    slide_basis: dict | None = None
     lock: RLock = field(default_factory=RLock)
 
 
@@ -663,6 +666,7 @@ class SessionStore:
 
     def __init__(self, capacity=512, *, exercises=None, ledger_path=None):
         self.uploads = UploadCache()
+        self.workflows = WorkflowMemory()
         self._sessions = OrderedDict()
         self._ledger_path = ledger_path
         self._exercises = dict(exercises or {})
@@ -756,7 +760,49 @@ def agent_turn(store, request, client):
     content = [request.message, request.learner_id or "", request.concept_id or "", *(h.content for h in request.history)]
     if client and client.api_key and any(client.api_key in value for value in content):
         raise InvalidRequest("Credentials cannot be included in tutor content.")
-    return NeuroSymbolicTutorAgent(store.get(request.session_id), client).turn(request)
+    return NeuroSymbolicTutorAgent(store.get(request.session_id), client, store.workflows).turn(request)
+
+
+def _slide_exports(deck):
+    from .slide_deck import render_beamer_latex, render_marp_markdown
+    return {"deck": deck, "marp_markdown": render_marp_markdown(deck), "beamer_latex": render_beamer_latex(deck)}
+
+
+def generate_slide_deck(store, request):
+    from .slide_deck import build_pmrc_slide_deck
+    session = store.get(request.session_id)
+    return _slide_exports(build_pmrc_slide_deck(session, **request.model_dump(exclude={"session_id"})))
+
+
+def refine_slide_deck(store, request, client=None):
+    from .slide_deck import refine_slide_deck as refine
+    session = store.get(request.session_id)
+    with session.lock:
+        if (session.slide_deck is None or
+                request.revision is not None and request.revision != session.slide_deck["revision"]):
+            raise Conflict("Load the current slide deck before editing.")
+        deck = refine(session, request.deck if request.deck is not None else session.slide_deck,
+                      request.instruction, slide_index=request.slide_index, language_mode=request.language_mode,
+                      ui_language=request.ui_language, client=client)
+    return {**_slide_exports(deck), "refinement_summary": deck["revision_log"][-1]}
+
+
+def workflow_skill(store, workflow_id):
+    try:
+        workflow = store.workflows.get(workflow_id)
+    except KeyError:
+        raise NotFound("Unknown workflow.") from None
+    return {"workflow_id": workflow.id, "filename": "SKILL.md", "markdown": export_skill_markdown(workflow)}
+
+
+def delete_workflow(store, workflow_id):
+    try:
+        store.workflows.delete(workflow_id)
+    except KeyError:
+        raise NotFound("Unknown workflow.") from None
+    except ValueError as error:
+        raise ServiceError(str(error)) from None
+    return {"deleted": workflow_id}
 
 
 def _glossary_entry(concept_id, mode):

@@ -523,3 +523,48 @@ test("receipt exports follow the session and revision for turns, cards and coach
   b.element("receipt-json-copy").dispatch("click");
   assert.deepEqual(b.copies, [{ id: "new" }]);
 });
+
+test("PMRC deck navigation, targeting, exports and in-flight concept changes", async () => {
+  const b = await classroom();
+  await active(b, "slides");
+  const packet = (revision, concept = "p_value") => ({
+    deck: { revision, concept_id: concept, title: concept, slides: ["problem", "mechanism", "results", "conclusion"]
+      .map((stage, i) => ({ stage, title: stage, core_message: "Reviewed", bullets: ["Check the assumption"],
+        speaker_notes: "Pause " + i, source_verified: true, cognitive_load: "low" })) },
+    marp_markdown: "Marp v" + revision, beamer_latex: "Beamer v" + revision,
+  });
+  const opening = b.element("deck-view").dispatch("click");
+  const generating = await b.next("/api/agent/slides/generate", "slides");
+  assert.equal(generating.body.concept_id, "p_value");
+  generating.reply(packet(1));
+  await opening;
+  b.element("deck-next").dispatch("click");
+  assert.equal(b.element("deck-note-text").textContent, "Pause 1");
+  b.element("deck-instruction").value = "simplify slide 4";
+  const editing = b.element("deck-editor").dispatch("submit");
+  const request = await b.next("/api/agent/slides/refine", "slides");
+  assert.equal(request.body.slide_index, null);
+  assert.equal(request.body.deck.revision, 1);
+  request.reply({ ...packet(2), refinement_summary: { status: "offline", slides: [4] } });
+  await editing;
+  assert.equal(b.element("deck-note-text").textContent, "Pause 3");
+  b.element("deck-md").dispatch("click");
+  b.element("deck-tex").dispatch("click");
+  assert.deepEqual(await Promise.all(b.downloads.map(blob => blob.text())), ["Marp v2", "Beamer v2"]);
+
+  b.element("deck-instruction").value = "add a checkpoint";
+  const stale = b.element("deck-editor").dispatch("submit");
+  const old = await b.next("/api/agent/slides/refine", "slides");
+  assert.equal(old.body.slide_index, 4);
+  b.element("concept-select").value = "rk";
+  b.element("concept-select").dispatch("change");
+  const latest = await b.next("/api/agent/slides/generate", "slides");
+  assert.equal(latest.body.concept_id, "rk");
+  latest.reply(packet(1, "rk"));
+  await tick();
+  old.reply({ ...packet(3), refinement_summary: { status: "offline", slides: [4] } });
+  await stale;
+  assert.equal(b.element("deck-note-text").textContent, "Pause 0");
+  b.element("deck-md").dispatch("click");
+  assert.equal(await b.downloads.at(-1).text(), "Marp v1");
+});

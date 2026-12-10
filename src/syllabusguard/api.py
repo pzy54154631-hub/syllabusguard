@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import service
 from .llm_client import ProviderError, ProviderResponseTooLarge
-from .schemas import AgentTurnRequest, Language, ProviderSettings
+from .schemas import AgentTurnRequest, Language, ProviderSettings, SlideDeckGenerateRequest, SlideDeckRefineRequest
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
                       InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
                       SessionRequest, SessionStore, TurnRequest, UploadOptions)
@@ -197,6 +197,26 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
             # Include the reviewed turn already recorded in the disclosure receipt.
             return JSONResponse({"detail": ProviderResponseTooLarge.public_message, "turn": turn}, status_code=502)
         return turn
+
+    @app.post("/api/agent/slides/generate")
+    def generate_slides(body: SlideDeckGenerateRequest):
+        return service.generate_slide_deck(store, body)
+
+    @app.post("/api/agent/slides/refine")
+    def refine_slides(request: Request, body: SlideDeckRefineRequest):
+        return service.refine_slide_deck(store, body, service.provider_client(request.headers))
+
+    @app.get("/api/agent/workflows")
+    def workflows():
+        return {"workflows": store.workflows.list()}
+
+    @app.get("/api/agent/workflows/{workflow_id}/skill")
+    def workflow_skill(workflow_id: str):
+        return service.workflow_skill(store, workflow_id)
+
+    @app.delete("/api/agent/workflows/{workflow_id}")
+    def delete_workflow(workflow_id: str):
+        return service.delete_workflow(store, workflow_id)
 
     @app.post("/api/learner/diagnose")
     def learner_diagnose(request: DiagnoseRequest):

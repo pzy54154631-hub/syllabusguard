@@ -219,6 +219,11 @@ def render_markdown(artifact, ui_language="en-US"):
         if "cn_us_pedagogy_gap" in summary:
             lines.append(f"- **{words['gap']}:** {summary['cn_us_pedagogy_gap']}")
         lines.append("")
+        if focus := artifact.get("focus_checkpoint"):
+            lines += ["## " + ("重点检查" if zh_ui else "Focus question"), "", focus["en"]]
+            if "zh" in focus:
+                lines.append(focus["zh"])
+            lines.append("")
         if artifact["checkpoints"]:
             lines += [f"## {words['checkpoints']}", ""]
             for number, item in enumerate(artifact["checkpoints"], 1):

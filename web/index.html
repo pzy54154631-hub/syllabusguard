@@ -266,6 +266,11 @@
           <p class="status-line" id="showcase-status" role="status"></p>
         </section>
 
+        <details class="workflow-drawer" id="workflow-drawer">
+          <summary data-i18n="workflow.heading">Workflow Memory (AWM)</summary>
+          <ul id="workflow-list" class="workflow-list"></ul>
+          <p id="workflow-status" class="status-line" role="status"></p>
+        </details>
         <div class="empty-state" id="learn-empty">
           <p id="learn-empty-text">Parse a syllabus to open a monitored session.</p>
         </div>
@@ -304,12 +309,41 @@
               <section class="subcard artifact-pane" id="artifact-pane" aria-labelledby="artifact-heading">
                 <div class="artifact-head">
                   <h3 id="artifact-heading" data-i18n="artifact.heading">Live Study Artifact</h3>
-                  <div class="button-row">
+                  <div class="button-row" id="sheet-tools">
                     <button class="button ghost small" id="artifact-copy" type="button" data-i18n="artifact.copy" disabled>Copy Markdown</button>
                     <button class="button ghost small" id="artifact-download" type="button" data-i18n="artifact.download" disabled>Download .md</button>
                   </div>
                 </div>
+                <div class="artifact-switch">
+                  <button type="button" id="sheet-view" aria-pressed="true" data-i18n="slides.sheet">Study Sheet</button>
+                  <button type="button" id="deck-view" aria-pressed="false" data-i18n="slides.deck">4-Slide PMRC Deck</button>
+                </div>
                 <div id="artifact-body" aria-live="polite"></div>
+                <div id="deck-body" hidden>
+                  <div class="button-row deck-toolbar">
+                    <button class="button ghost small" type="button" id="deck-copy" data-i18n="slides.copy">Copy Marp .md</button>
+                    <button class="button ghost small" type="button" id="deck-md" data-i18n="slides.md">Download Marp .md</button>
+                    <button class="button ghost small" type="button" id="deck-tex" data-i18n="slides.tex">Download Beamer .tex</button>
+                  </div>
+                  <div id="deck-tabs" class="deck-tabs"></div>
+                  <article id="deck-stage" class="deck-stage" aria-live="polite"></article>
+                  <div class="deck-nav">
+                    <button class="button ghost small" type="button" id="deck-prev" data-i18n="slides.prev">Previous</button>
+                    <button class="button ghost small" type="button" id="deck-next" data-i18n="slides.next">Next</button>
+                  </div>
+                  <details id="deck-notes"><summary data-i18n="slides.notes">Speaker notes</summary><p id="deck-note-text"></p></details>
+                  <form id="deck-editor">
+                    <h4 data-i18n="slides.editor">Interactive Slide Editor (Auto-Slides ReAct)</h4>
+                    <div class="button-row" id="deck-chips"></div>
+                    <label for="deck-instruction" data-i18n="slides.instruction">Edit instruction</label>
+                    <div class="deck-input">
+                      <input id="deck-instruction" maxlength="2000" data-i18n-attr="placeholder:slides.placeholder" placeholder="e.g. Simplify slide 2">
+                      <button class="button" type="submit" id="deck-refine" data-i18n="slides.refine">Refine</button>
+                    </div>
+                  </form>
+                  <p id="deck-status" class="hint" role="status"></p>
+                  <button hidden class="button ghost small" type="button" id="deck-retry" data-i18n="slides.reload">Reload deck</button>
+                </div>
                 <p class="fine-print" data-i18n="artifact.note">Built from reviewed study material under this assessment's effective permissions. Sections the syllabus does not permit are left out.</p>
               </section>
 

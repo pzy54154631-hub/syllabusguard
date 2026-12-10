@@ -109,6 +109,61 @@
 
   // i18n:en-begin
   const EN = {
+    "slides.sheet": "Study Sheet",
+    "slides.deck": "4-Slide PMRC Deck",
+    "slides.copy": "Copy Marp .md",
+    "slides.md": "Download Marp .md",
+    "slides.tex": "Download Beamer .tex",
+    "slides.prev": "Previous",
+    "slides.next": "Next",
+    "slides.notes": "Speaker notes",
+    "slides.editor": "Interactive Slide Editor (Auto-Slides ReAct)",
+    "slides.instruction": "Edit instruction",
+    "slides.placeholder": "e.g. Simplify slide 2",
+    "slides.refine": "Refine",
+    "slides.reload": "Reload deck",
+    "slides.problem": "Problem",
+    "slides.mechanism": "Mechanism",
+    "slides.results": "Pitfall",
+    "slides.conclusion": "Action",
+    "slides.load": "Cognitive load · {level}",
+    "slides.low": "Low",
+    "slides.moderate": "Moderate",
+    "slides.high": "High",
+    "slides.verified": "Source verified",
+    "slides.simplify": "Simplify slide",
+    "slides.analogy": "Add analogy",
+    "slides.bilingual": "Bilingual bridge",
+    "slides.checkpoint": "Add checkpoint",
+    "slides.loading": "Loading slides…",
+    "slides.editing": "Refining slides…",
+    "slides.offline": "Updated using reviewed study material.",
+    "slides.verified_llm": "Updated with a verified provider cue.",
+    "slides.verifier_fallback": "The verifier rejected the draft. The offline edit was applied.",
+    "slides.provider_fallback": "The provider was unavailable. The offline edit was applied.",
+    "slides.policy_guarded": "The monitor withheld this edit under the active policy.",
+    "slides.language_preference": "Choose a glossary or bilingual language mode to add Chinese terms.",
+    "workflow.heading": "Workflow Memory (AWM)",
+    "workflow.used": "🧠 Workflow: {name}",
+    "workflow.new": "✨ Learned new workflow",
+    "workflow.seeded": "Seeded",
+    "workflow.online_induced": "Learned",
+    "workflow.uses": "Used {n} times",
+    "workflow.export": "Export SKILL.md",
+    "workflow.copy": "Copy SKILL.md",
+    "workflow.delete": "Delete",
+    "workflow.loading": "Loading workflows…",
+    "workflow.failed": "Could not load workflows. Reopen the drawer to retry.",
+    "workflow.action_failed": "Could not complete the workflow action. Reopen the drawer to refresh.",
+    "critic.title": "Pedagogical Critic {score}/{max}",
+    "critic.socratic_scaffolding": "Socratic scaffolding",
+    "critic.conceptual_bridge": "Concept and notation clarity",
+    "critic.policy_alignment": "Syllabus policy alignment",
+    "critic.study_artifact_ready": "Actionable study checkpoint",
+    "critic.change": "Before {before}/{max} · After {after}/{max}",
+    "critic.met": "Met",
+    "critic.unmet": "Unmet",
+    "critic.focus": "Focus question",
     "agent.policy_counts": "{allow} allowed, {deny} denied, {abstain} unresolved or conditional",
     "agent.concept_result": "Reviewed card for {term}",
     "agent.mastery_result": "BKT estimate {percent}%",
@@ -479,6 +534,61 @@
 
   // i18n:zh-begin
   const ZH = {
+    "slides.sheet": "学习单",
+    "slides.deck": "四页 PMRC 课件",
+    "slides.copy": "复制 Marp .md",
+    "slides.md": "下载 Marp .md",
+    "slides.tex": "下载 Beamer .tex",
+    "slides.prev": "上一页",
+    "slides.next": "下一页",
+    "slides.notes": "讲者备注",
+    "slides.editor": "交互式课件编辑器（Auto-Slides ReAct）",
+    "slides.instruction": "编辑指令",
+    "slides.placeholder": "例如：精简第2页",
+    "slides.refine": "应用修改",
+    "slides.reload": "重新加载课件",
+    "slides.problem": "问题",
+    "slides.mechanism": "机制",
+    "slides.results": "误区",
+    "slides.conclusion": "行动",
+    "slides.load": "认知负荷 · {level}",
+    "slides.low": "低",
+    "slides.moderate": "中",
+    "slides.high": "高",
+    "slides.verified": "来源已核验",
+    "slides.simplify": "精简本页",
+    "slides.analogy": "添加类比",
+    "slides.bilingual": "添加双语术语",
+    "slides.checkpoint": "添加自测",
+    "slides.loading": "正在加载课件…",
+    "slides.editing": "正在修改课件…",
+    "slides.offline": "已根据审核过的学习材料修改。",
+    "slides.verified_llm": "已使用核验通过的模型提示修改。",
+    "slides.verifier_fallback": "草稿未通过核验，已应用离线修改。",
+    "slides.provider_fallback": "模型服务暂不可用，已应用离线修改。",
+    "slides.policy_guarded": "当前规则未放行本次修改。",
+    "slides.language_preference": "请先选择中英术语或双语桥接模式以添加中文术语。",
+    "workflow.heading": "工作流记忆（AWM）",
+    "workflow.used": "🧠 工作流：{name}",
+    "workflow.new": "✨ 已学会新工作流",
+    "workflow.seeded": "预设",
+    "workflow.online_induced": "已习得",
+    "workflow.uses": "已使用 {n} 次",
+    "workflow.export": "导出 SKILL.md",
+    "workflow.copy": "复制 SKILL.md",
+    "workflow.delete": "删除",
+    "workflow.loading": "正在读取工作流…",
+    "workflow.failed": "无法读取工作流。请重新展开以重试。",
+    "workflow.action_failed": "操作未完成。请重新展开以刷新工作流。",
+    "critic.title": "教学质量评审 {score}/{max}",
+    "critic.socratic_scaffolding": "苏格拉底式引导",
+    "critic.conceptual_bridge": "概念与记号清晰度",
+    "critic.policy_alignment": "符合课程大纲权限",
+    "critic.study_artifact_ready": "可操作的学习检查点",
+    "critic.change": "评审前 {before}/{max} · 评审后 {after}/{max}",
+    "critic.met": "已满足",
+    "critic.unmet": "未满足",
+    "critic.focus": "重点检查",
     "agent.policy_counts": "允许 {allow} 项，禁止 {deny} 项，未明确或有条件 {abstain} 项",
     "agent.concept_result": "已核对的概念卡：{term}",
     "agent.mastery_result": "BKT 掌握度估计为 {percent}%",
@@ -1086,8 +1196,8 @@
     }
   }
 
-  async function api(path, body, headers = {}) {
-    const options = body === undefined ? {} : {
+  async function api(path, body, headers = {}, method = "GET") {
+    const options = body === undefined ? { method } : {
       method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
     };
     let response;
@@ -1207,6 +1317,7 @@
   // The classroom concept language is the reader's choice and is independent of the interface language.
   function setMode(mode, save) {
     state.mode = mode;
+    syncSlides();
     checkRadios("language-mode", mode);
     if (save) persist(MODE_KEY, mode);
     $("export-mode").textContent = modeLabel(mode);
@@ -1239,6 +1350,7 @@
 
   function renderAll() {
     applyStatic();
+    renderWorkflows();
     renderAgentPill();
     for (const [id, status] of Object.entries(statuses)) $(id).textContent = status.say();
     $("export-mode").textContent = modeLabel(state.mode);
@@ -1742,8 +1854,9 @@
   }
 
   async function chooseDiscipline(value) {
+    slideView.turnSubject = null;
     setDiscipline(value, true);
-    if (!state.discipline || state.discipline === "general") return;
+    if (!state.discipline || state.discipline === "general") return syncSlides();
     try {
       const catalog = await loadCatalog();
       const entry = catalog.disciplines.find((d) => d.id === state.discipline);
@@ -1756,6 +1869,7 @@
     } catch (error) {
       setStatus("showcase-status", () => describe(error), true);
     }
+    syncSlides();
   }
 
   function renderShowcase() {
@@ -1796,7 +1910,192 @@
     }
   }
 
+  let workflowRequest = 0;
+  let workflows = [];
+  const localized = (item, field) => item[field + (state.uiLang === "zh-CN" ? "_zh" : "_en")];
+
+  async function refreshWorkflows() {
+    const request = ++workflowRequest;
+    setStatus("workflow-status", () => t("workflow.loading"));
+    try {
+      const data = await api("/api/agent/workflows");
+      if (request !== workflowRequest) return;
+      workflows = data.workflows;
+      renderWorkflows();
+      setStatus("workflow-status", "");
+    } catch {
+      if (request === workflowRequest) setStatus("workflow-status", () => t("workflow.failed"), true);
+    }
+  }
+
+  async function workflowAction(workflow, action, button) {
+    const path = "/api/agent/workflows/" + encodeURIComponent(workflow.id);
+    button.disabled = true;
+    try {
+      if (action === "delete") {
+        await api(path, undefined, {}, "DELETE");
+        await refreshWorkflows();
+      } else {
+        const data = await api(path + "/skill");
+        if (action === "copy") await copyText(data.markdown, button);
+        else download(data.filename, data.markdown, "text/markdown;charset=utf-8");
+        setStatus("workflow-status", "");
+      }
+    } catch {
+      setStatus("workflow-status", () => t("workflow.action_failed"), true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function renderWorkflows() {
+    fill($("workflow-list"), workflows.map((w) => {
+      const actions = ["export", "copy"];
+      if (w.source === "online_induced") actions.push("delete");
+      return h("li", null,
+        h("div", { class: "workflow-meta" }, h("strong", null, localized(w, "name")),
+          h("span", { class: "tag" }, label("workflow", w.source)),
+          h("span", { class: "tag", title: t("workflow.uses", { n: w.uses }) }, "×" + w.uses)),
+        h("p", { class: "hint" }, localized(w, "description")),
+        h("div", { class: "button-row" }, actions.map(action =>
+          h("button", { type: "button", class: "button ghost small",
+            onclick: event => workflowAction(w, action, event.currentTarget) }, label("workflow", action)))));
+    }));
+  }
+
+  function criticScorecard(review) {
+    const full = review.score_after === review.max_score;
+    return h("details", { class: "critic-scorecard" },
+      h("summary", null, full ? "✓ " : "◐ ", t("critic.title", { score: review.score_after, max: review.max_score })),
+      h("p", null, t("critic.change", { before: review.score_before, after: review.score_after, max: review.max_score })),
+      h("ul", null, review.criteria.map(c => h("li", null, label("critic", c.id),
+        h("span", null, c.passed ? "✓ " + t("critic.met") : "– " + t("critic.unmet"))))),
+      h("p", null, localized(review, "summary")));
+  }
+
+  // The request key binds every visible revision and export to its session and selection.
+  const slideView = { active: false, key: "", sequence: 0, page: 0, packet: null, pending: false,
+    notice: "", error: null, turnSubject: null };
+
+  function slideRequest() {
+    const selected = slideView.turnSubject;
+    return { session_id: state.sessionId, language_mode: state.mode, ui_language: state.uiLang,
+      concept_id: selected ? selected.concept_id || selected.topic_id : state.discipline === "general" ? null : state.conceptId,
+      discipline: selected ? selected.discipline?.id : state.discipline || null };
+  }
+
+  function paintSlides() {
+    const { active, packet, page, pending, notice, error } = slideView;
+    $("sheet-view").setAttribute("aria-pressed", String(!active));
+    $("deck-view").setAttribute("aria-pressed", String(active));
+    $("deck-body").hidden = !active;
+    $("artifact-body").hidden = $("sheet-tools").hidden = active;
+    if (!active) return;
+    const deck = packet?.deck;
+    const slide = deck?.slides[page];
+    for (const id of ["deck-copy", "deck-md", "deck-tex", "deck-instruction", "deck-refine"])
+      $(id).disabled = !deck || pending;
+    $("deck-prev").disabled = !deck || page === 0;
+    $("deck-next").disabled = !deck || page === 3;
+    $("deck-stage").hidden = $("deck-notes").hidden = !slide;
+    $("deck-status").textContent = error ? describe(error) : notice ? label("slides", notice) : "";
+    $("deck-retry").hidden = !error;
+    fill($("deck-tabs"), (deck?.slides || []).map((s, i) => h("button", { type: "button",
+      "aria-pressed": String(i === page), onclick: () => showSlide(i) }, (i + 1) + " " + label("slides", s.stage))));
+    fill($("deck-chips"), ["simplify", "analogy", "bilingual", "checkpoint"].map(intent =>
+      h("button", { type: "button", class: "chip", disabled: !deck || pending,
+        onclick: () => editSlide(label("slides", intent), page + 1) }, label("slides", intent))));
+    if (!slide) return;
+    fill($("deck-stage"), h("div", { class: "deck-meta" },
+      h("span", { class: "tag" }, "PMRC · " + label("slides", slide.stage)),
+      h("span", { class: "tag" }, t("slides.load", { level: label("slides", slide.cognitive_load) })),
+      slide.source_verified ? h("span", { class: "tag" }, t("slides.verified")) : null,
+      h("span", { class: "deck-version" }, "v" + deck.revision)),
+      h("p", { class: "deck-subject" }, deck.title), h("h4", null, slide.title),
+      h("p", { class: "deck-message" }, slide.core_message),
+      slide.bullets.length ? h("ul", null, slide.bullets.map(b => h("li", null, b))) : null,
+      slide.formula_or_notation ? h("code", { class: "deck-formula" }, slide.formula_or_notation) : null);
+    $("deck-note-text").textContent = slide.speaker_notes;
+  }
+
+  function showSlide(i) {
+    if (!slideView.packet || i < 0 || i > 3) return;
+    slideView.page = i;
+    $("deck-notes").open = false;
+    paintSlides();
+  }
+
+  async function syncSlides() {
+    const body = slideRequest();
+    const key = JSON.stringify([body, state.turns.length]);
+    if (key === slideView.key || !slideView.active) { paintSlides(); return; }
+    const sequence = ++slideView.sequence;
+    Object.assign(slideView, { key, page: 0, packet: null, pending: Boolean(state.sessionId),
+      notice: state.sessionId ? "loading" : "", error: null });
+    $("deck-instruction").value = "";
+    $("deck-notes").open = false;
+    paintSlides();
+    if (!state.sessionId) return;
+    try {
+      const packet = await sessionRelease("/api/agent/slides/generate", body);
+      if (sequence === slideView.sequence) Object.assign(slideView, { packet, notice: "" });
+    } catch (error) {
+      if (sequence === slideView.sequence) slideView.error = error;
+    } finally {
+      if (sequence === slideView.sequence) { slideView.pending = false; paintSlides(); }
+    }
+  }
+
+  async function editSlide(instruction, target) {
+    const packet = slideView.packet;
+    if (!packet || slideView.pending || !instruction.trim()) return;
+    const sequence = ++slideView.sequence;
+    Object.assign(slideView, { pending: true, notice: "editing", error: null });
+    paintSlides();
+    try {
+      const updated = await sessionRelease("/api/agent/slides/refine", { session_id: state.sessionId,
+        instruction, slide_index: target, language_mode: state.mode, ui_language: state.uiLang,
+        deck: packet.deck }, providerHeaders(provider));
+      if (sequence !== slideView.sequence) return;
+      const summary = updated.refinement_summary;
+      Object.assign(slideView, { packet: updated, notice: summary.status,
+        page: summary.slides.length === 1 ? summary.slides[0] - 1 : slideView.page });
+      $("deck-instruction").value = "";
+    } catch (error) {
+      if (sequence === slideView.sequence) {
+        slideView.error = error;
+        if (error.status === 409) slideView.packet = null;
+      }
+    } finally {
+      if (sequence === slideView.sequence) { slideView.pending = false; paintSlides(); }
+    }
+  }
+
+  function bindSlideEditor() {
+    $("sheet-view").addEventListener("click", () => { slideView.active = false; paintSlides(); });
+    $("deck-view").addEventListener("click", () => { slideView.active = true; return syncSlides(); });
+    $("deck-retry").addEventListener("click", () => { slideView.key = ""; return syncSlides(); });
+    $("deck-prev").addEventListener("click", () => showSlide(slideView.page - 1));
+    $("deck-next").addEventListener("click", () => showSlide(slideView.page + 1));
+    $("deck-editor").addEventListener("submit", event => {
+      event.preventDefault();
+      const instruction = $("deck-instruction").value.trim();
+      const explicit = /\bslide\s*\d+|第\s*\d+\s*页|^\d+$|\ball\b|全部|所有/i.test(instruction);
+      return editSlide(instruction, explicit ? null : slideView.page + 1);
+    });
+    $("deck-copy").addEventListener("click", event => slideView.packet &&
+      copyText(slideView.packet.marp_markdown, event.currentTarget));
+    for (const [id, ext, field, mime] of [["deck-md", "md", "marp_markdown", "text/markdown"],
+      ["deck-tex", "tex", "beamer_latex", "application/x-tex"]]) {
+      $(id).addEventListener("click", () => {
+        const packet = slideView.packet;
+        if (packet) download("pmrc-" + (packet.deck.open_topic || packet.deck.concept_id) + "." + ext, packet[field], mime);
+      });
+    }
+  }
+
   function renderArtifact() {
+    syncSlides();
     const artifact = state.artifact;
     $("artifact-copy").disabled = $("artifact-download").disabled = !artifact;
     if (!artifact) {
@@ -1822,6 +2121,8 @@
         summary.us_notation_notes || summary.cn_us_pedagogy_gap ? h("h4", null, t("artifact.summary")) : null,
         summary.us_notation_notes ? h("p", { class: "glossary-block" }, h("b", null, t("glossary.notation")), summary.us_notation_notes) : null,
         summary.cn_us_pedagogy_gap ? h("p", { class: "glossary-block" }, h("b", null, t("glossary.gap")), summary.cn_us_pedagogy_gap) : null,
+        artifact.focus_checkpoint ? [h("h4", null, t("critic.focus")), h("p", null, artifact.focus_checkpoint.en),
+          artifact.focus_checkpoint.zh ? h("p", { class: "zh-line", lang: "zh-Hans" }, artifact.focus_checkpoint.zh) : null] : null,
         artifact.checkpoints.length ? [h("h4", null, t("artifact.checkpoints")),
           h("ol", { class: "checkpoints" }, artifact.checkpoints.map((item) => h("li", null, item.en,
             item.zh ? h("span", { class: "zh-line", lang: "zh-Hans" }, item.zh) : null)))] : null,
@@ -1840,6 +2141,7 @@
   // ------------------------------------------------------------------ tab 2: session, monitor, learner models
 
   async function openSession() {
+    slideView.turnSubject = null;
     const snapshot = sourceSnapshot();
     const request = ++state.sessionRequest;
     const current = () => snapshot.current() && request === state.sessionRequest;
@@ -1858,6 +2160,7 @@
       if (!current()) return;
       state.session = session;
       state.sessionId = session.session_id;
+      syncSlides();
       invalidateReceipt();
     } catch (error) {
       if (!current()) return;
@@ -1906,6 +2209,9 @@
         turn.components.length ? h("span", { class: "tag" },
           t("turn.released", { names: listJoin(turn.components.map((c) => label("component", c))) })) : null,
         turn.obligations.map((o) => h("span", { class: "tag" }, t("lattice.obligation", { name: label("obligation", o) })))),
+      turn.workflow_used ? h("div", { class: "workflow-meta" },
+        h("span", null, t("workflow.used", { name: localized(turn.workflow_used, "name") })),
+        turn.workflow_induced ? h("span", { class: "tag learned-workflow" }, t("workflow.new")) : null) : null,
       Array.isArray(turn.agent_plan) ? planTimeline(turn.agent_plan) : null,
       h("div", { class: "bubble tutor" }, h("span", { class: "who" }, turn.intercepted ? t("turn.monitor") : t("turn.tutor")), turn.response,
         !turn.intercepted && turn.concept_card && turn.concept_card.glossary.zh_term
@@ -1914,6 +2220,7 @@
         badge(turn.llm_draft_intercepted ? "abstain" : "allow", turn.intercepted ? t("agent.gated")
           : turn.verification_status === "offline_contextual_tutor" ? t("agent.offline")
           : label("agent", turn.verification_status)),
+        turn.critic_review ? criticScorecard(turn.critic_review) : null,
         h("details", null, h("summary", null, t("agent.trace")),
           turn.tool_trace.length ? h("ul", null, turn.tool_trace.map((tool) =>
             h("li", null, label("agent", tool.name), " · ", t(`agent.${tool.summary}`, tool.facts))))
@@ -1967,7 +2274,11 @@
       state.turns.push(turn);
       state.session.state = turn.state;
       state.session.assistance_stage = turn.assistance_stage;
-      if (turn.study_artifact) state.artifact = turn.study_artifact;
+      if (turn.study_artifact) {
+        state.artifact = turn.study_artifact;
+        slideView.turnSubject = turn.study_artifact;
+      }
+      if ($("workflow-drawer").open) refreshWorkflows();
       renderChat();
       renderTracker();
       renderArtifact();
@@ -2665,6 +2976,9 @@
 
   function bind() {
     bindAgentSettings();
+    $("workflow-drawer").addEventListener("toggle", () => {
+      if ($("workflow-drawer").open) refreshWorkflows();
+    });
     $("ui-language-toggle").addEventListener("change", (event) => {
       if (UI_LANGUAGES.includes(event.target.value)) setUILanguage(event.target.value, true);
       if ($("export-modal").open) previewExport();
@@ -2722,18 +3036,21 @@
     });
     $("excerpt-select").addEventListener("change", (event) => { if (event.target.value) chooseExcerpt(event.target.value); });
     $("discipline-select").addEventListener("change", (event) => chooseDiscipline(event.target.value));
+    bindSlideEditor();
     $("artifact-copy").addEventListener("click", (event) => state.artifact
       && copyText(state.artifact.markdown, event.currentTarget));
     $("artifact-download").addEventListener("click", () => state.artifact
       && download(state.artifact.filename, state.artifact.markdown, "text/markdown"));
     $("parse-button").addEventListener("click", () => loadPolicy());
     $("concept-select").addEventListener("change", (event) => {
+      slideView.turnSubject = null;
       state.conceptId = event.target.value;
       // A picked major follows the concept, so the server applies the concept the student chose.
       if (state.discipline) {
         const major = state.majorConcepts.find((d) => d.concepts.some((c) => c.id === state.conceptId));
         setDiscipline(major ? major.id : "math_ds", true);
       }
+      syncSlides();
       refreshCard();
       if (state.sessionId) { renderDiagnosis(); refreshProbe(); }
     });
