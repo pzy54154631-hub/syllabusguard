@@ -133,7 +133,7 @@ def _probe_ollama_vision_models() -> list[str]:
 
 
 def _find_tex_compiler() -> tuple[str | None, str | None]:
-    for name in ("xelatex", "pdflatex"):
+    for name in ("pdflatex", "xelatex"):
         path = shutil.which(name)
         if path:
             return name, path
@@ -163,17 +163,43 @@ def detect_local_latex_capabilities() -> dict:
     }
 
 
-def _escape_latex_text(s: str) -> str:
-    """Escape plain prose characters while preserving already-converted LaTeX commands."""
-    out = s.replace("\\", "__BS__")
-    for ch, rep in (("&", r"\&"), ("%", r"\%"), ("#", r"\#"), ("_", r"\_")):
+def _escape_latex_text(s: str, *, keep_inline_math: bool = False) -> str:
+    """Escape plain prose characters cleanly so OCR artifacts never break pdflatex/xelatex."""
+    if keep_inline_math:
+        parts = s.split("$")
+        out_parts = []
+        for idx, part in enumerate(parts):
+            if idx % 2 == 1 and idx < len(parts) - 1:
+                out_parts.append(part)
+            else:
+                out_parts.append(_escape_latex_text(part, keep_inline_math=False))
+        return "$".join(out_parts)
+    # Escape every TeX special character safely in plain OCR prose
+    repl = (
+        ("\\", r"\textbackslash{}"),
+        ("{", r"\{"), ("}", r"\}"),
+        ("&", r"\&"), ("%", r"\%"), ("#", r"\#"), ("_", r"\_"),
+        ("$", r"\$"), ("^", r"\^{}"), ("~", r"\~{}"),
+    )
+    out = s
+    for ch, rep in repl:
         out = out.replace(ch, rep)
-    return out.replace("__BS__", "\\")
+    return out
+
+
+def _strip_tex_comments(src: str) -> str:
+    return "\n".join(re.sub(r"(?<!\\)%.*$", "", line) for line in (src or "").splitlines())
 
 
 def _convert_line_to_latex(line: str) -> tuple[str, bool]:
     """Convert one text/OCR line into LaTeX prose or math display equation."""
-    clean = re.sub(r"\s+", " ", (line or "")).strip()
+    # Separate optional trailing review tag before escaping
+    review_note = ""
+    raw_in = line or ""
+    if "  % [" in raw_in:
+        raw_in, tail = raw_in.split("  % [", 1)
+        review_note = "  % [" + tail
+    clean = re.sub(r"\s+", " ", raw_in).strip()
     if not clean:
         return "", False
     # Fix common PDF ligature & OCR artifacts
@@ -191,22 +217,22 @@ def _convert_line_to_latex(line: str) -> tuple[str, bool]:
     is_display_eq = has_math_sym and len(alpha_words) <= 3 and len(cjk_chars) <= 2 and len(clean) <= 130
 
     if is_display_eq:
-        # Clean common OCR math notations like ||x-y||^2 -> \|x-y\|^2
-        eq = math_ver.replace("||", r"\|")
+        # Clean common OCR math notations & balance braces so pdflatex always compiles cleanly
+        eq = math_ver.replace("||", r"\|").replace("%", r"\%").replace("&", r"\&").replace("#", r"\#")
+        eq = eq.replace("{", "").replace("}", "") if eq.count("{") != eq.count("}") else eq
         eq = re.sub(r"\s+", " ", eq).strip()
-        return eq, True
+        return eq + review_note, True
 
-    # Inline text: wrap isolated math tokens or keep crisp prose
+    # Inline text: wrap isolated math symbols in $...$ and safely escape prose
     if has_math_sym and any(sym in clean for sym in ("∇", "≤", "≥", "⪰", "⪯", "μ", "µ", "λ", "∈", "∀", "⟨", "‖", "ℝ", "↦")):
-        # Replace unicode symbols inline wrapped in $...$ where safe
         inline = clean
         for uni, tex in _UNICODE_TO_LATEX:
             if uni in inline:
                 inline = inline.replace(uni, f"${tex.strip()}$")
         inline = inline.replace("$$", " ")
-        return _escape_latex_text(inline), False
+        return _escape_latex_text(inline, keep_inline_math=True) + review_note, False
 
-    return _escape_latex_text(clean), False
+    return _escape_latex_text(clean) + review_note, False
 
 
 def _ocr_rapidocr(png_bytes: bytes) -> tuple[list[dict], str]:
@@ -343,7 +369,7 @@ def _reconcile_local_ocr_lines(rapid_lines: list[dict], win_lines: list[str],
                         notes.append(f"双引擎存在细微差异（保留高置信 RapidOCR {r_score:.2f}）：「{r_text[:36]}」 vs 「{w_text[:36]}」")
                         diffs_logged += 1
             else:
-                merged.append(r_text + ("  % [低置信手写需人工复核]" if r_score < 0.65 else ""))
+                merged.append(r_text + ("  % [low-confidence handwriting - review]" if r_score < 0.65 else ""))
                 if r_score < 0.65 and diffs_logged < 5:
                     notes.append(f"手写识别置信度较低 ({r_score:.2f})，已在 LaTeX 标注待复核：「{r_text[:40]}」")
                     diffs_logged += 1
@@ -354,7 +380,7 @@ def _reconcile_local_ocr_lines(rapid_lines: list[dict], win_lines: list[str],
     elif rapid_lines:
         notes.append(f"使用 RapidOCR ONNX 本地 CPU 引擎识别了 {len(rapid_lines)} 行手写/图像文字。")
         for r in rapid_lines:
-            flag = "  % [待复核]" if r["score"] < 0.65 else ""
+            flag = "  % [low-confidence - review]" if r["score"] < 0.65 else ""
             merged.append(r["text"] + flag)
     elif win_lines:
         notes.append(f"使用 Windows 原生 OCR 本地识别了 {len(win_lines)} 行文字。")
@@ -498,7 +524,7 @@ def run_local_handwriting_to_latex(store, workspace_id: str, *, filename: str, r
                 parties_used.append({"party": "本地 PDF 文本层 (PyMuPDF)", "model": "pymupdf", "preview": "\n".join(emb_lines)[:600]})
 
     all_text = "\n".join("\n".join(lines) for _, lines in page_blocks)
-    has_cjk = study_notebook._has_cjk(all_text)
+    has_cjk = study_notebook._has_cjk(_strip_tex_comments(all_text))
     final_latex, readable_summary = _assemble_latex_document(stem_title, page_blocks, has_cjk=has_cjk)
 
     engines_label = " + ".join(filter(None, [
@@ -563,8 +589,9 @@ def compile_latex_locally(latex_source: str) -> dict:
     if _FORBIDDEN_TEX_PATTERNS.search(src):
         raise ValueError("LaTeX source contains restricted TeX I/O primitives.")
 
-    # Pick xelatex if CJK or xeCJK present, else pdflatex (or whichever is installed).
-    needs_xe = bool(study_notebook._has_cjk(src) or "xeCJK" in src or "fontspec" in src)
+    # Pick xelatex only when non-comment body contains CJK or xeCJK/fontspec; otherwise fast pdflatex (~0.5s).
+    uncommented = _strip_tex_comments(src)
+    needs_xe = bool(study_notebook._has_cjk(uncommented) or "xeCJK" in uncommented or "fontspec" in uncommented)
     compiler_name = None
     compiler_path = None
     order = ("xelatex", "pdflatex") if needs_xe else ("pdflatex", "xelatex")
@@ -577,7 +604,7 @@ def compile_latex_locally(latex_source: str) -> dict:
         raise RuntimeError("No local TeX compiler (xelatex / pdflatex) is installed on this machine.")
 
     # Auto-add xeCJK if Chinese is present and xelatex is chosen without xeCJK.
-    if compiler_name == "xelatex" and study_notebook._has_cjk(src) and "xeCJK" not in src:
+    if compiler_name == "xelatex" and study_notebook._has_cjk(uncommented) and "xeCJK" not in src:
         src = re.sub(
             r"(\\documentclass[^\n]*\n)",
             r"\1\\usepackage{xeCJK}\n",
@@ -598,13 +625,17 @@ def compile_latex_locally(latex_source: str) -> dict:
             f"-output-directory={tmpdir}",
             str(tex_file),
         ]
+        timeout_sec = 60 if compiler_name == "xelatex" else 25
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+            proc = subprocess.run(
+                cmd, stdin=subprocess.DEVNULL, capture_output=True,
+                text=True, encoding="utf-8", errors="replace", timeout=timeout_sec,
+            )
         except subprocess.TimeoutExpired:
             return {
                 "ok": False, "compiler": compiler_name,
                 "latency_ms": round(1000 * (monotonic() - started)),
-                "log_excerpt": "Compilation timed out (30s).", "pdf_base64": None,
+                "log_excerpt": f"Compilation timed out ({timeout_sec}s).", "pdf_base64": None,
             }
         ok = proc.returncode == 0 and pdf_file.is_file()
         pdf_b64 = base64.b64encode(pdf_file.read_bytes()).decode("ascii") if ok else None

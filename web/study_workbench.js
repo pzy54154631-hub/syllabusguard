@@ -2448,9 +2448,9 @@
         el("label", { class: "sw-split-toggle", style: "margin:0;" }, saveCb, el("span", { text: "完成后自动存入「课程资料库」" })),
         runBtn,
       ),
-      cloudPickerRow,
-      statusLine,
     );
+    if (cloudPickerRow) body.append(cloudPickerRow);
+    body.append(statusLine);
 
     if (state.hwResult) {
       const r = state.hwResult;
