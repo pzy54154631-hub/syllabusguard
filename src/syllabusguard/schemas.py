@@ -375,16 +375,18 @@ class StudyQuizSubmitRequest(Record):
 
 
 class HandwritingInspectRequest(Record):
-    filename: Annotated[str, Field(min_length=1, max_length=260)]
-    content_base64: Annotated[str, Field(min_length=1, max_length=70_000_000)]
+    filename: Annotated[str, Field(max_length=260)] | None = None
+    content_base64: Annotated[str, Field(max_length=90_000_000)] | None = None
+    material_id: Annotated[str, Field(max_length=80)] | None = None
     pages: Annotated[str, Field(max_length=80)] = "all"
     mode: Literal["local", "cloud", "hybrid"] = "local"
     segment_pages: Annotated[StrictInt, Field(ge=2, le=30)] = 10
 
 
 class HandwritingLatexRequest(Record):
-    filename: Annotated[str, Field(min_length=1, max_length=260)]
-    content_base64: Annotated[str, Field(min_length=1, max_length=70_000_000)]
+    filename: Annotated[str, Field(max_length=260)] | None = None
+    content_base64: Annotated[str, Field(max_length=90_000_000)] | None = None
+    material_id: Annotated[str, Field(max_length=80)] | None = None
     pages: Annotated[str, Field(max_length=80)] = "all"
     mode: Literal["local", "cloud", "hybrid"] = "cloud"
     auto_split_large: StrictBool = True

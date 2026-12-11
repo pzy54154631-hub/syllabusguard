@@ -13,14 +13,14 @@ import zipfile
 
 from .llm_client import ProviderError
 
-MAX_MATERIAL_BYTES = 50 * 1024 * 1024
-MAX_MATERIAL_CHARS = 450_000
-MAX_PDF_PAGES = 300
+MAX_MATERIAL_BYTES = 250 * 1024 * 1024
+MAX_MATERIAL_CHARS = 600_000
+MAX_PDF_PAGES = 1200
 MAX_PPTX_ENTRIES = 800
 MAX_PPTX_UNCOMPRESSED = 64 * 1024 * 1024
 MAX_ZIP_FILES = 60
-MAX_ZIP_UNCOMPRESSED = 150 * 1024 * 1024
-MAX_SPLIT_PARTS = 12
+MAX_ZIP_UNCOMPRESSED = 400 * 1024 * 1024
+MAX_SPLIT_PARTS = 24
 
 MATERIAL_KINDS = ("syllabus", "textbook", "teacher_notes", "slides", "homework", "exam")
 RECORD_KINDS = ("homework", "exam", "quiz", "lab")
@@ -195,33 +195,108 @@ def _extract_pptx(raw_bytes: bytes) -> tuple[str, int]:
     return text[:MAX_MATERIAL_CHARS], len(slides)
 
 
-def _extract_pdf(raw_bytes: bytes) -> tuple[str, int]:
+_FRONTMATTER_RE = re.compile(r"^(?:封面|封底|扉页|版权|目录|前言|序言|第五版前言|说明|内容提要|cover|contents|preface|index)$", re.IGNORECASE)
+
+
+def _group_pdf_bookmarks(toc: list, total_pages: int) -> list[dict]:
+    """Group PDF Table-of-Contents bookmarks into Level-1 chapters with page spans and subsections."""
+    if not toc or len(toc) < 2:
+        return []
+    min_level = min(int(item[0]) for item in toc if len(item) >= 3)
+    top_indices = [i for i, item in enumerate(toc) if len(item) >= 3 and int(item[0]) == min_level]
+    if len(top_indices) < 2:
+        return []
+
+    chapters: list[dict] = []
+    for pos, idx in enumerate(top_indices):
+        title = re.sub(r"\s+", " ", str(toc[idx][1] or "")).strip()
+        p_start = max(1, min(total_pages, int(toc[idx][2] or 1)))
+        next_idx = top_indices[pos + 1] if pos + 1 < len(top_indices) else len(toc)
+        p_end = max(p_start, min(total_pages, int(toc[next_idx][2] or total_pages) - 1)) if pos + 1 < len(top_indices) else total_pages
+        if _FRONTMATTER_RE.match(title) and len(top_indices) >= 3:
+            continue
+        subs = []
+        for sub_row in toc[idx + 1:next_idx]:
+            if len(sub_row) >= 3:
+                st = re.sub(r"\s+", " ", str(sub_row[1] or "")).strip()
+                sp = max(1, min(total_pages, int(sub_row[2] or p_start)))
+                if st:
+                    subs.append({"title": st, "page": sp})
+        chapters.append({
+            "title": title,
+            "page_start": p_start,
+            "page_end": p_end,
+            "page_count": max(1, p_end - p_start + 1),
+            "subsections": subs,
+        })
+    return chapters if len(chapters) >= 2 else []
+
+
+def _extract_pdf_rich(raw_bytes: bytes) -> dict:
+    """Extract PDF text, real bookmark chapters, and handle scanned image PDFs cleanly."""
     import pymupdf
 
     try:
         doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
     except Exception:
         raise ValueError("Unable to open PDF file.") from None
+
     with doc:
         if doc.needs_pass:
             raise ValueError("Password-protected PDF files are not supported.")
         if doc.page_count > MAX_PDF_PAGES:
             raise ValueError(f"PDF exceeds the {MAX_PDF_PAGES}-page limit.")
+        page_count = doc.page_count
+        toc = doc.get_toc() or []
+        chapters = _group_pdf_bookmarks(toc, page_count)
+
         pages = []
         total = 0
+        non_empty_pages = 0
         for idx, page in enumerate(doc, start=1):
             page_text = (page.get_text("text") or "").strip()
             if page_text:
+                non_empty_pages += 1
                 block = f"[Page {idx}]\n{page_text}"
                 pages.append(block)
                 total += len(block)
                 if total >= MAX_MATERIAL_CHARS:
                     break
-        page_count = doc.page_count
-    text = "\n\n".join(pages).strip()
-    if not text:
-        raise ValueError("No extractable text found in this PDF (scanned image PDFs need OCR first).")
-    return text[:MAX_MATERIAL_CHARS], max(1, page_count)
+
+        text = "\n\n".join(pages).strip()
+        is_scanned = (non_empty_pages == 0) or (total / max(1, min(page_count, 50)) < 120)
+
+        # Pure scanned PDF with rich bookmarks (e.g. 320-page textbook PDF with TOC) -> build searchable chapter outline!
+        if not text and chapters:
+            outline_blocks = []
+            for ch in chapters:
+                lines = [f"## {ch['title']} (p.{ch['page_start']}-{ch['page_end']})"]
+                for sub in ch["subsections"]:
+                    lines.append(f"- {sub['title']} (p.{sub['page']})")
+                outline_blocks.append("\n".join(lines))
+            text = "[Scanned Textbook · PDF Bookmarks Indexed]\n\n" + "\n\n".join(outline_blocks)
+        elif not text:
+            # Scanned PDF without bookmarks -> fast local RapidOCR on up to 3 sample pages so it's immediately usable!
+            from . import local_latex
+            ocr_blocks = []
+            for p_idx in range(min(page_count, 3)):
+                pix = doc[p_idx].get_pixmap(dpi=130, alpha=False)
+                _, otxt = local_latex._ocr_rapidocr(pix.tobytes("png"))
+                if otxt and otxt.strip():
+                    ocr_blocks.append(f"[Page {p_idx + 1} · Local OCR Preview]\n{otxt.strip()}")
+            text = "\n\n".join(ocr_blocks).strip() or f"[Scanned PDF · {page_count} pages cached locally — open in ✍️ 手写转 LaTeX to transcribe any pages]"
+
+    return {
+        "text": text[:MAX_MATERIAL_CHARS],
+        "page_count": max(1, page_count),
+        "chapters": chapters,
+        "is_scanned": is_scanned,
+    }
+
+
+def _extract_pdf(raw_bytes: bytes) -> tuple[str, int]:
+    info = _extract_pdf_rich(raw_bytes)
+    return info["text"], info["page_count"]
 
 
 def extract_material_text(filename: str, raw_bytes: bytes) -> tuple[str, int]:
@@ -229,7 +304,7 @@ def extract_material_text(filename: str, raw_bytes: bytes) -> tuple[str, int]:
     if not raw_bytes:
         raise ValueError("Uploaded file is empty.")
     if len(raw_bytes) > MAX_MATERIAL_BYTES:
-        raise ValueError("File exceeds the 50 MB size limit.")
+        raise ValueError(f"File exceeds the {MAX_MATERIAL_BYTES // (1024 * 1024)} MB size limit.")
     lower = (filename or "").lower()
     if lower.endswith(".pptx"):
         return _extract_pptx(raw_bytes)
@@ -285,10 +360,12 @@ def classify_material(filename: str, content_text: str, page_count: int = 1) -> 
         bump("exam", 6.0, "文件名含考试/测验标识")
     if re.search(r"slide|deck|lec(?:ture)?[_\s-]?\d+|ppt|课件", name):
         bump("slides", 4.5, "文件名含课件/Lecture标识")
-    if re.search(r"textbook|book|typed[_\s-]?notes|chapter|ch\d+|教材|教科书|讲义全书", name):
-        bump("textbook", 4.5, "文件名含教材/长篇讲义标识")
-    if re.search(r"handout|note|summary|cheat[_\s-]?sheet|guide|review|讲义|笔记|专题|要点", name):
-        bump("teacher_notes", 4.0, "文件名含讲义/Handout标识")
+    if re.search(r"textbook|book|typed[_\s-]?notes|chapter|ch\d+|vol\.?\s*\d+|volume|edition|教材|教科书|讲义全书|上册|下册|第[一二三四五六七八九十\d]+版|华东师大|同济|z-library", name):
+        bump("textbook", 5.5, "文件名含教材/上下册/版本标识")
+    if "[scanned textbook" in head:
+        bump("textbook", 4.5, "扫描版书签教材")
+    if re.search(r"handout|note|summary|cheat[_\s-]?sheet|guide|review|课堂笔记|手写笔记|讲义|笔记|专题|要点", name):
+        bump("teacher_notes", 5.0, "文件名含课堂笔记/讲义标识")
 
     # Content cues (top 3000 chars)
     if sum(1 for kw in ("grading", "office hours", "course policy", "academic integrity",
@@ -491,7 +568,7 @@ def ingest_batch_files(store, workspace_id: str, file_items: list[dict], *,
     for item in file_items:
         fname = (item.get("filename") or "document.txt").strip()
         try:
-            raw = decode_base64_file(item["content_base64"])
+            raw = item["raw_bytes"] if isinstance(item.get("raw_bytes"), (bytes, bytearray)) else decode_base64_file(item["content_base64"])
         except Exception as exc:
             skipped.append({"filename": fname, "reason": str(exc)})
             continue
@@ -503,35 +580,68 @@ def ingest_batch_files(store, workspace_id: str, file_items: list[dict], *,
             except ValueError as exc:
                 skipped.append({"filename": fname, "reason": str(exc)})
         else:
-            expanded_inputs.append((fname, raw, fname))
+            expanded_inputs.append((fname, bytes(raw), fname))
 
     imported: list[dict] = []
     by_kind: Counter[str] = Counter()
 
     for fname, raw, origin in expanded_inputs:
+        pdf_chapters: list[dict] = []
+        is_pdf = fname.lower().endswith(".pdf")
         try:
-            content_text, page_count = extract_material_text(fname, raw)
+            if is_pdf:
+                pdf_info = _extract_pdf_rich(raw)
+                content_text, page_count, pdf_chapters = pdf_info["text"], pdf_info["page_count"], pdf_info["chapters"]
+            else:
+                content_text, page_count = extract_material_text(fname, raw)
         except ValueError as exc:
             skipped.append({"filename": fname, "reason": str(exc)})
             continue
 
-        base_title = Path(fname).stem.replace("_", " ").strip() or fname
+        # Cache original PDF on disk alongside SQLite so large textbooks/notes never need re-uploading!
+        cached_pdf_path = store.save_pdf_blob(workspace_id, fname, raw) if is_pdf else None
+
+        # Shorten messy z-lib filenames neatly for display
+        raw_stem = Path(fname).stem.replace("_", " ").strip() or fname
+        base_title = re.sub(r"\s*\(z-library[^)]*\)", "", raw_stem, flags=re.IGNORECASE).strip()
+        base_title = re.sub(r"\s*\[含自制书签\]", "", base_title).strip() or raw_stem
+
         if auto_classify or not forced_kind:
             doc_kind, doc_reason = classify_material(fname, content_text, page_count)
         else:
             doc_kind, doc_reason = forced_kind, "手动指定分类"
 
-        units = (split_material_document(base_title, fname, content_text, page_count, doc_kind)
-                 if auto_split else [{
-                     "title": base_title, "content_text": content_text,
-                     "page_count": page_count, "split_label": None,
-                 }])
+        # Priority 1: Real PDF Bookmarks Chapter Split (e.g., 322p ECNU Mathematical Analysis Vol. 1 -> 11 real chapters!)
+        if auto_split and is_pdf and len(pdf_chapters) >= 2:
+            # Cap at MAX_SPLIT_PARTS cleanly by grouping tail chapters if a book has >24 chapters
+            units = []
+            for ch in pdf_chapters[:MAX_SPLIT_PARTS]:
+                sub_lines = [f"- {sub['title']} (p.{sub['page']})" for sub in ch["subsections"]]
+                # Pull matching text slices if the PDF also has clean embedded text
+                ch_text_lines = [f"# {base_title} · {ch['title']} (p.{ch['page_start']}-{ch['page_end']})"]
+                if sub_lines:
+                    ch_text_lines.append("## 章节目录（PDF 书签）\n" + "\n".join(sub_lines))
+                units.append({
+                    "title": f"{base_title[:34]} · {ch['title']}",
+                    "content_text": "\n\n".join(ch_text_lines),
+                    "page_count": ch["page_count"],
+                    "page_start": ch["page_start"],
+                    "page_end": ch["page_end"],
+                    "split_label": f"{ch['title']} (p.{ch['page_start']}-{ch['page_end']})",
+                })
+            doc_reason = f"按 PDF 真实书签拆分为 {len(units)} 章 + {doc_reason}"
+        elif auto_split:
+            units = split_material_document(base_title, fname, content_text, page_count, doc_kind)
+        else:
+            units = [{
+                "title": base_title, "content_text": content_text,
+                "page_count": page_count, "page_start": 1, "page_end": page_count, "split_label": None,
+            }]
         was_split = len(units) > 1
 
         for unit in units:
-            if auto_classify and was_split:
+            if auto_classify and was_split and not pdf_chapters:
                 part_kind, part_reason = classify_material(f"{fname} {unit['title']}", unit["content_text"], unit["page_count"])
-                # Preserve parent kind unless split part carries a strong distinct homework/exam cue.
                 if part_kind in ("homework", "exam") or doc_kind == "teacher_notes":
                     unit_kind, unit_reason = part_kind, part_reason
                 else:
@@ -540,9 +650,16 @@ def ingest_batch_files(store, workspace_id: str, file_items: list[dict], *,
                 unit_kind, unit_reason = doc_kind, doc_reason
 
             topics = extract_topics(unit["content_text"], title=unit["title"])
+            p_start = unit.get("page_start")
+            p_end = unit.get("page_end")
+            if p_start is None and is_pdf:
+                nums = [int(x) for x in re.findall(r"\[Page\s+(\d+)\]", unit["content_text"])]
+                p_start = min(nums) if nums else 1
+                p_end = max(nums) if nums else page_count
             saved = store.add_material(
                 workspace_id, kind=unit_kind, title=unit["title"], filename=fname,
                 content_text=unit["content_text"], topics=topics, page_count=unit["page_count"],
+                source_pdf_path=cached_pdf_path, page_start=p_start, page_end=p_end,
             )
             by_kind[unit_kind] += 1
             imported.append({

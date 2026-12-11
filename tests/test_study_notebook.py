@@ -298,8 +298,8 @@ def test_providers_50mb_raw_upload_mock_quiz_profile_and_handwriting_latex(tmp_p
         prov = client.get("/api/study/providers")
         assert prov.status_code == 200
         pdata = prov.json()
-        assert pdata["max_upload_mb"] == 50
-        assert pdata["max_pdf_pages"] == 300
+        assert pdata["max_upload_mb"] == 250
+        assert pdata["max_pdf_pages"] == 1200
         assert "test-gemini-secret" not in prov.text and "test-openai-secret" not in prov.text
         by_id = {p["id"]: p for p in pdata["providers"]}
         assert by_id["gemini"]["server_configured"] is True
@@ -500,6 +500,62 @@ def test_local_latex_pipeline_long_page_range_and_safe_compiler(tmp_path):
             assert comp.status_code == 200, comp.text
             cdata = comp.json()
             assert cdata["ok"] is True and cdata["pdf_bytes_len"] > 1000 and cdata["pdf_base64"]
+
+
+        # Verify scanned PDF with real PDF bookmarks splits cleanly by chapters & supports material_id zero-reupload LaTeX!
+        with pymupdf.open() as scanned_doc:
+            for _ in range(10):
+                scanned_doc.new_page()
+            scanned_doc.set_toc([
+                [1, "封面", 1],
+                [1, "第一章 实数集与函数", 2],
+                [2, "§1 实数", 2],
+                [2, "§2 数集·确界原理", 4],
+                [1, "第二章 数列极限", 6],
+                [2, "§1 数列极限概念", 6],
+            ])
+            scanned_bytes = scanned_doc.tobytes()
+
+        up_scan = client.post(
+            f"/api/study/courses/{wid}/materials/upload-raw",
+            content=scanned_bytes,
+            headers={
+                "Content-Type": "application/octet-stream",
+                "X-Filename": "数学分析_第五版_上册.pdf".encode("utf-8").decode("latin1") if False else "MathAnalysis_Vol1.pdf",
+                "X-Auto-Classify": "true",
+                "X-Auto-Split": "true",
+            },
+        )
+        assert up_scan.status_code == 200, up_scan.text
+        scan_data = up_scan.json()
+        assert scan_data["created_count"] == 2  # Chapter 1 & Chapter 2 from real PDF bookmarks!
+        assert scan_data["by_kind"]["textbook"] == 2
+        ch1_id = scan_data["imported"][0]["material_id"]
+
+        # Inspect directly by material_id (zero re-upload!)
+        mat_plan = client.post(
+            f"/api/study/courses/{wid}/handwriting/inspect",
+            json={"material_id": ch1_id, "pages": "all", "mode": "local", "segment_pages": 10},
+        )
+        assert mat_plan.status_code == 200, mat_plan.text
+        assert mat_plan.json()["selected_pages"] == [2, 3, 4, 5]
+
+        # Verify Chinese + Math LaTeX compiles cleanly locally via xelatex(SimSun)!
+        if caps["tex_compiler_available"]:
+            zh_tex = (
+                "\\documentclass[11pt]{article}\n"
+                "\\usepackage{amsmath, amssymb}\n"
+                "\\begin{document}\n"
+                "\\section*{第一章 实数集与函数}\n"
+                "有理数可以表示为 $r = \\frac{p}{q}$ ($p, q \\in \\mathbb{Z}, q \\neq 0$)。\n"
+                "\\end{document}\n"
+            )
+            zh_comp = client.post(
+                f"/api/study/courses/{wid}/handwriting/compile-pdf",
+                json={"latex": zh_tex},
+            )
+            assert zh_comp.status_code == 200, zh_comp.text
+            assert zh_comp.json()["ok"] is True and zh_comp.json()["pdf_bytes_len"] > 1000
 
 
 def test_workbench_static_assets_and_js_syntax():

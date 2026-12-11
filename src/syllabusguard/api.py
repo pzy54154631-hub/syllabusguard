@@ -516,7 +516,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
 
     @app.post("/api/study/courses/{workspace_id}/materials/upload-raw")
     async def study_upload_raw_material(workspace_id: str, request: Request):
-        """Native binary upload (up to 50 MB, zero base64 overhead) with auto-split & auto-classify."""
+        """Native binary upload (up to 250 MB, zero base64 overhead) with auto-split & auto-classify."""
         if store.workspaces.get_workspace(workspace_id) is None:
             raise service.NotFound("Unknown course workspace.")
         from urllib.parse import unquote
@@ -533,8 +533,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
                 raise PayloadTooLarge(f"File exceeds the {study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024)} MB limit.")
             chunks.append(chunk)
         raw = b"".join(chunks)
-        import base64 as _b64
-        items = [{"filename": fname, "content_base64": _b64.b64encode(raw).decode("ascii")}]
+        items = [{"filename": fname, "raw_bytes": raw}]
         try:
             report = await run_in_threadpool(
                 study_notebook.ingest_batch_files,
@@ -708,15 +707,37 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         return {"deleted": quiz_id, "snapshot": _course_snapshot(workspace_id)}
 
+    def _resolve_handwriting_source(workspace_id: str, body) -> tuple[str, bytes, str | None]:
+        """Resolve PDF/image bytes either from an already-uploaded material_id (zero re-upload!) or base64 upload."""
+        if body.material_id:
+            mat = store.workspaces.get_material(body.material_id)
+            if not mat or mat["workspace_id"] != workspace_id:
+                raise service.NotFound("Referenced material not found.")
+            pdf_path = mat.get("source_pdf_path")
+            if not pdf_path or not Path(pdf_path).is_file():
+                raise InvalidRequest("This material does not have a cached PDF file on disk.")
+            default_pages = (
+                f"{mat['page_start']}-{mat['page_end']}"
+                if (mat.get("page_start") and mat.get("page_end") and (body.pages in ("", "all", None)))
+                else body.pages
+            )
+            return mat.get("filename") or f"{mat['title']}.pdf", Path(pdf_path).read_bytes(), default_pages
+        if not body.content_base64 or not body.filename:
+            raise InvalidRequest("Provide either a file upload or select an existing PDF material.")
+        try:
+            return body.filename, study_notebook.decode_base64_file(body.content_base64), body.pages
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+
     @app.post("/api/study/courses/{workspace_id}/handwriting/inspect")
     async def study_handwriting_inspect(workspace_id: str, body: HandwritingInspectRequest):
         if store.workspaces.get_workspace(workspace_id) is None:
             raise service.NotFound("Unknown course workspace.")
+        fname, raw, eff_pages = _resolve_handwriting_source(workspace_id, body)
         try:
-            raw = study_notebook.decode_base64_file(body.content_base64)
             return await run_in_threadpool(
                 study_advanced.inspect_handwriting_file,
-                body.filename, raw, pages_spec=body.pages, mode=body.mode,
+                fname, raw, pages_spec=eff_pages or "all", mode=body.mode,
                 segment_pages=body.segment_pages,
             )
         except ValueError as exc:
@@ -726,10 +747,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
     async def study_handwriting_to_latex(workspace_id: str, request: Request, body: HandwritingLatexRequest):
         if store.workspaces.get_workspace(workspace_id) is None:
             raise service.NotFound("Unknown course workspace.")
-        try:
-            raw = study_notebook.decode_base64_file(body.content_base64)
-        except ValueError as exc:
-            raise InvalidRequest(str(exc)) from None
+        fname, raw, eff_pages = _resolve_handwriting_source(workspace_id, body)
         vision_clients = [] if body.mode == "local" else llm_client.list_vision_clients(
             request.headers,
             primary_provider=body.provider_id, primary_model=body.model,
@@ -739,7 +757,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             result = await run_in_threadpool(
                 study_advanced.convert_handwriting_to_latex,
                 store.workspaces, workspace_id,
-                filename=body.filename, raw_bytes=raw, pages_spec=body.pages, mode=body.mode,
+                filename=fname, raw_bytes=raw, pages_spec=eff_pages or "all", mode=body.mode,
                 auto_split_large=body.auto_split_large, segment_pages=body.segment_pages,
                 vision_clients=vision_clients, save_to_materials=body.save_to_materials,
                 title=body.title, ui_language=body.ui_language,

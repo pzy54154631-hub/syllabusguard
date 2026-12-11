@@ -347,7 +347,7 @@ def _reconcile_local_ocr_lines(rapid_lines: list[dict], win_lines: list[str],
                                embedded_lines: list[str], course_terms: list[str]) -> tuple[list[str], list[str]]:
     """Cross-check local OCR parties (PyMuPDF embedded text + RapidOCR + Windows OCR) + course notation."""
     notes: list[str] = []
-    if embedded_lines and sum(len(x) for x in embedded_lines) >= 80:
+    if embedded_lines and sum(len(x) for x in embedded_lines) >= 220:
         notes.append(f"本地 PDF 文本层结构完整（{len(embedded_lines)} 行），优先保留原生数学字符，并结合本地 OCR 复核。")
         if rapid_lines:
             low_conf = [ln for ln in rapid_lines if ln["score"] < 0.72]
@@ -409,6 +409,14 @@ def _reconcile_local_ocr_lines(rapid_lines: list[dict], win_lines: list[str],
     return merged, notes
 
 
+def _default_cjk_font() -> str:
+    if os.name == "nt":
+        return "SimSun"
+    if Path("/System/Library/Fonts").is_dir():
+        return "Songti SC"
+    return "Noto Serif CJK SC"
+
+
 def _assemble_latex_document(title: str, page_blocks: list[tuple[int, list[str]]], *,
                              has_cjk: bool = False) -> tuple[str, str]:
     """Assemble clean, compilable LaTeX (.tex) + concise Markdown summary from reconciled lines."""
@@ -419,6 +427,7 @@ def _assemble_latex_document(title: str, page_blocks: list[tuple[int, list[str]]
     ]
     if has_cjk:
         doc_lines.append(r"\usepackage{xeCJK}")
+        doc_lines.append(f"\\setCJKmainfont{{{_default_cjk_font()}}}")
     doc_lines.extend([
         r"\newtheorem{theorem}{Theorem}",
         r"\newtheorem{lemma}{Lemma}",
@@ -519,7 +528,7 @@ def run_local_handwriting_to_latex(store, workspace_id: str, *, filename: str, r
         if rapid_lines:
             rapid_used = True
 
-        win_lines = _ocr_windows_native(png_bytes) if (not emb_lines or len(emb_lines) < 4) else []
+        win_lines = _ocr_windows_native(png_bytes) if (sum(len(x) for x in emb_lines) < 220) else []
         if win_lines:
             win_used = True
 
@@ -658,13 +667,25 @@ def compile_latex_locally(latex_source: str) -> dict:
     if needs_xe and xelatex_path:
         xe_src = src
         if "xeCJK" not in xe_src:
-            xe_src = re.sub(r"(\\documentclass[^\n]*\n)", r"\1\\usepackage{xeCJK}\n", xe_src, count=1)
-        res = _run_once("xelatex", xelatex_path, xe_src, timeout_s=20)
+            xe_src = re.sub(
+                r"(\\documentclass[^\n]*\n)",
+                f"\\1\\\\usepackage{{xeCJK}}\n\\\\setCJKmainfont{{{_default_cjk_font()}}}\n",
+                xe_src,
+                count=1,
+            )
+        elif "setCJKmainfont" not in xe_src:
+            xe_src = re.sub(
+                r"(\\usepackage(?:\[[^\]]*\])?\{xeCJK\}\s*\n?)",
+                f"\\1\\\\setCJKmainfont{{{_default_cjk_font()}}}\n",
+                xe_src,
+                count=1,
+            )
+        res = _run_once("xelatex", xelatex_path, xe_src, timeout_s=25)
         if res["ok"] or not pdflatex_path:
             return res
-        # Graceful fallback to fast pdflatex if xelatex stalls on Windows font cache
+        # Graceful fallback to fast pdflatex if xelatex stalls on missing system font
         fb = _run_once("pdflatex", pdflatex_path, _strip_non_ascii_for_pdflatex(src), timeout_s=20)
-        fb["log_excerpt"] = "xelatex 超时已自动回退快速 pdflatex 编译：" + fb["log_excerpt"]
+        fb["log_excerpt"] = "xelatex 编译未完成，已自动回退快速 pdflatex 编译：" + fb["log_excerpt"]
         return fb
 
     if pdflatex_path:

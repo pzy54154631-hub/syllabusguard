@@ -720,6 +720,7 @@ def stitch_latex_segments(title: str, segments: list[dict]) -> str:
     ]
     if has_cjk:
         header.append(r"\usepackage{xeCJK}")
+        header.append(f"\\setCJKmainfont{{{local_latex._default_cjk_font()}}}")
     header.extend([
         r"\newtheorem{theorem}{Theorem}",
         r"\newtheorem{lemma}{Lemma}",
@@ -837,14 +838,40 @@ def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw
                 local_chunks.append(f"[Local RapidOCR p.{img['page']}]\n{txt[:1400]}")
         local_ocr_preview = "\n\n".join(local_chunks)
 
-    # Party C: Pull notation & theorem grounding from already uploaded course materials (TypedNotes/Textbook/Handouts)
+    # Party C: Pull notation & theorem grounding from uploaded course materials (plus on-demand OCR of matching scanned textbook page!)
     materials = store.list_materials(workspace_id, include_text=True)
     stem_title = (title or Path(filename).stem.replace("_", " ")).strip() or "Handwritten Notes"
-    ref_chunks = study_notebook.retrieve_material_context(materials, f"{stem_title} {embedded_text[:300]}", top_k=4)
-    course_ref_text = "\n\n".join(
-        f"[{c['title']} · {c.get('location') or c['kind']}]\n{c['excerpt'][:700]}"
-        for c in ref_chunks
-    )
+    ref_query = f"{stem_title} {embedded_text[:300]} {local_ocr_preview[:300]}"
+    ref_chunks = study_notebook.retrieve_material_context(materials, ref_query, top_k=4)
+    # If a matched textbook chapter is a scanned bookmarked PDF with cached source_pdf_path, OCR 1 matching page on demand!
+    mat_by_id = {m["material_id"]: m for m in materials}
+    hydrated_blocks = []
+    ocr_budget = 2
+    for c in ref_chunks:
+        excerpt = c["excerpt"][:700]
+        mat = mat_by_id.get(c["material_id"])
+        if ocr_budget > 0 and mat and mat.get("source_pdf_path") and Path(mat["source_pdf_path"]).is_file() and "章节目录（PDF 书签）" in excerpt:
+            p_pick = mat.get("page_start") or 1
+            # Match a specific § subsection page if keywords overlap!
+            q_toks = study_notebook._tokens(ref_query)
+            for line in excerpt.splitlines():
+                m_sub = re.search(r"-\s*(.+?)\s*\(p\.(\d+)\)", line)
+                if m_sub and (q_toks & study_notebook._tokens(m_sub.group(1))):
+                    p_pick = int(m_sub.group(2))
+                    break
+            try:
+                import pymupdf
+                with pymupdf.open(mat["source_pdf_path"]) as ref_doc:
+                    if 1 <= p_pick <= ref_doc.page_count:
+                        pix = ref_doc[p_pick - 1].get_pixmap(dpi=135, alpha=False)
+                        _, otxt = local_latex._ocr_rapidocr(pix.tobytes("png"))
+                        if otxt and otxt.strip():
+                            excerpt = f"{excerpt}\n[教材原文摘录 p.{p_pick}]\n{otxt.strip()[:900]}"
+                            ocr_budget -= 1
+            except Exception:
+                pass
+        hydrated_blocks.append(f"[{c['title']} · {c.get('location') or c['kind']}]\n{excerpt}")
+    course_ref_text = "\n\n".join(hydrated_blocks)
     ref_sources = [f"{c['title']} ({c.get('location') or c['kind']})" for c in ref_chunks]
 
     clients = list(vision_clients or [])
@@ -918,7 +945,8 @@ def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw
         reconcile_prompt = (
             "You are a senior mathematical editor reconciling handwritten lecture transcriptions into a clean, compilable LaTeX document.\n"
             f"Compare the transcription draft(s) carefully against each other AND against the uploaded course reference materials below.\n"
-            "Fix symbol misreads (e.g., handwritten μ vs u, ∇ vs Δ, L vs ℓ, ≤ vs ⪯, x_k vs x_i), unify notation, and produce:\n"
+            "Fix symbol misreads (e.g., handwritten μ vs u, ∇ vs Δ, L vs ℓ, ≤ vs ⪯, x_k vs x_i, p/q ∈ ℚ, sup/inf), unify notation, and produce:\n"
+            "IMPORTANT: If the document contains Chinese text, include `\\usepackage{xeCJK}` and `\\setCJKmainfont{SimSun}` right after `\\documentclass[11pt]{article}` so it compiles cleanly.\n"
             "Return STRICT JSON ONLY:\n"
             '{"latex": "complete compilable LaTeX document starting with \\\\documentclass[11pt]{article} ... \\\\end{document}", '
             '"comparison_notes": ["bullet 1 explaining a discrepancy/fix resolved via cross-checking", "bullet 2..."], '

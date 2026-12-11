@@ -18,6 +18,10 @@ class WorkspaceStore:
         if str(db_path) != ":memory:":
             db_path = Path(db_path).expanduser()
             db_path.parent.mkdir(parents=True, exist_ok=True)
+            self.blob_dir = db_path.parent / (db_path.stem + "_blobs")
+            self.blob_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            self.blob_dir = None
         self._db = sqlite3.connect(str(db_path), check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys=ON")
@@ -53,7 +57,8 @@ class WorkspaceStore:
                 kind TEXT NOT NULL, title TEXT NOT NULL, filename TEXT,
                 content_text TEXT NOT NULL, topics_json TEXT NOT NULL,
                 char_count INTEGER NOT NULL DEFAULT 0, page_count INTEGER NOT NULL DEFAULT 1,
-                created_at TEXT NOT NULL);
+                created_at TEXT NOT NULL,
+                source_pdf_path TEXT, page_start INTEGER, page_end INTEGER);
             CREATE INDEX IF NOT EXISTS materials_by_workspace ON course_materials(workspace_id, created_at);
             CREATE TABLE IF NOT EXISTS assessment_records (
                 record_id TEXT PRIMARY KEY,
@@ -107,6 +112,11 @@ class WorkspaceStore:
                 submitted_at TEXT);
             CREATE INDEX IF NOT EXISTS quizzes_by_workspace ON mock_quizzes(workspace_id, created_at);
         """)
+        # Forward-compatible migration for existing SQLite files created before PDF caching columns.
+        existing_cols = {row[1] for row in self._db.execute("PRAGMA table_info(course_materials)")}
+        for col_name, col_def in (("source_pdf_path", "TEXT"), ("page_start", "INTEGER"), ("page_end", "INTEGER")):
+            if col_name not in existing_cols:
+                self._db.execute(f"ALTER TABLE course_materials ADD COLUMN {col_name} {col_def}")
 
     @contextmanager
     def transaction(self):
@@ -243,15 +253,29 @@ class WorkspaceStore:
                 FROM workspaces w ORDER BY updated_at DESC, workspace_id LIMIT ?""", (max(0, limit),))
             return [dict(row, source_confirmed=bool(row["source_confirmed"])) for row in rows]
 
-    def add_material(self, workspace_id, *, kind, title, content_text, filename=None, topics=None, page_count=1):
+    def save_pdf_blob(self, workspace_id: str, filename: str, raw_bytes: bytes) -> str | None:
+        """Persist an uploaded PDF on disk alongside SQLite so large books don't need re-uploading."""
+        if self.blob_dir is None:
+            return None
+        ws_dir = self.blob_dir / workspace_id
+        ws_dir.mkdir(parents=True, exist_ok=True)
+        safe_ext = Path(filename or "doc.pdf").suffix.lower() or ".pdf"
+        blob_path = ws_dir / f"{uuid4().hex}{safe_ext}"
+        blob_path.write_bytes(raw_bytes)
+        return str(blob_path)
+
+    def add_material(self, workspace_id, *, kind, title, content_text, filename=None, topics=None,
+                     page_count=1, source_pdf_path=None, page_start=None, page_end=None):
         mid, now = uuid4().hex, _now()
         topics_list = list(topics or [])
         with self.transaction() as db:
             db.execute("""INSERT INTO course_materials
-                (material_id,workspace_id,kind,title,filename,content_text,topics_json,char_count,page_count,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (material_id,workspace_id,kind,title,filename,content_text,topics_json,char_count,
+                 page_count,created_at,source_pdf_path,page_start,page_end)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (mid, workspace_id, kind, title, filename, content_text,
-                 json.dumps(topics_list, ensure_ascii=False), len(content_text), max(1, int(page_count)), now))
+                 json.dumps(topics_list, ensure_ascii=False), len(content_text), max(1, int(page_count)),
+                 now, source_pdf_path, page_start, page_end))
             db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
         return self.get_material(mid)
 
@@ -262,12 +286,15 @@ class WorkspaceStore:
                 return None
             out = dict(row)
             out["topics"] = json.loads(out.pop("topics_json"))
+            out["has_source_pdf"] = bool(out.get("source_pdf_path") and Path(out["source_pdf_path"]).is_file())
             return out
 
     def list_materials(self, workspace_id, *, include_text=False):
-        cols = ("material_id,workspace_id,kind,title,filename,content_text,topics_json,char_count,page_count,created_at"
+        cols = ("material_id,workspace_id,kind,title,filename,content_text,topics_json,char_count,"
+                "page_count,created_at,source_pdf_path,page_start,page_end"
                 if include_text else
-                "material_id,workspace_id,kind,title,filename,topics_json,char_count,page_count,created_at")
+                "material_id,workspace_id,kind,title,filename,topics_json,char_count,"
+                "page_count,created_at,source_pdf_path,page_start,page_end")
         with self.lock:
             rows = self._db.execute(f"SELECT {cols} FROM course_materials WHERE workspace_id=? ORDER BY created_at DESC",
                                     (workspace_id,))
@@ -275,6 +302,10 @@ class WorkspaceStore:
             for row in rows:
                 d = dict(row)
                 d["topics"] = json.loads(d.pop("topics_json"))
+                pdf_p = d.get("source_pdf_path")
+                d["has_source_pdf"] = bool(pdf_p and Path(pdf_p).is_file())
+                if not include_text:
+                    d.pop("source_pdf_path", None)  # Keep absolute host path internal
                 items.append(d)
             return items
 

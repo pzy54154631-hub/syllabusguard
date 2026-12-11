@@ -34,8 +34,8 @@
       kindHomework: "作业/实验",
       kindExam: "考试/真题",
       autoSplitLabel: "自动拆分大文档 / 作业合集（如 HW1-2 拆开、长教材按章拆分）",
-      dropTitle: "拖入一大堆文件 / 文件夹 / ZIP（最大 50 MB）",
-      dropHint: "支持 .pdf (300页) / .pptx / .md / .txt / .zip，自动拆分章节并识别大纲、教材、讲义、作业与考试",
+      dropTitle: "拖入一大堆文件 / 文件夹 / ZIP（最大 250 MB）",
+      dropHint: "支持 .pdf (1200页/含扫描版书签教材按章拆分) / .pptx / .md / .txt / .zip，自动拆分并识别分类",
       pasteToggle: "或直接粘贴讲义 / 大纲文字",
       pasteTitlePh: "资料标题（如：第3周老师讲义）",
       pasteBodyPh: "粘贴大纲、教材段落或老师笔记内容…",
@@ -145,8 +145,8 @@
       kindHomework: "Homework / Lab",
       kindExam: "Exam / Quiz",
       autoSplitLabel: "Auto-split multi-chapter docs & combined HW packs (e.g., HW1–2)",
-      dropTitle: "Drop multiple files / folder / .zip (up to 50 MB)",
-      dropHint: "Supports .pdf (300p) / .pptx / .md / .txt / .zip — auto-splits & sorts into Syllabus, Textbook, Notes, PPT, HW & Exams",
+      dropTitle: "Drop multiple files / folder / .zip (up to 250 MB)",
+      dropHint: "Supports .pdf (1200p incl. bookmarked scanned textbooks) / .pptx / .md / .txt / .zip — auto-splits & classifies",
       pasteToggle: "Or paste lecture notes / syllabus text",
       pasteTitlePh: "Material title (e.g., Week 3 Lecture Notes)",
       pasteBodyPh: "Paste syllabus, textbook excerpt, or teacher notes…",
@@ -262,6 +262,7 @@
     hwResult: null,
     hwFile: null,
     hwFileB64: null,
+    hwMaterialId: "",
     hwInspect: null,
     hwPages: "all",
     hwAutoSplit: true,
@@ -281,7 +282,7 @@
     localLatex: null,
     customVault: {}, // provider_id -> { base_url, model, api_key }
     selectedModelKey: "", // "provider_id::model" or "offline"
-    maxUploadMb: 50,
+    maxUploadMb: 250,
     serverModel: null,
     busyChat: false,
     busyNote: false,
@@ -1040,6 +1041,9 @@
     state.lastQuizFeedback = null;
     state.hwResult = null;
     state.hwFile = null;
+    state.hwFileB64 = null;
+    state.hwMaterialId = "";
+    state.hwInspect = null;
     state.editingProfileDoc = false;
     try { localStorage.setItem(ACTIVE_COURSE_KEY, workspaceId); } catch { /* ignore */ }
     state.snapshot = await api(`/api/study/courses/${workspaceId}`);
@@ -1281,6 +1285,16 @@
               ),
             ),
             el("div", { style: "display:flex;gap:0.2rem;flex-shrink:0;" },
+              m.has_source_pdf ? el("button", {
+                class: "sw-btn small ghost", type: "button", title: "直接转 LaTeX（免重传）", text: "✍️",
+                onclick: () => {
+                  state.hwMaterialId = m.material_id;
+                  state.hwFile = null; state.hwFileB64 = null; state.hwInspect = null; state.hwCompiledPdf = null;
+                  state.hwPages = (m.page_start && m.page_end) ? `${m.page_start}-${m.page_end}` : "all";
+                  state.activeTab = "handwriting";
+                  renderWorkbench();
+                },
+              }) : null,
               el("button", { class: "sw-btn small ghost", type: "button", text: T("preview"), onclick: () => openMaterialPreview(m.material_id) }),
               el("button", {
                 class: "sw-btn danger",
@@ -2273,17 +2287,29 @@
     );
     body.append(capStrip);
 
+    const cachedPdfMats = (state.snapshot && state.snapshot.materials || []).filter(m => m.has_source_pdf);
+    const activeMat = cachedPdfMats.find(m => m.material_id === state.hwMaterialId) || null;
+
+    async function buildSourcePayload() {
+      if (activeMat) {
+        return { material_id: activeMat.material_id };
+      }
+      if (!state.hwFile) return null;
+      if (!state.hwFileB64) {
+        const buf = await state.hwFile.arrayBuffer();
+        state.hwFileB64 = arrayBufferToBase64(buf);
+      }
+      return { filename: state.hwFile.name, content_base64: state.hwFileB64 };
+    }
+
     async function inspectHwFile() {
-      if (!state.hwFile || !state.activeId) return;
+      if ((!activeMat && !state.hwFile) || !state.activeId) return;
       try {
-        if (!state.hwFileB64) {
-          const buf = await state.hwFile.arrayBuffer();
-          state.hwFileB64 = arrayBufferToBase64(buf);
-        }
+        const src = await buildSourcePayload();
+        if (!src) return;
         const plan = await api(`/api/study/courses/${state.activeId}/handwriting/inspect`, {
           body: {
-            filename: state.hwFile.name,
-            content_base64: state.hwFileB64,
+            ...src,
             pages: state.hwPages || "all",
             mode: state.hwMode,
             segment_pages: state.hwSegmentPages,
@@ -2292,6 +2318,11 @@
         state.hwInspect = plan;
         renderWorkbench();
       } catch { /* ignore preview errors */ }
+    }
+
+    // Auto-inspect immediately when jumping from sidebar ✍️ button
+    if (activeMat && !state.hwInspect && !state.busyHw) {
+      setTimeout(() => inspectHwFile(), 0);
     }
 
     function stitchLatexClient(title, segs) {
@@ -2308,7 +2339,7 @@
         "\\documentclass[11pt]{article}",
         "\\usepackage{amsmath, amssymb, amsthm}",
         "\\usepackage[margin=1in]{geometry}",
-        ...(needsXe ? ["\\usepackage{xeCJK}"] : []),
+        ...(needsXe ? ["\\usepackage{xeCJK}", "\\setCJKmainfont{SimSun}"] : []),
         "\\newtheorem{theorem}{Theorem}",
         "\\newtheorem{lemma}{Lemma}",
         "\\newtheorem{definition}{Definition}",
@@ -2340,6 +2371,42 @@
     }
     body.append(modePills);
 
+    // Material Picker: directly convert ANY already-uploaded PDF in the library without re-uploading 50-250 MB!
+    let matPickerRow = null;
+    if (cachedPdfMats.length) {
+      const matSel = el("select", {
+        class: "sw-select", id: "sw-hw-material-select", style: "flex:1;",
+        onchange: (e) => {
+          const mid = e.target.value;
+          state.hwMaterialId = mid;
+          if (mid) {
+            state.hwFile = null; state.hwFileB64 = null;
+            const picked = cachedPdfMats.find(x => x.material_id === mid);
+            if (picked && picked.page_start && picked.page_end) {
+              state.hwPages = `${picked.page_start}-${picked.page_end}`;
+            } else {
+              state.hwPages = "all";
+            }
+          }
+          state.hwInspect = null; state.hwCompiledPdf = null; state.hwActiveSegmentIdx = -1;
+          renderWorkbench();
+          if (mid) inspectHwFile();
+        },
+      }, el("option", { value: "", text: "— 或从下方直接拖入新的 PDF / 手写照片 —" }));
+      for (const m of cachedPdfMats) {
+        const span = (m.page_start && m.page_end) ? ` (p.${m.page_start}-${m.page_end})` : ` (${m.page_count}p)`;
+        matSel.append(el("option", {
+          value: m.material_id,
+          text: `📚 ${m.title}${span}`,
+          selected: m.material_id === state.hwMaterialId,
+        }));
+      }
+      matPickerRow = el("div", { class: "sw-note-toolbar", style: "margin-bottom:0.55rem;" },
+        el("span", { style: "font-size:0.82rem;font-weight:600;color:var(--accent);", text: "免重传大文件 · 直接选已上传 PDF:" }),
+        matSel,
+      );
+    }
+
     const fileIn = el("input", {
       type: "file", id: "sw-hw-file",
       accept: ".pdf,.png,.jpg,.jpeg,.webp",
@@ -2347,7 +2414,7 @@
       onchange: (e) => {
         const f = e.target.files && e.target.files[0];
         if (f) {
-          state.hwFile = f; state.hwFileB64 = null; state.hwInspect = null;
+          state.hwFile = f; state.hwFileB64 = null; state.hwMaterialId = ""; state.hwInspect = null;
           state.hwCompiledPdf = null; state.hwActiveSegmentIdx = -1;
           renderWorkbench();
           inspectHwFile();
@@ -2365,18 +2432,22 @@
         dropBox.classList.remove("dragging");
         const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
         if (f) {
-          state.hwFile = f; state.hwFileB64 = null; state.hwInspect = null;
+          state.hwFile = f; state.hwFileB64 = null; state.hwMaterialId = ""; state.hwInspect = null;
           state.hwCompiledPdf = null; state.hwActiveSegmentIdx = -1;
           renderWorkbench();
           inspectHwFile();
         }
       },
     },
-      el("strong", { text: state.hwFile ? `✅ 已选择：${state.hwFile.name} (${(state.hwFile.size / 1024 / 1024).toFixed(2)} MB)` : "✍️ 拖入老师手写笔记 / 大型教材 PDF 或黑板照片 (.pdf / .png / .jpg / .webp，最大 50 MB)" }),
+      el("strong", {
+        text: activeMat
+          ? `✅ 已直连资料库 PDF：${activeMat.title}（免重传）`
+          : (state.hwFile ? `✅ 已选择：${state.hwFile.name} (${(state.hwFile.size / 1024 / 1024).toFixed(2)} MB)` : "✍️ 拖入老师手写笔记 / 大型教材 PDF 或黑板照片 (.pdf / .png / .jpg / .webp，最大 250 MB)"),
+      }),
       el("span", {
         text: state.hwMode === "local"
           ? "纯本机 CPU 运行（最多 200 页）：大型 PDF 自动先按页段拆分，再逐段本地 OCR 转 LaTeX 并合并总稿"
-          : "云端/混合多方比对（最多 120 页）：大型 PDF 自动先拆分为多段逐段识图防截断，再无缝合并为完整可编译 LaTeX",
+          : "云端/混合多方比对（最多 120 页）：大型 PDF 自动先拆分为多段逐段识图防截断，同时自动对照已上传扫描教材书签页校对符号",
       }),
     );
 
@@ -2495,13 +2566,13 @@
     const saveCb = el("input", { type: "checkbox", id: "sw-hw-save-mat", checked: true });
     const runBtn = el("button", {
       class: "sw-btn primary", type: "button", id: "sw-hw-run",
-      disabled: state.busyHw || !state.hwFile,
+      disabled: state.busyHw || (!state.hwFile && !activeMat),
       text: state.busyHw
         ? (state.hwProgressText || (state.hwMode === "local" ? "正在本机 CPU 识图并生成 LaTeX…" : "正在多方识图比对并生成 LaTeX…"))
         : (state.hwMode === "local" ? "🖥️ 100% 本地离线转 LaTeX" : "✨ 多方交叉比对并转为 LaTeX"),
       onclick: async () => {
-        if (!state.hwFile || state.busyHw) return;
-        if (state.hwFile.size > state.maxUploadMb * 1024 * 1024) {
+        if ((!state.hwFile && !activeMat) || state.busyHw) return;
+        if (!activeMat && state.hwFile && state.hwFile.size > state.maxUploadMb * 1024 * 1024) {
           statusLine.className = "sw-status err";
           statusLine.textContent = `文件超过 ${state.maxUploadMb} MB 限制`;
           return;
@@ -2512,11 +2583,8 @@
         state.hwProgressText = "正在检测页数并制定拆分计划…";
         renderWorkbench();
         try {
-          if (!state.hwFileB64) {
-            const buf = await state.hwFile.arrayBuffer();
-            state.hwFileB64 = arrayBufferToBase64(buf);
-          }
-          const b64 = state.hwFileB64;
+          const srcPayload = await buildSourcePayload();
+          const displayName = activeMat ? activeMat.title : state.hwFile.name;
           const priChoice = visionChoices.find(c => c.provider_id === state.hwPriVendor && c.model === state.hwPriModel) || currentModelChoice();
           const secChoice = visionChoices.find(c => c.provider_id === state.hwSecVendor && c.model === state.hwSecModel) || null;
           const headers = state.hwMode === "local" ? { "X-LLM-Mode": "offline" } : (priChoice ? llmHeadersForChoice(priChoice) : llmHeaders());
@@ -2525,11 +2593,9 @@
             ...(state.hwMode !== "local" && secChoice && secChoice.source === "server" ? { secondary_provider_id: secChoice.provider_id, secondary_model: secChoice.model } : {}),
           };
 
-          // Always inspect first so large PDFs run segment-by-segment with live progress & zero HTTP timeout!
           const plan = await api(`/api/study/courses/${state.activeId}/handwriting/inspect`, {
             body: {
-              filename: state.hwFile.name,
-              content_base64: b64,
+              ...srcPayload,
               pages: (pagesIn.value || state.hwPages || "all").trim(),
               mode: state.hwMode,
               segment_pages: state.hwSegmentPages,
@@ -2544,7 +2610,7 @@
             const allRefs = [];
             const allSummaries = [];
             let lastSnap = null;
-            const stemTitle = state.hwFile.name.replace(/\.[^.]+$/, "").replace(/_/g, " ");
+            const stemTitle = displayName.replace(/\.[^.]+$/, "").replace(/_/g, " ");
 
             for (let i = 0; i < plan.segments.length; i++) {
               const seg = plan.segments[i];
@@ -2553,8 +2619,7 @@
               const partRes = await api(`/api/study/courses/${state.activeId}/handwriting/to-latex`, {
                 headers,
                 body: {
-                  filename: state.hwFile.name,
-                  content_base64: b64,
+                  ...srcPayload,
                   pages: seg.pages_spec,
                   mode: state.hwMode,
                   auto_split_large: false,
@@ -2581,7 +2646,7 @@
             state.hwProgressText = "";
             state.hwResult = {
               mode: state.hwMode,
-              filename: state.hwFile.name,
+              filename: displayName,
               pages_processed: plan.selected_pages,
               was_split: true,
               segment_count: segResults.length,
@@ -2600,8 +2665,7 @@
             const res = await api(`/api/study/courses/${state.activeId}/handwriting/to-latex`, {
               headers,
               body: {
-                filename: state.hwFile.name,
-                content_base64: b64,
+                ...srcPayload,
                 pages: (pagesIn.value || state.hwPages || "all").trim(),
                 mode: state.hwMode,
                 auto_split_large: false,
@@ -2626,6 +2690,7 @@
       },
     });
 
+    if (matPickerRow) body.append(matPickerRow);
     body.append(
       fileIn, dropBox,
       el("div", { class: "sw-note-toolbar", style: "margin-top:0.65rem;" },
