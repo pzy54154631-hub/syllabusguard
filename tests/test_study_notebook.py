@@ -557,13 +557,27 @@ def test_local_latex_pipeline_long_page_range_and_safe_compiler(tmp_path):
             assert zh_comp.status_code == 200, zh_comp.text
             assert zh_comp.json()["ok"] is True and zh_comp.json()["pdf_bytes_len"] > 1000
 
+            # Body-only snippet with theorem/proof (no preamble) should auto-wrap and compile cleanly!
+            snippet_comp = client.post(
+                f"/api/study/courses/{wid}/handwriting/compile-pdf",
+                json={"latex": "```latex\n\\begin{theorem}设 $A, B \\subseteq \\mathbb{R}$ 有上界，则 $\\sup(A+B) = \\sup A + \\sup B$。\\end{theorem}\n\\begin{proof}由上界定义即得。\\end{proof}\n```"},
+            )
+            assert snippet_comp.status_code == 200, snippet_comp.text
+            assert snippet_comp.json()["ok"] is True and snippet_comp.json()["pdf_bytes_len"] > 1000
+
 
 def test_workbench_static_assets_and_js_syntax():
     with TestClient(create_app(db_path=":memory:")) as client:
-        for path in ("/study_workbench.js", "/study_workbench.css"):
+        for path in (
+            "/study_workbench.js",
+            "/study_workbench.css",
+            "/vendor/katex/katex.min.js",
+            "/vendor/katex/katex.min.css",
+        ):
             r = client.get(path)
-            assert r.status_code == 200
-        assert "study_workbench.js" in client.get("/").text
+            assert r.status_code == 200, path
+        html = client.get("/").text
+        assert "study_workbench.js" in html and "vendor/katex/katex.min.js" in html and "vendor/katex/katex.min.css" in html
     node = shutil.which("node")
     if node:
         res = subprocess.run([node, "--check", str(ROOT / "web/study_workbench.js")],

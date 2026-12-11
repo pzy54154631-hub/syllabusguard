@@ -577,7 +577,7 @@ def _render_handwriting_images(filename: str, raw_bytes: bytes, pages_spec: str,
     if not raw_bytes:
         raise ValueError("Uploaded file is empty.")
     if len(raw_bytes) > study_notebook.MAX_MATERIAL_BYTES:
-        raise ValueError("File exceeds the 50 MB size limit.")
+        raise ValueError(f"File exceeds the {study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024)} MB size limit.")
 
     if lower.endswith(SUPPORTED_IMAGE_EXTS):
         mime = "image/png" if lower.endswith(".png") else ("image/webp" if lower.endswith(".webp") else "image/jpeg")
@@ -641,7 +641,7 @@ def inspect_handwriting_file(filename: str, raw_bytes: bytes, *, pages_spec: str
     if not raw_bytes:
         raise ValueError("Uploaded file is empty.")
     if len(raw_bytes) > study_notebook.MAX_MATERIAL_BYTES:
-        raise ValueError("File exceeds the 50 MB size limit.")
+        raise ValueError(f"File exceeds the {study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024)} MB size limit.")
     max_pages = MAX_LOCAL_HANDWRITING_PAGES if mode == "local" else MAX_HANDWRITING_PAGES
     seg_size = max(2, min(30, int(segment_pages or 10)))
 
@@ -947,6 +947,7 @@ def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw
             f"Compare the transcription draft(s) carefully against each other AND against the uploaded course reference materials below.\n"
             "Fix symbol misreads (e.g., handwritten μ vs u, ∇ vs Δ, L vs ℓ, ≤ vs ⪯, x_k vs x_i, p/q ∈ ℚ, sup/inf), unify notation, and produce:\n"
             "IMPORTANT: If the document contains Chinese text, include `\\usepackage{xeCJK}` and `\\setCJKmainfont{SimSun}` right after `\\documentclass[11pt]{article}` so it compiles cleanly.\n"
+            "IMPORTANT: In `comparison_notes` and `readable_summary`, always wrap mathematical formulas/symbols in `$...$` (inline) or `$$...$$` (display) so the web page renders them cleanly with KaTeX.\n"
             "Return STRICT JSON ONLY:\n"
             '{"latex": "complete compilable LaTeX document starting with \\\\documentclass[11pt]{article} ... \\\\end{document}", '
             '"comparison_notes": ["bullet 1 explaining a discrepancy/fix resolved via cross-checking", "bullet 2..."], '

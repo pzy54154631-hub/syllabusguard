@@ -275,6 +275,9 @@
     hwSecVendor: "",
     hwSecModel: "",
     hwCompiledPdf: null,
+    hwCompiledPdfUrl: null,
+    hwAutoCompile: true,
+    hwViewMode: "rendered", // "rendered" | "pdf" | "source"
     busyCompile: false,
     busyQuiz: false,
     busyHw: false,
@@ -446,7 +449,7 @@
       .replace(/\\text\{([^}]*)\}/g, "$1")
       .replace(/\\mathrm\{([^}]*)\}/g, "$1")
       .replace(/\\mathbf\{([^}]*)\}/g, "$1")
-      .replace(/\\mathbb\{R\}/g, "ℝ").replace(/\\mathbb\{N\}/g, "ℕ").replace(/\\mathbb\{Z\}/g, "ℤ")
+      .replace(/\\mathbb\{R\}/g, "ℝ").replace(/\\mathbb\{N\}/g, "ℕ").replace(/\\mathbb\{Z\}/g, "ℤ").replace(/\\mathbb\{Q\}/g, "ℚ")
       .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1)/($2)")
       .replace(/\\nabla\^2/g, "∇²").replace(/\\nabla/g, "∇")
       .replace(/\\partial\^2/g, "∂²").replace(/\\partial/g, "∂")
@@ -455,7 +458,8 @@
       .replace(/\\leq\b/g, "≤").replace(/\\geq\b/g, "≥").replace(/\\le\b/g, "≤").replace(/\\ge\b/g, "≥")
       .replace(/\\neq\b/g, "≠").replace(/\\approx\b/g, "≈").replace(/\\propto\b/g, "∝")
       .replace(/\\mapsto\b/g, "↦").replace(/\\iff\b/g, "⇔").replace(/\\implies\b/g, "⇒").replace(/\\to\b/g, "→")
-      .replace(/\\forall\b/g, "∀").replace(/\\exists\b/g, "∃").replace(/\\in\b/g, "∈")
+      .replace(/\\forall\b/g, "∀").replace(/\\exists\b/g, "∃").replace(/\\in\b/g, "∈").replace(/\\subseteq\b/g, "⊆")
+      .replace(/\\varepsilon\b/g, "ε").replace(/\\epsilon\b/g, "ε")
       .replace(/\\theta\b/g, "θ").replace(/\\lambda\b/g, "λ").replace(/\\alpha\b/g, "α")
       .replace(/\\beta\b/g, "β").replace(/\\sigma\b/g, "σ").replace(/\\mu\b/g, "μ")
       .replace(/\\pi\b/g, "π").replace(/\\Sigma\b/g, "Σ").replace(/\\sum\b/g, "Σ")
@@ -464,27 +468,144 @@
       .replace(/\^2\b/g, "²").replace(/\s+/g, " ").trim();
   }
 
+  function cleanTexForKatex(expr) {
+    let s = String(expr || "").trim();
+    // Strip LaTeX labels/tags that KaTeX doesn't use or can reject
+    s = s.replace(/\\label\{[^}]*\}/g, "").replace(/\\(?:nonumber|notag)\b/g, "");
+    // Normalize eqnarray to aligned for KaTeX compatibility
+    s = s.replace(/\\begin\{eqnarray\*?\}/g, "\\begin{aligned}").replace(/\\end\{eqnarray\*?\}/g, "\\end{aligned}");
+    // Unwrap equation environment since KaTeX displayMode already centers it
+    const eqWrap = s.match(/^\\begin\{equation\*?\}([\s\S]*)\\end\{equation\*?\}$/);
+    if (eqWrap) s = eqWrap[1].trim();
+    // Convert top-level align/gather to aligned/gathered so KaTeX renders smoothly in all contexts
+    s = s.replace(/\\begin\{align\*?\}/g, "\\begin{aligned}").replace(/\\end\{align\*?\}/g, "\\end{aligned}");
+    s = s.replace(/\\begin\{gather\*?\}/g, "\\begin{gathered}").replace(/\\end\{gather\*?\}/g, "\\end{gathered}");
+    s = s.replace(/\\begin\{flalign\*?\}/g, "\\begin{aligned}").replace(/\\end\{flalign\*?\}/g, "\\end{aligned}");
+    s = s.replace(/\\begin\{multline\*?\}/g, "\\begin{gathered}").replace(/\\end\{multline\*?\}/g, "\\end{gathered}");
+    return s.trim();
+  }
+
+  function renderMathNode(tex, displayMode = false) {
+    const cleaned = cleanTexForKatex(tex);
+    const holder = el(displayMode ? "div" : "span", { class: displayMode ? "sw-math-block" : "sw-math-inline" });
+    if (typeof window !== "undefined" && window.katex && typeof window.katex.render === "function") {
+      try {
+        window.katex.render(cleaned, holder, {
+          displayMode: Boolean(displayMode),
+          throwOnError: false,
+          strict: "ignore",
+          trust: false,
+          macros: {
+            "\\R": "\\mathbb{R}",
+            "\\N": "\\mathbb{N}",
+            "\\Z": "\\mathbb{Z}",
+            "\\Q": "\\mathbb{Q}",
+            "\\C": "\\mathbb{C}",
+          },
+        });
+        return holder;
+      } catch { /* fall through to prettifier */ }
+    }
+    holder.append(el("code", { text: prettifyLatex(cleaned) }));
+    return holder;
+  }
+
+  const _BARE_TEX_CMD_RE = /(?:[A-Za-z](?:_(?:\{[^{}]+\}|[A-Za-z0-9]+)|\^(?:\{[^{}]+\}|[A-Za-z0-9+-]+))?\s*(?:[=<>+\-*/]\s*)?)?\\(?:sup|inf|lim|limsup|liminf|sum|prod|int|iint|iiint|oint|frac|dfrac|tfrac|sqrt|alpha|beta|gamma|delta|varepsilon|epsilon|zeta|eta|theta|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Phi|Psi|Omega|forall|exists|in|notin|subseteq|subset|supseteq|supset|cup|cap|setminus|emptyset|leq|geq|le|ge|leqslant|geqslant|neq|ne|approx|equiv|sim|cong|propto|to|rightarrow|leftarrow|Rightarrow|Leftarrow|iff|implies|mapsto|cdot|cdots|ldots|dots|times|div|pm|mp|infty|nabla|partial|mathbb|mathcal|mathbf|mathrm|operatorname|underbrace|overbrace|overline|underline|bar|hat|tilde|vec|langle|rangle|left|right)(?![A-Za-z])(?:(?:\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\\[A-Za-z]+|[A-Za-z0-9_^{}()\[\]=<>+\-*/.,|!']|\s+(?=(?:\\[A-Za-z]+|[=<>+\-*/|]|[A-Za-z0-9_^{}(]+(?:\s*(?:\\[A-Za-z]+|[=<>+\-*/^_(])|$))))*)/g;
+
+  const _BARE_SCRIPT_MATH_RE = /(?<![A-Za-z0-9_./\\$])([A-Za-z](?:_(?:\{[^{}]+\}|[A-Za-z0-9]+)|\^(?:\{[^{}]+\}|[A-Za-z0-9+-]+))(?:\s*(?:<=|>=|!=|[=<>+\-*/])\s*[A-Za-z0-9]+(?:_(?:\{[^{}]+\}|[A-Za-z0-9]+)|\^(?:\{[^{}]+\}|[A-Za-z0-9+-]+))?)*)(?![A-Za-z0-9_.$])/g;
+
+  function appendPlainWithAutoMath(frag, plainText) {
+    if (!plainText) return;
+    // Step 1: Detect undelimited LaTeX command expressions (e.g., \sup(A+B) = \alpha + \beta, a \in (0,1))
+    const segments = [];
+    let last = 0;
+    _BARE_TEX_CMD_RE.lastIndex = 0;
+    let m;
+    while ((m = _BARE_TEX_CMD_RE.exec(plainText)) !== null) {
+      let expr = m[0];
+      let endIdx = _BARE_TEX_CMD_RE.lastIndex;
+      const trail = expr.match(/[\s.,;:!?]+$/);
+      if (trail) {
+        expr = expr.slice(0, -trail[0].length);
+        endIdx -= trail[0].length;
+      }
+      if (m.index > last) segments.push({ type: "text", val: plainText.slice(last, m.index) });
+      segments.push({ type: "math", val: expr.trim() });
+      last = endIdx;
+    }
+    if (last < plainText.length) segments.push({ type: "text", val: plainText.slice(last) });
+
+    // Step 2: Inside remaining plain text, upgrade bare subscript/superscript math like a^x, x_1 < r_1 < r_2 < x_2
+    for (const seg of segments) {
+      if (seg.type === "math") {
+        frag.append(renderMathNode(seg.val, false));
+        continue;
+      }
+      const txt = seg.val;
+      let p = 0;
+      _BARE_SCRIPT_MATH_RE.lastIndex = 0;
+      let sm;
+      while ((sm = _BARE_SCRIPT_MATH_RE.exec(txt)) !== null) {
+        if (sm.index > p) frag.append(document.createTextNode(txt.slice(p, sm.index)));
+        frag.append(renderMathNode(sm[1], false));
+        p = _BARE_SCRIPT_MATH_RE.lastIndex;
+      }
+      if (p < txt.length) frag.append(document.createTextNode(txt.slice(p)));
+    }
+  }
+
   function renderInline(text) {
     const frag = document.createDocumentFragment();
-    const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\$\$[^$]+\$\$|\$[^$\n]+\$)/g;
+    const src = String(text || "");
+    const pattern = /(`[^`\n]+`|\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)(?:\\\$|[^$\n])+?(?<!\s)\$|\*\*[^*\n]+\*\*|\*(?!\s)[^*\n]+(?<!\s)\*)/g;
     let last = 0;
     let m;
-    while ((m = pattern.exec(text)) !== null) {
-      if (m.index > last) frag.append(document.createTextNode(text.slice(last, m.index)));
+    while ((m = pattern.exec(src)) !== null) {
+      if (m.index > last) appendPlainWithAutoMath(frag, src.slice(last, m.index));
       const tok = m[0];
-      if (tok.startsWith("**")) frag.append(el("strong", { text: tok.slice(2, -2) }));
-      else if (tok.startsWith("`")) frag.append(el("code", { text: tok.slice(1, -1) }));
-      else if (tok.startsWith("$$")) frag.append(el("code", { text: prettifyLatex(tok.slice(2, -2)) }));
-      else if (tok.startsWith("$")) frag.append(el("code", { text: prettifyLatex(tok.slice(1, -1)) }));
+      if (tok.startsWith("`")) {
+        frag.append(el("code", { text: tok.slice(1, -1) }));
+      } else if (tok.startsWith("$$")) {
+        frag.append(renderMathNode(tok.slice(2, -2), true));
+      } else if (tok.startsWith("\\[")) {
+        frag.append(renderMathNode(tok.slice(2, -2), true));
+      } else if (tok.startsWith("\\(")) {
+        frag.append(renderMathNode(tok.slice(2, -2), false));
+      } else if (tok.startsWith("$")) {
+        frag.append(renderMathNode(tok.slice(1, -1), false));
+      } else if (tok.startsWith("**")) {
+        frag.append(el("strong", {}, renderInline(tok.slice(2, -2))));
+      } else if (tok.startsWith("*")) {
+        frag.append(el("em", {}, renderInline(tok.slice(1, -1))));
+      }
       last = pattern.lastIndex;
     }
-    if (last < text.length) frag.append(document.createTextNode(text.slice(last)));
+    if (last < src.length) appendPlainWithAutoMath(frag, src.slice(last));
     return frag;
   }
 
   function renderMarkdown(md) {
     const wrap = el("div", { class: "sw-md" });
-    const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+    let src = String(md || "").replace(/\r\n/g, "\n");
+    const blocks = [];
+    const stash = (node) => {
+      const idx = blocks.length;
+      blocks.push(node);
+      return `\n@@SW_BLOCK_${idx}@@\n`;
+    };
+
+    // 1. Stash fenced code blocks first (never parse math inside code fences)
+    src = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+      return stash(el("pre", { class: "sw-code-block", "data-lang": lang || "", text: code.replace(/\n$/, "") }));
+    });
+
+    // 2. Stash multi-line display math blocks ($$...$$, \[...\], \begin{align*}...\end{align*}, etc.)
+    src = src.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => stash(renderMathNode(tex, true)));
+    src = src.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => stash(renderMathNode(tex, true)));
+    src = src.replace(/\\begin\{(align\*?|equation\*?|gather\*?|multline\*?|flalign\*?|eqnarray\*?)\}([\s\S]*?)\\end\{\1\}/g,
+      (full) => stash(renderMathNode(full, true)));
+
+    const lines = src.split("\n");
     let ul = null;
     let ol = null;
     const flushLists = () => {
@@ -495,7 +616,17 @@
       const line = rawLine.trimEnd();
       const trimmed = line.trim();
       if (!trimmed) { flushLists(); continue; }
-      if (trimmed.startsWith("### ")) {
+      const bMatch = trimmed.match(/^@@SW_BLOCK_(\d+)@@$/);
+      if (bMatch) {
+        flushLists();
+        const node = blocks[Number(bMatch[1])];
+        if (node) wrap.append(node);
+        continue;
+      }
+      if (/^[-*_]{3,}$/.test(trimmed)) {
+        flushLists();
+        wrap.append(el("hr", { style: "border:0;border-top:1px solid var(--rule);margin:0.65rem 0;" }));
+      } else if (trimmed.startsWith("### ")) {
         flushLists();
         wrap.append(el("h3", {}, renderInline(trimmed.slice(4))));
       } else if (trimmed.startsWith("## ")) {
@@ -522,6 +653,191 @@
     }
     flushLists();
     return wrap;
+  }
+
+  function renderLatexDocument(texSource) {
+    const paper = el("div", { class: "sw-tex-paper", id: "sw-hw-rendered-doc" });
+    let raw = String(texSource || "").replace(/\r\n/g, "\n").trim();
+    const fence = raw.match(/^```(?:latex|tex)?\n([\s\S]*?)\n?```$/i);
+    if (fence) raw = fence[1].trim();
+
+    // Extract \title{...} from preamble or document
+    const titleMatch = raw.match(/\\title\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/);
+    const bodyMatch = raw.match(/\\begin\{document\}([\s\S]*?)\\end\{document\}/);
+    let body = bodyMatch ? bodyMatch[1] : raw;
+
+    // Remove comment-only lines and trailing unescaped % comments
+    body = body.split("\n").map((ln) => {
+      if (/^\s*%/.test(ln)) return "";
+      return ln.replace(/(?<!\\)%.*$/, "");
+    }).join("\n");
+
+    if (titleMatch && titleMatch[1].trim()) {
+      paper.append(el("div", { class: "sw-tex-title" }, renderInline(titleMatch[1].trim())));
+    }
+
+    // Remove layout-only LaTeX directives
+    body = body
+      .replace(/\\(?:maketitle|tableofcontents|newpage|clearpage|pagebreak|noindent|smallskip|medskip|bigskip|centering)\b/g, "")
+      .replace(/\\(?:vspace|hspace)\*?\{[^}]*\}/g, "")
+      .replace(/\\label\{[^}]*\}/g, "");
+
+    const tokens = [];
+    const putTok = (node) => {
+      const id = tokens.length;
+      tokens.push(node);
+      return `@@TEX_TOK_${id}@@`;
+    };
+
+    // 1. Protect display math environments & \[...\] / $$...$$ BEFORE touching prose LaTeX macros
+    body = body.replace(/\\begin\{(align\*?|equation\*?|gather\*?|multline\*?|flalign\*?|eqnarray\*?)\}([\s\S]*?)\\end\{\1\}/g,
+      (full) => `\n${putTok(renderMathNode(full, true))}\n`);
+    body = body.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => `\n${putTok(renderMathNode(tex, true))}\n`);
+    body = body.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => `\n${putTok(renderMathNode(tex, true))}\n`);
+
+    // 2. Protect inline math ($...$ and \(...\)) so prose macro replacement never alters math
+    const inlineMath = [];
+    const putInline = (tex) => {
+      const idx = inlineMath.length;
+      inlineMath.push(tex);
+      return `@@IMATH_${idx}@@`;
+    };
+    body = body.replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => putInline(tex));
+    body = body.replace(/(?<!\\)\$(?!\$)((?:\\\$|[^$\n])+?)(?<!\\)\$/g, (_, tex) => putInline(tex));
+
+    function renderTexProse(str) {
+      const frag = document.createDocumentFragment();
+      // Convert common LaTeX prose formatting commands outside math
+      let s = String(str || "")
+        .replace(/\\textbf\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g, "**$1**")
+        .replace(/\\(?:textit|emph)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g, "*$1*")
+        .replace(/\\(?:underline|texttt|text)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g, "$1")
+        .replace(/\\quad\b|\\qquad\b/g, "  ")
+        .replace(/\\,/g, " ")
+        .replace(/~/g, " ")
+        .replace(/\\%/g, "%")
+        .replace(/\\&/g, "&")
+        .replace(/\\_/g, "_")
+        .replace(/\\#/g, "#")
+        .replace(/\\\{/g, "{")
+        .replace(/\\\}/g, "}");
+
+      // Split on inline math placeholders and explicit line breaks \\
+      const parts = s.split(/(@@IMATH_\d+@@|\\\\)/g);
+      for (const part of parts) {
+        if (!part) continue;
+        if (part === "\\\\") {
+          frag.append(el("br"));
+        } else {
+          const im = part.match(/^@@IMATH_(\d+)@@$/);
+          if (im) {
+            frag.append(renderMathNode(inlineMath[Number(im[1])], false));
+          } else {
+            frag.append(renderInline(part));
+          }
+        }
+      }
+      return frag;
+    }
+
+    const envLabels = {
+      theorem: "定理", lemma: "引理", definition: "定义",
+      proposition: "命题", corollary: "推论", remark: "注", example: "例", proof: "证明",
+    };
+    const envCounters = {};
+
+    function appendTexBlocks(parent, chunk) {
+      // Handle theorem/proof/list environments as block nodes
+      const envRe = /\\begin\{(theorem|lemma|definition|proposition|corollary|remark|example|proof|itemize|enumerate)\}(?:\[([^\]]*)\])?([\s\S]*?)\\end\{\1\}/g;
+      let cursor = 0;
+      let em;
+      while ((em = envRe.exec(chunk)) !== null) {
+        if (em.index > cursor) appendPlainTexChunk(parent, chunk.slice(cursor, em.index));
+        const envName = em[1];
+        const optTitle = (em[2] || "").trim();
+        const inner = em[3].trim();
+        if (envName === "itemize" || envName === "enumerate") {
+          const listEl = el(envName === "itemize" ? "ul" : "ol");
+          const items = inner.split(/\\item(?:\[[^\]]*\])?\s*/).map(x => x.trim()).filter(Boolean);
+          for (const it of items) {
+            const li = el("li");
+            appendPlainTexChunk(li, it, true);
+            listEl.append(li);
+          }
+          parent.append(listEl);
+        } else {
+          const box = el("div", { class: `sw-tex-env env-${envName}` });
+          let heading = envLabels[envName] || envName;
+          if (envName !== "proof") {
+            envCounters[envName] = (envCounters[envName] || 0) + 1;
+            heading += ` ${envCounters[envName]}`;
+          }
+          if (optTitle) heading += `（${optTitle}）`;
+          box.append(el("div", { class: "sw-tex-env-head" }, renderTexProse(heading)));
+          appendPlainTexChunk(box, inner);
+          if (envName === "proof") box.append(el("div", { class: "sw-tex-qed", text: "□" }));
+          parent.append(box);
+        }
+        cursor = envRe.lastIndex;
+      }
+      if (cursor < chunk.length) appendPlainTexChunk(parent, chunk.slice(cursor));
+    }
+
+    function appendPlainTexChunk(parent, textChunk, inlineOnly = false) {
+      // Split headings and display-math tokens onto their own blocks
+      const normalized = String(textChunk || "")
+        .replace(/\\(?:part|section|subsection|subsubsection|paragraph)\*?\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g,
+          (full, title) => {
+            const tag = full.startsWith("\\subsub") || full.startsWith("\\para") ? "H4"
+              : (full.startsWith("\\subsec") ? "H3" : "H2");
+            return `\n\n@@TEX_HEAD_${tag}@@${title.trim()}@@END_HEAD@@\n\n`;
+          });
+      const paras = normalized.split(/\n{2,}/);
+      for (const rawPara of paras) {
+        const para = rawPara.trim();
+        if (!para) continue;
+        // Split out any block tokens inside the paragraph
+        const pieces = para.split(/(@@TEX_TOK_\d+@@|@@TEX_HEAD_H[234]@@[\s\S]*?@@END_HEAD@@)/g);
+        for (const piece of pieces) {
+          const p = piece.trim();
+          if (!p) continue;
+          const tm = p.match(/^@@TEX_TOK_(\d+)@@$/);
+          if (tm) {
+            const node = tokens[Number(tm[1])];
+            if (node) parent.append(node);
+            continue;
+          }
+          const hm = p.match(/^@@TEX_HEAD_(H[234])@@([\s\S]*?)@@END_HEAD@@$/);
+          if (hm) {
+            parent.append(el(hm[1].toLowerCase(), {}, renderTexProse(hm[2])));
+            continue;
+          }
+          const cleaned = p.replace(/\n+/g, " ");
+          if (inlineOnly) parent.append(renderTexProse(cleaned));
+          else parent.append(el("p", {}, renderTexProse(cleaned)));
+        }
+      }
+    }
+
+    appendTexBlocks(paper, body);
+    return paper;
+  }
+
+  function setCompiledPdfResult(cres) {
+    if (state.hwCompiledPdfUrl) {
+      try { URL.revokeObjectURL(state.hwCompiledPdfUrl); } catch { /* ignore */ }
+      state.hwCompiledPdfUrl = null;
+    }
+    state.hwCompiledPdf = cres || null;
+    if (cres && cres.ok && cres.pdf_base64) {
+      try {
+        const bin = atob(cres.pdf_base64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        const blob = new Blob([arr], { type: "application/pdf" });
+        state.hwCompiledPdfUrl = URL.createObjectURL(blob);
+      } catch { /* ignore */ }
+    }
   }
 
   function arrayBufferToBase64(buffer) {
@@ -966,15 +1282,94 @@
     try {
       const data = await api(`/api/study/courses/${state.activeId}/materials/${materialId}`);
       const mat = data.material;
-      const dlg = el("dialog", { class: "modal" },
+      const content = mat.content_text || "";
+      // Check if this saved material embeds a full LaTeX document (e.g., LaTeX 校对版)
+      const texFence = content.match(/```(?:latex|tex)\n([\s\S]*?)```/i);
+      const hasFullTex = Boolean(texFence || content.includes("\\begin{document}"));
+      const extractedTex = texFence ? texFence[1].trim() : (content.includes("\\begin{document}") ? content : "");
+      let viewMode = "rendered"; // "rendered" | "raw"
+      const bodySlot = el("div", { style: "max-height:62vh;overflow:auto;margin-top:0.5rem;" });
+      const compileSlot = el("div");
+
+      function renderModalBody() {
+        bodySlot.replaceChildren();
+        if (viewMode === "raw") {
+          bodySlot.append(el("pre", {
+            style: "white-space:pre-wrap;font-size:0.84rem;background:var(--surface-sunken);padding:0.85rem;border-radius:8px;border:1px solid var(--rule);margin:0;",
+            text: content,
+          }));
+        } else if (hasFullTex) {
+          const summaryPart = texFence ? content.slice(0, texFence.index).trim() : "";
+          if (summaryPart) {
+            bodySlot.append(el("div", { class: "sw-note-view", style: "min-height:auto;padding:0.75rem 1rem;margin-bottom:0.6rem;" }, renderMarkdown(summaryPart)));
+          }
+          bodySlot.append(renderLatexDocument(extractedTex));
+        } else {
+          bodySlot.append(el("div", { class: "sw-note-view", style: "min-height:auto;padding:0.85rem 1rem;" }, renderMarkdown(content)));
+        }
+      }
+
+      const btnRendered = el("button", {
+        class: "sw-pill active", type: "button", text: "📖 排版渲染视图",
+        onclick: () => {
+          viewMode = "rendered";
+          btnRendered.classList.add("active"); btnRaw.classList.remove("active");
+          renderModalBody();
+        },
+      });
+      const btnRaw = el("button", {
+        class: "sw-pill", type: "button", text: "📄 原文源码",
+        onclick: () => {
+          viewMode = "raw";
+          btnRaw.classList.add("active"); btnRendered.classList.remove("active");
+          renderModalBody();
+        },
+      });
+      const toolRow = el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:0.4rem;margin-top:0.45rem;" }, btnRendered, btnRaw);
+      if (hasFullTex && state.localLatex && state.localLatex.tex_compiler_available) {
+        const compBtn = el("button", {
+          class: "sw-btn small primary", type: "button", style: "margin-left:auto;", text: "🔨 本地编译预览 PDF",
+          onclick: async () => {
+            compBtn.disabled = true;
+            compBtn.textContent = "本地编译中…";
+            try {
+              const cres = await api(`/api/study/courses/${state.activeId}/handwriting/compile-pdf`, { body: { latex: extractedTex } });
+              compBtn.disabled = false;
+              compBtn.textContent = "🔨 重新编译 PDF";
+              if (cres.ok && cres.pdf_base64) {
+                const bin = atob(cres.pdf_base64);
+                const arr = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+                const url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
+                compileSlot.replaceChildren(
+                  el("div", { class: "sw-feedback-banner", style: "margin-top:0.5rem;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;" },
+                    el("strong", { text: `✅ 本地 ${cres.compiler} 编译成功！（${(cres.pdf_bytes_len / 1024).toFixed(1)} KB · ${(cres.latency_ms / 1000).toFixed(1)}s）` }),
+                    el("a", { class: "sw-btn small primary", href: url, download: `${(mat.title || "notes").replace(/[^\w\u4e00-\u9fff-]+/g, "_")}.pdf`, text: "📥 下载 PDF" }),
+                  ),
+                  el("div", { class: "sw-pdf-wrap" }, el("iframe", { class: "sw-pdf-frame", src: url, style: "height:440px;", title: "Compiled PDF Preview" })),
+                );
+              } else {
+                compileSlot.replaceChildren(el("p", { class: "sw-status err", text: `编译失败：${cres.log_excerpt || "请检查源码"}` }));
+              }
+            } catch (err) {
+              compBtn.disabled = false;
+              compBtn.textContent = "🔨 本地编译预览 PDF";
+              compileSlot.replaceChildren(el("p", { class: "sw-status err", text: err.message }));
+            }
+          },
+        });
+        toolRow.append(compBtn);
+      }
+
+      renderModalBody();
+      const dlg = el("dialog", { class: "modal", style: "max-width:min(920px,94vw);" },
         el("div", { class: "modal-head" },
           el("h2", { text: `${mat.title} (${kindLabel(mat.kind)})` }),
           el("button", { class: "sw-btn small", type: "button", text: "✕", onclick: () => { dlg.close(); dlg.remove(); } }),
         ),
-        el("pre", {
-          style: "max-height:60vh;overflow:auto;white-space:pre-wrap;font-size:0.84rem;background:var(--surface-sunken);padding:0.85rem;border-radius:8px;border:1px solid var(--rule);",
-          text: mat.content_text || "",
-        }),
+        toolRow,
+        compileSlot,
+        bodySlot,
       );
       document.body.append(dlg);
       dlg.showModal();
@@ -1044,6 +1439,7 @@
     state.hwFileB64 = null;
     state.hwMaterialId = "";
     state.hwInspect = null;
+    setCompiledPdfResult(null);
     state.editingProfileDoc = false;
     try { localStorage.setItem(ACTIVE_COURSE_KEY, workspaceId); } catch { /* ignore */ }
     state.snapshot = await api(`/api/study/courses/${workspaceId}`);
@@ -1508,7 +1904,7 @@
           metaRight ? el("span", { text: metaRight }) : null,
         ));
         if (isUser) {
-          msg.append(el("div", { text: turn.content }));
+          msg.append(el("div", {}, renderInline(turn.content)));
         } else {
           msg.append(renderMarkdown(turn.content));
           const refs = el("div", { class: "sw-msg-refs" });
@@ -1715,9 +2111,9 @@
             ),
             el("span", { class: `sw-tag ${r.status}`, text: statusLabel(r.status) }),
           ),
-          el("p", { style: "margin:0.35rem 0;font-size:0.9rem;", text: r.mistake_summary }),
-          r.root_cause ? el("p", { class: "sw-card-sub", text: (state.lang === "zh-CN" ? "错因：" : "Root cause: ") + r.root_cause }) : null,
-          r.correction_note ? el("p", { class: "sw-card-sub", style: "color:var(--ink);", text: (state.lang === "zh-CN" ? "订正思路：" : "Fix: ") + r.correction_note }) : null,
+          el("p", { style: "margin:0.35rem 0;font-size:0.9rem;" }, renderInline(r.mistake_summary || "")),
+          r.root_cause ? el("p", { class: "sw-card-sub" }, (state.lang === "zh-CN" ? "错因：" : "Root cause: "), renderInline(r.root_cause)) : null,
+          r.correction_note ? el("p", { class: "sw-card-sub", style: "color:var(--ink);" }, (state.lang === "zh-CN" ? "订正思路：" : "Fix: "), renderInline(r.correction_note)) : null,
           el("div", { class: "sw-record-actions" },
             el("button", { class: "sw-btn small primary", type: "button", text: "💬 " + T("reviewWithTutor"), onclick: () => startMistakeReview(r) }),
             el("button", {
@@ -2055,8 +2451,8 @@
         qCard.append(el("div", {
           style: "margin-top:0.55rem;padding-top:0.5rem;border-top:1px dashed var(--rule);font-size:0.84rem;",
         },
-          el("div", {}, el("strong", { text: "批改反馈：" }), renderInline(g.feedback || "")),
-          el("div", { style: "color:var(--ink-muted);margin-top:0.2rem;" }, el("strong", { text: "参考答案：" }), renderInline(g.expected_answer || "")),
+          el("div", {}, el("strong", { text: "批改反馈：" }), renderMarkdown(g.feedback || "")),
+          el("div", { style: "color:var(--ink-muted);margin-top:0.2rem;" }, el("strong", { text: "参考答案：" }), renderMarkdown(g.expected_answer || "")),
         ));
       }
       body.append(qCard);
@@ -2122,7 +2518,7 @@
         style: "padding:0.75rem 0.95rem;border-radius:8px;background:var(--accent-soft);border:1px solid var(--rule-strong);margin-bottom:0.9rem;font-size:0.85rem;",
       },
         el("div", { style: "font-weight:700;margin-bottom:0.25rem;", text: "⚡ 实时个人学习画像（每次上传资料 / 记错题 / 对话 / 做完 Mock 小测自动更新）" }),
-        el("div", { text: profile.agent_summary || "" }),
+        el("div", {}, renderInline(profile.agent_summary || "")),
       ),
       statusLine,
     );
@@ -2321,8 +2717,30 @@
     }
 
     // Auto-inspect immediately when jumping from sidebar ✍️ button
-    if (activeMat && !state.hwInspect && !state.busyHw) {
-      setTimeout(() => inspectHwFile(), 0);
+    if (activeMat && !state.hwInspect && !state.busyHw && state.activeTab === "handwriting") {
+      setTimeout(() => {
+        if (state.activeTab === "handwriting" && !state.hwInspect && !state.busyHw) inspectHwFile();
+      }, 0);
+    }
+
+    async function compileLatexNow(latexText, { switchToPdf = false } = {}) {
+      if (!latexText || !caps.tex_compiler_available || state.busyCompile) return;
+      state.busyCompile = true;
+      renderWorkbench();
+      try {
+        const cres = await api(`/api/study/courses/${state.activeId}/handwriting/compile-pdf`, {
+          body: { latex: latexText },
+        });
+        state.busyCompile = false;
+        setCompiledPdfResult(cres);
+        if (switchToPdf && cres && cres.ok) state.hwViewMode = "pdf";
+        renderWorkbench();
+      } catch (err) {
+        state.busyCompile = false;
+        renderWorkbench();
+        const st = document.getElementById("sw-hw-status");
+        if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+      }
     }
 
     function stitchLatexClient(title, segs) {
@@ -2388,7 +2806,7 @@
               state.hwPages = "all";
             }
           }
-          state.hwInspect = null; state.hwCompiledPdf = null; state.hwActiveSegmentIdx = -1;
+          state.hwInspect = null; setCompiledPdfResult(null); state.hwActiveSegmentIdx = -1;
           renderWorkbench();
           if (mid) inspectHwFile();
         },
@@ -2415,7 +2833,7 @@
         const f = e.target.files && e.target.files[0];
         if (f) {
           state.hwFile = f; state.hwFileB64 = null; state.hwMaterialId = ""; state.hwInspect = null;
-          state.hwCompiledPdf = null; state.hwActiveSegmentIdx = -1;
+          setCompiledPdfResult(null); state.hwActiveSegmentIdx = -1;
           renderWorkbench();
           inspectHwFile();
         }
@@ -2433,7 +2851,7 @@
         const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
         if (f) {
           state.hwFile = f; state.hwFileB64 = null; state.hwMaterialId = ""; state.hwInspect = null;
-          state.hwCompiledPdf = null; state.hwActiveSegmentIdx = -1;
+          setCompiledPdfResult(null); state.hwActiveSegmentIdx = -1;
           renderWorkbench();
           inspectHwFile();
         }
@@ -2564,6 +2982,10 @@
     }
 
     const saveCb = el("input", { type: "checkbox", id: "sw-hw-save-mat", checked: true });
+    const autoCompileCb = el("input", {
+      type: "checkbox", id: "sw-hw-autocompile", checked: state.hwAutoCompile,
+      onchange: (e) => { state.hwAutoCompile = Boolean(e.target.checked); },
+    });
     const runBtn = el("button", {
       class: "sw-btn primary", type: "button", id: "sw-hw-run",
       disabled: state.busyHw || (!state.hwFile && !activeMat),
@@ -2578,8 +3000,9 @@
           return;
         }
         state.busyHw = true;
-        state.hwCompiledPdf = null;
+        setCompiledPdfResult(null);
         state.hwActiveSegmentIdx = -1;
+        state.hwViewMode = "rendered";
         state.hwProgressText = "正在检测页数并制定拆分计划…";
         renderWorkbench();
         try {
@@ -2603,6 +3026,7 @@
           });
           state.hwInspect = plan;
 
+          let finalTexForCompile = "";
           if (state.hwAutoSplit && plan.will_split && plan.segments.length > 1) {
             const startedAll = performance.now();
             const segResults = [];
@@ -2642,6 +3066,7 @@
               if (partRes.readable_summary) allSummaries.push(`## ${seg.label}\n${partRes.readable_summary}`);
             }
 
+            finalTexForCompile = stitchLatexClient(stemTitle, segResults);
             state.busyHw = false;
             state.hwProgressText = "";
             state.hwResult = {
@@ -2655,7 +3080,7 @@
               reconciled_by: `先拆分 ${segResults.length} 段逐段转 LaTeX · ${segResults[0].reconciled_by}`,
               comparison_notes: allNotes.slice(0, 20),
               readable_summary: allSummaries.join("\n\n").slice(0, 8000),
-              latex: stitchLatexClient(stemTitle, segResults),
+              latex: finalTexForCompile,
               latency_ms: Math.round(performance.now() - startedAll),
               saved_material_id: segResults.find(s => s.saved_material_id)?.saved_material_id || null,
             };
@@ -2675,10 +3100,16 @@
                 ...modelFields,
               },
             });
+            finalTexForCompile = res.latex || "";
             state.busyHw = false;
             state.hwProgressText = "";
             state.hwResult = res;
             await refreshCourses(state.activeId, res.snapshot);
+          }
+
+          // Automatically compile into a real local XeLaTeX/pdfLaTeX PDF right after conversion!
+          if (state.hwAutoCompile && caps.tex_compiler_available && finalTexForCompile.trim()) {
+            await compileLatexNow(finalTexForCompile, { switchToPdf: false });
           }
         } catch (err) {
           state.busyHw = false;
@@ -2700,7 +3131,10 @@
       el("div", { class: "sw-note-toolbar", style: "margin-top:0.4rem;" },
         el("label", { class: "sw-split-toggle", style: "margin:0;" }, autoSplitCb, el("span", { text: "大型 PDF 先拆分再逐段转 LaTeX" })),
         segSizeSel,
-        el("label", { class: "sw-split-toggle", style: "margin:0;" }, saveCb, el("span", { text: "完成后自动分段存入「课程资料库」" })),
+        el("label", { class: "sw-split-toggle", style: "margin:0;" }, saveCb, el("span", { text: "自动存入课程资料库" })),
+        caps.tex_compiler_available
+          ? el("label", { class: "sw-split-toggle", style: "margin:0;" }, autoCompileCb, el("span", { text: "转写完自动本地编译 PDF" }))
+          : null,
         runBtn,
       ),
     );
@@ -2750,13 +3184,13 @@
             type: "button",
             class: "sw-pill" + (state.hwActiveSegmentIdx === -1 ? " active" : ""),
             text: `📄 全部合并总稿 (${(r.pages_processed || []).length} 页)`,
-            onclick: () => { state.hwActiveSegmentIdx = -1; state.hwCompiledPdf = null; renderWorkbench(); },
+            onclick: () => { state.hwActiveSegmentIdx = -1; setCompiledPdfResult(null); renderWorkbench(); },
           }),
           ...segments.map((sg, idx) => el("button", {
             type: "button",
             class: "sw-pill" + (state.hwActiveSegmentIdx === idx ? " active" : ""),
             text: `✂️ ${sg.label}`,
-            onclick: () => { state.hwActiveSegmentIdx = idx; state.hwCompiledPdf = null; renderWorkbench(); },
+            onclick: () => { state.hwActiveSegmentIdx = idx; setCompiledPdfResult(null); renderWorkbench(); },
           })),
         );
         outWrap.append(segPicker);
@@ -2789,67 +3223,118 @@
         actionBtns.append(el("button", {
           class: "sw-btn small primary", type: "button", id: "sw-hw-compile-pdf",
           disabled: state.busyCompile,
-          text: state.busyCompile ? "本地编译中…" : `🔨 本地 ${caps.tex_compiler} 编译成 PDF`,
-          onclick: async () => {
-            state.busyCompile = true;
-            renderWorkbench();
-            try {
-              const cres = await api(`/api/study/courses/${state.activeId}/handwriting/compile-pdf`, {
-                body: { latex: displayedLatex },
-              });
-              state.busyCompile = false;
-              state.hwCompiledPdf = cres;
-              renderWorkbench();
-            } catch (err) {
-              state.busyCompile = false;
-              renderWorkbench();
-              const st = document.getElementById("sw-hw-status");
-              if (st) { st.className = "sw-status err"; st.textContent = err.message; }
-            }
-          },
+          text: state.busyCompile ? "本地编译中…" : "🔨 本地编译 PDF (XeLaTeX / pdfLaTeX)",
+          onclick: () => compileLatexNow(displayedLatex, { switchToPdf: true }),
         }));
       }
 
+      // 3-way view mode switcher: KaTeX Rendered Web Document | Compiled PDF Preview | Editable .tex Source
+      const pdfReady = Boolean(state.hwCompiledPdf && state.hwCompiledPdf.ok && state.hwCompiledPdfUrl);
+      const viewTabs = el("div", { class: "sw-kind-pills", id: "sw-hw-view-tabs", style: "margin:0.75rem 0 0.45rem;" },
+        el("button", {
+          type: "button", id: "sw-hw-view-rendered",
+          class: "sw-pill" + (state.hwViewMode === "rendered" ? " active" : ""),
+          text: "📖 网页公式排版预览",
+          onclick: () => { state.hwViewMode = "rendered"; renderWorkbench(); },
+        }),
+        caps.tex_compiler_available ? el("button", {
+          type: "button", id: "sw-hw-view-pdf",
+          class: "sw-pill" + (state.hwViewMode === "pdf" ? " active" : ""),
+          text: state.busyCompile ? "⏳ 编译 PDF 中…" : (pdfReady ? `📄 编译版 PDF 预览 (✓ ${state.hwCompiledPdf.compiler})` : "📄 编译版 PDF 预览"),
+          onclick: () => {
+            state.hwViewMode = "pdf";
+            if (!pdfReady && !state.busyCompile) compileLatexNow(displayedLatex, { switchToPdf: true });
+            else renderWorkbench();
+          },
+        }) : null,
+        el("button", {
+          type: "button", id: "sw-hw-view-source",
+          class: "sw-pill" + (state.hwViewMode === "source" ? " active" : ""),
+          text: "⌨️ 编辑 .tex 源码",
+          onclick: () => { state.hwViewMode = "source"; renderWorkbench(); },
+        }),
+      );
+
       outWrap.append(
         el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.4rem;margin-top:0.75rem;" },
-          el("h3", { style: "margin:0;font-size:0.92rem;", text: activeSeg ? `📄 分段 LaTeX：${activeSeg.label}` : "📄 可编译完整总 LaTeX 源码 (.tex)" }),
+          el("h3", { style: "margin:0;font-size:0.92rem;", text: activeSeg ? `📄 分段 LaTeX 成品：${activeSeg.label}` : "📄 手写转 LaTeX 排版与编译成品" }),
           actionBtns,
         ),
+        viewTabs,
       );
 
       if (state.hwCompiledPdf) {
         const cp = state.hwCompiledPdf;
+        const pdfActions = el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;" });
+        if (cp.ok && state.hwCompiledPdfUrl) {
+          if (state.hwViewMode !== "pdf") {
+            pdfActions.append(el("button", {
+              class: "sw-btn small", type: "button", id: "sw-hw-open-pdf-tab", text: "📄 查看内嵌 PDF",
+              onclick: () => { state.hwViewMode = "pdf"; renderWorkbench(); },
+            }));
+          }
+          pdfActions.append(
+            el("a", {
+              class: "sw-btn small", href: state.hwCompiledPdfUrl, target: "_blank", rel: "noopener",
+              text: "↗ 新窗口打开",
+            }),
+            el("a", {
+              class: "sw-btn small primary", id: "sw-hw-download-pdf",
+              href: state.hwCompiledPdfUrl, download: `${displayedStem}_compiled.pdf`,
+              text: "📥 下载编译好的 PDF",
+            }),
+          );
+        }
         const banner = el("div", {
           id: "sw-hw-compile-result",
           class: cp.ok ? "sw-feedback-banner" : "sw-batch-report",
-          style: "margin-top:0.55rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;",
+          style: "margin-top:0.45rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;",
         },
           el("div", {},
             el("strong", {
               text: cp.ok
                 ? `✅ 本地 ${cp.compiler} 编译成功！（${(cp.pdf_bytes_len / 1024).toFixed(1)} KB · ${(cp.latency_ms / 1000).toFixed(1)}s）`
-                : `⚠️ 本地 ${cp.compiler} 编译报错（可微调 LaTeX 源码后重试）`,
+                : `⚠️ 本地 ${cp.compiler} 编译报错（可切到「编辑 .tex 源码」微调后重试）`,
             }),
             cp.log_excerpt ? el("div", { style: "font-size:0.78rem;color:var(--ink-muted);margin-top:0.2rem;", text: cp.log_excerpt.slice(0, 220) }) : null,
           ),
-          cp.ok && cp.pdf_base64 ? el("button", {
-            class: "sw-btn small primary", type: "button", id: "sw-hw-download-pdf", text: "📥 下载编译好的 PDF",
-            onclick: () => {
-              const bin = atob(cp.pdf_base64);
-              const arr = new Uint8Array(bin.length);
-              for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-              const blob = new Blob([arr], { type: "application/pdf" });
-              const url = URL.createObjectURL(blob);
-              const a = el("a", { href: url, download: `${displayedStem}_compiled.pdf` });
-              a.click();
-              URL.revokeObjectURL(url);
-            },
-          }) : null,
+          pdfActions,
         );
         outWrap.append(banner);
       }
 
-      outWrap.append(el("pre", { class: "sw-latex-code", id: "sw-hw-latex-pre", text: displayedLatex }));
+      if (state.hwViewMode === "rendered") {
+        outWrap.append(renderLatexDocument(displayedLatex));
+      } else if (state.hwViewMode === "pdf") {
+        if (pdfReady) {
+          outWrap.append(
+            el("div", { class: "sw-pdf-wrap" },
+              el("iframe", {
+                class: "sw-pdf-frame",
+                id: "sw-hw-pdf-frame",
+                src: state.hwCompiledPdfUrl,
+                title: "Compiled LaTeX PDF Preview",
+              }),
+            ),
+          );
+        } else {
+          outWrap.append(el("div", { class: "sw-empty", style: "padding:1.5rem;" },
+            el("p", { text: state.busyCompile ? "正在调用本地 XeLaTeX / pdfLaTeX 编译 PDF…" : "点击上方「本地编译 PDF」按钮生成实时内嵌 PDF 预览。" }),
+          ));
+        }
+      } else {
+        const editor = el("textarea", {
+          class: "sw-latex-editor",
+          id: "sw-hw-latex-pre",
+          oninput: (e) => {
+            if (activeSeg) activeSeg.latex = e.target.value;
+            else r.latex = e.target.value;
+          },
+        });
+        editor.value = displayedLatex;
+        outWrap.append(editor);
+      }
+
       body.append(outWrap);
     }
 

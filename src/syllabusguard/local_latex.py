@@ -609,9 +609,55 @@ _FORBIDDEN_TEX_PATTERNS = re.compile(
 )
 
 
+def _prepare_compilable_tex(raw_src: str) -> str:
+    """Clean markdown fences and auto-supply missing preamble/theorem envs so LLM .tex compiles cleanly."""
+    src = (raw_src or "").strip()
+    m_fence = re.match(r"^```(?:latex|tex)?\s*\n([\s\S]*?)\n?```$", src, re.IGNORECASE)
+    if m_fence:
+        src = m_fence.group(1).strip()
+
+    if "\\begin{document}" not in src:
+        src = (
+            "\\documentclass[11pt]{article}\n"
+            "\\usepackage{amsmath, amssymb, amsthm}\n"
+            "\\usepackage[margin=1in]{geometry}\n"
+            "\\begin{document}\n\n"
+            + src
+            + "\n\n\\end{document}\n"
+        )
+    if "\\end{document}" not in src:
+        src = src + "\n\\end{document}\n"
+
+    # Auto-add amsmath/amssymb/amsthm or missing theorem environments used in body.
+    head, sep, tail = src.partition("\\begin{document}")
+    injections: list[str] = []
+    if ("\\begin{proof}" in tail or any(f"\\begin{{{env}}}" in tail for env in ("theorem", "lemma", "definition", "proposition", "corollary", "remark", "example"))) and "amsthm" not in head:
+        injections.append("\\usepackage{amsthm}")
+    if ("\\mathbb{" in tail or "\\leqslant" in tail or "\\geqslant" in tail) and "amssymb" not in head:
+        injections.append("\\usepackage{amssymb}")
+    if ("\\begin{align" in tail or "\\text{" in tail or "\\underbrace{" in tail) and "amsmath" not in head:
+        injections.append("\\usepackage{amsmath}")
+    env_titles = {
+        "theorem": "定理" if _has_substantial_cjk(tail) else "Theorem",
+        "lemma": "引理" if _has_substantial_cjk(tail) else "Lemma",
+        "definition": "定义" if _has_substantial_cjk(tail) else "Definition",
+        "proposition": "命题" if _has_substantial_cjk(tail) else "Proposition",
+        "corollary": "推论" if _has_substantial_cjk(tail) else "Corollary",
+        "remark": "注" if _has_substantial_cjk(tail) else "Remark",
+        "example": "例" if _has_substantial_cjk(tail) else "Example",
+    }
+    for env, title in env_titles.items():
+        if f"\\begin{{{env}}}" in tail and f"\\newtheorem{{{env}}}" not in head and f"\\newtheorem*{{{env}}}" not in head:
+            injections.append(f"\\newtheorem{{{env}}}{{{title}}}")
+    if injections:
+        head = head.rstrip() + "\n" + "\n".join(injections) + "\n"
+        src = head + sep + tail
+    return src
+
+
 def compile_latex_locally(latex_source: str) -> dict:
     """Safely compile a .tex document using local xelatex/pdflatex (-no-shell-escape) in a temp dir."""
-    src = (latex_source or "").strip()
+    src = _prepare_compilable_tex(latex_source)
     if not src or len(src) > 200_000:
         raise ValueError("Invalid LaTeX source length.")
     if _FORBIDDEN_TEX_PATTERNS.search(src):
