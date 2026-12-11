@@ -208,7 +208,7 @@ class OpenAICompatibleClient:
                     data.extend(chunk)
                 return json.loads(data)
 
-    def chat(self, messages, *, tools=None, max_tokens=320, deadline=None):
+    def chat(self, messages, *, tools=None, max_tokens=1024, deadline=None):
         self.last_retry_count = 0
         if deadline is None:
             deadline = monotonic() + PROVIDER_BUDGET_SECONDS
@@ -239,5 +239,5 @@ class OpenAICompatibleClient:
 
     def test_connection(self):
         start = monotonic()
-        self.chat([{"role": "user", "content": "Reply OK."}], max_tokens=8)
+        self.chat([{"role": "user", "content": "Reply OK."}], max_tokens=256)
         return {"ok": True, "model": self.model, "latency_ms": round(1000 * (monotonic() - start))}

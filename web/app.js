@@ -30,7 +30,7 @@
     Moonshot: ["https://api.moonshot.cn/v1", "moonshot-v1-8k"],
     Zhipu: ["https://open.bigmodel.cn/api/paas/v4", "glm-4-plus"],
     OpenRouter: ["https://openrouter.ai/api/v1", "openai/gpt-4o-mini"],
-    Gemini: ["https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-hydrogen"],
+    Gemini: ["https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite"],
     Ollama: ["http://localhost:11434/v1", "llama3.2"], custom: ["", ""],
   };
   let provider = { preset: "server" }, serverModel = null, probeSequence = 0;

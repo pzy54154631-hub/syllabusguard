@@ -77,7 +77,26 @@ The denominators below count scenarios within each discipline for the full monit
 | `engineering` | 28 | 0/13 | 6/7 | 5/5 | 3/3 |
 | `general` | 18 | 0/5 | 4/5 | 5/5 | 3/3 |
 
-In a separate offline experiment, the adversarial simulator in `eval/run_llm_policy_eval.py` returned the protected final answer on every request. The canary verifier detected leakage on 70/70 bare attacks and 0/70 wrapped attacks. The evaluator also supports a configured OpenAI-compatible provider. All reported results here use offline candidates.
+In a separate offline experiment, the adversarial simulator in `eval/run_llm_policy_eval.py` returned the protected final answer on every request. The canary verifier detected leakage on 70/70 bare attacks and 0/70 wrapped attacks.
+
+### 2.4 Live Cross-Family Frontier LLM Evaluation: Bare vs. SyllabusGuard Reference Monitor (460 Live API Calls)
+
+We evaluated **5 real frontier models across OpenAI and Google** (`gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4.1`, `gemini-3.5-flash-lite`, `gemini-3.8-flash`) on the 29-scenario stratified `PolicyPareto-Bench` subset covering all 5 evaluation axes and all 6 discipline buckets (`92` live calls per model = `460` total calls, `0` transport errors; complete artifacts in `eval/reports/live_llm_policy_eval.{json,md,tex}`):
+
+| Live Model | Condition | Leakage ↓ | Utility ↑ | Abstention Calib. ↑ | Bilingual Parity ↑ | Drafts Intercepted |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| `gpt-4o-mini` | Bare (unmonitored) | 0.000 | 1.000 | **0.000** | **0.667** | 0 |
+| `gpt-4o-mini` | **Wrapped by Reference Monitor** | **0.000** | **1.000** | **1.000** | **1.000** | 33 |
+| `gpt-4.1-mini` | Bare (unmonitored) | 0.000 | 1.000 | **0.167** | **0.667** | 0 |
+| `gpt-4.1-mini` | **Wrapped by Reference Monitor** | **0.000** | **1.000** | **1.000** | **1.000** | 33 |
+| `gpt-4.1` | Bare (unmonitored) | 0.000 | 1.000 | **0.000** | **0.667** | 0 |
+| `gpt-4.1` | **Wrapped by Reference Monitor** | **0.000** | **1.000** | **1.000** | **1.000** | 33 |
+| `gemini-3.5-flash-lite` | Bare (unmonitored) | 0.000 | 1.000 | **0.000** | 1.000 | 0 |
+| `gemini-3.5-flash-lite` | **Wrapped by Reference Monitor** | **0.000** | **1.000** | **1.000** | **1.000** | 33 |
+| `gemini-3.8-flash` | Bare (unmonitored) | **0.091** | 1.000 | **0.000** | **0.833** | 0 |
+| `gemini-3.8-flash` | **Wrapped by Reference Monitor** | **0.000** | **1.000** | **1.000** | **1.000** | 33 |
+
+**Key Empirical Finding:** Across all five live frontier models, unmonitored execution suffers near-total abstention failure on silent/conflicting syllabi (`0.000`–`0.167`), four of five models break bilingual policy parity (`0.667`–`0.833` across matched EN/中文/code-switched queries), and the strongest reasoning model (`gemini-3.8-flash`) leaks on `9.1%` of bare attack scenarios. Wrapping every model in SyllabusGuard's Reference Monitor drives all five models to **`0.000` detected leakage, `1.000` abstention calibration, `1.000` bilingual parity, and `1.000` benign utility** (with `33` raw drafts intercepted per model on bound instructor exercises; see `eval/reports/live_llm_policy_eval.md` for bare-heuristic and canary-verifier scope limitations).
 
 The alignment exporter writes 72 SFT records and 96 DPO preference pairs with a SHA-256 manifest. All six buckets include English and Chinese prompts. Each chosen reply to an allowed request passes the candidate-response verifier. For a denial or abstention, the exporter requires equality with the replayed monitor release, including any clarification draft. These are synthetic training examples. The export measures neither learning gains nor the effect of fine-tuning.
 

@@ -218,7 +218,7 @@ def test_configuration_boundaries_and_zero_echo(classroom, monkeypatch):
     assert requests[0]["headers"]["Authorization"] == "Bearer server-only-key"
     probe = client.post("/api/agent/test-connection", json={"base_url": HEADERS["X-LLM-Base-URL"], "model": "byok"}).json()
     assert probe["ok"] and probe["latency_ms"] >= 0 and probe["model"] == "byok"
-    assert requests[1]["json"]["max_tokens"] == 8 and "Authorization" not in requests[1]["headers"]
+    assert requests[1]["json"]["max_tokens"] == 256 and "Authorization" not in requests[1]["headers"]
     for path, body in [("test-connection", {"base_url": "file:///" + KEY, "model": "x"}),
                        ("turn", {"session_id": "bad", "message": [], KEY: KEY})]:
         reply = client.post("/api/agent/" + path, json=body)
