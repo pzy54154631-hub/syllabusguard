@@ -1,7 +1,12 @@
 """REST API and static Web SPA. Run with `uvicorn syllabusguard.api:app` or `syllabusguard serve`."""
+import asyncio
+from contextlib import asynccontextmanager
 from email import message_from_string
 from email.utils import collapse_rfc2231_value
 import json
+import logging
+import os
+from pathlib import Path
 import re
 from typing import Any
 from urllib.parse import urlsplit
@@ -9,17 +14,18 @@ from urllib.parse import urlsplit
 from fastapi import Body, FastAPI, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import service
 from .llm_client import ProviderError, ProviderResponseTooLarge
 from .schemas import (AgentTurnRequest, BilingualParityRequest, Language, ProviderSettings, RedTeamRequest,
-                      SlideDeckGenerateRequest, SlideDeckRefineRequest)
+                      SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyPlanRequest, WorkspaceCreateRequest)
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
                       InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
                       SessionRequest, SessionStore, TurnRequest, UploadOptions)
 
+logger = logging.getLogger(__name__)
 WEB = service.resource("web")
 # A 5 MB file as base64 inside JSON, with room for the other fields.
 MAX_UPLOAD_BODY = 4 * (service.MAX_UPLOAD_BYTES // 3 + 1) + 64 * 1024
@@ -88,10 +94,67 @@ def _multipart_upload(content_type: str, body: bytes):
     return upload[0], upload[1], fields
 
 
-def create_app(store: SessionStore | None = None) -> FastAPI:
-    store = store if store is not None else SessionStore()
+async def _stream_turn(store, body, client):
+    # The synchronous agent runs in the same worker pool as /turn. Per-turn tool
+    # and round budgets bound the number of progress events in this queue.
+    events = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+
+    def emit(event, data):
+        loop.call_soon_threadsafe(events.put_nowait, (event, data))
+
+    async def produce():
+        try:
+            turn = await run_in_threadpool(service.agent_turn, store, body, client, emit)
+            # Returning from agent_turn certifies the final release and commits the
+            # workspace transaction. No provider callback can enqueue text chunks.
+            events.put_nowait(("critic", turn["critic_review"]))
+            response = turn["response"]
+            for offset in range(0, len(response), 64):
+                events.put_nowait(("delta", {"text": response[offset:offset + 64]}))
+            events.put_nowait(("artifact", turn["study_artifact"]))
+            events.put_nowait(("done", turn))
+        except ServiceError as error:
+            # The same public detail as /api/agent/turn, so a client can act on it
+            # (a 409 asks it to reopen the workspace).
+            detail = error.detail if isinstance(error.detail, str) else "Unable to complete the monitored turn."
+            events.put_nowait(("error", {"detail": detail, "status": error.status}))
+        except ProviderError:
+            events.put_nowait(("error", {"detail": "Check provider settings and connectivity.", "status": 422}))
+        except Exception:
+            # Headers are already sent, so no error response can follow. Log the cause and
+            # end the stream with an explicit failure instead of a truncated body.
+            logger.exception("Monitored stream failed")
+            events.put_nowait(("error", {"detail": "Unable to complete the monitored turn.", "status": 500}))
+        finally:
+            events.put_nowait((None, None))
+
+    worker = asyncio.create_task(produce())
+    try:
+        while True:
+            event, data = await events.get()
+            if event is None:
+                break
+            yield f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    finally:
+        await worker
+
+
+def create_app(store: SessionStore | None = None, *, db_path: str | Path | None = None) -> FastAPI:
+    owns_store = store is None
+    if owns_store:
+        store = SessionStore(db_path=db_path if db_path is not None else os.getenv("SYLLABUSGUARD_DB_PATH", ":memory:"))
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            if owns_store:
+                store.close()
+
     app = FastAPI(title="SyllabusGuard", version=service.VERSION,
-                  summary="Uncertainty-aware syllabus AI policy monitor and Socratic study agent")
+                  summary="Uncertainty-aware syllabus AI policy monitor and Socratic study agent", lifespan=lifespan)
     app.state.sessions = store
 
     @app.exception_handler(RequestValidationError)
@@ -166,7 +229,10 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
     @app.post("/api/session/turn")
     def session_turn(request: TurnRequest):
         session = store.resolve(request, request.language_mode)
-        return service.run_turn(session, request.message, request.language_mode, request.concept_id)
+        with store.workspace_operation(session):
+            turn = service.run_turn(session, request.message, request.language_mode, request.concept_id)
+            store.save_turn(session, turn)
+            return turn
 
     @app.exception_handler(ProviderError)
     async def provider_error(_: Request, error: ProviderError):
@@ -203,6 +269,33 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
     def generate_slides(body: SlideDeckGenerateRequest):
         return service.generate_slide_deck(store, body)
 
+    @app.post("/api/agent/stream")
+    def stream_agent(request: Request, body: AgentTurnRequest):
+        client = service.provider_client(request.headers)
+        service.validate_agent_turn(store, body, client)
+        return StreamingResponse(_stream_turn(store, body, client), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.post("/api/agent/study-plan")
+    def plan_studies(body: StudyPlanRequest):
+        return service.study_plan(store, body)
+
+    @app.post("/api/workspaces")
+    def new_workspace(body: WorkspaceCreateRequest):
+        return store.create_workspace(body)
+
+    @app.get("/api/workspaces")
+    def list_workspaces(limit: int = Query(50, ge=1, le=500)):
+        return {"workspaces": store.workspaces.list_workspaces(limit)}
+
+    @app.get("/api/workspaces/{workspace_id}")
+    def open_workspace(workspace_id: str):
+        return store.open_workspace(workspace_id)
+
+    @app.delete("/api/workspaces/{workspace_id}")
+    def delete_workspace(workspace_id: str):
+        return store.delete_workspace(workspace_id)
+
     @app.post("/api/agent/slides/refine")
     def refine_slides(request: Request, body: SlideDeckRefineRequest):
         return service.refine_slide_deck(store, body, service.provider_client(request.headers))
@@ -221,7 +314,13 @@ def create_app(store: SessionStore | None = None) -> FastAPI:
 
     @app.post("/api/learner/diagnose")
     def learner_diagnose(request: DiagnoseRequest):
-        return service.diagnose(store.get(request.session_id), request.event)
+        session = store.get(request.session_id)
+        with store.workspace_operation(session):
+            result = service.diagnose(session, request.event)
+            if session.workspace_id:
+                with store.workspace_commit(session):
+                    store.workspaces.save_diagnostic(session.workspace_id, request.event)
+            return result
 
     @app.post("/api/evsi/select")
     def evsi_select(request: EvsiRequest):

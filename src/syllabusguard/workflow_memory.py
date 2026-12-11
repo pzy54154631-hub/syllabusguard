@@ -1,5 +1,6 @@
-"""Process-local procedural memory. Only catalog identifiers cross the induction boundary."""
-from dataclasses import dataclass, replace
+"""Procedural memory. Only catalog identifiers cross the induction boundary."""
+from dataclasses import asdict, dataclass, replace
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -91,22 +92,49 @@ def _intent(message):
 
 
 class WorkflowMemory:
-    def __init__(self):
+    def __init__(self, store=None):
         self._lock = RLock()
+        self._store = store
         self._recipes = {r.id: r for r in _seeds()}
+        self._refresh()
+
+    def _refresh(self):
+        if self._store is None:
+            return
+        recipes = {k: r for k, r in self._recipes.items() if r.source == "seeded"}
+        for payload in self._store.load_workflows():
+            for field in ("tool_sequence", "parameterized_steps_en", "parameterized_steps_zh"):
+                payload[field] = tuple(payload[field])
+            recipe = WorkflowRecipe(**payload)
+            recipes[recipe.id] = recipe
+        self._recipes = recipes
+
+    @contextmanager
+    def _edit(self):
+        with self._lock:
+            if self._store is None:
+                yield
+            else:
+                with self._store.transaction():
+                    self._refresh()
+                    yield
 
     def list(self):
         with self._lock:
+            self._refresh()
             return list(self._recipes.values())
 
     def get(self, workflow_id):
         with self._lock:
+            self._refresh()
             return self._recipes[workflow_id]
 
     def delete(self, workflow_id):
-        with self._lock:
+        with self._edit():
             if self._recipes[workflow_id].source == "seeded":
                 raise ValueError("Seeded workflows cannot be deleted.")
+            if self._store is not None:
+                self._store.delete_workflow(workflow_id)
             del self._recipes[workflow_id]
 
     def retrieve(self, message, discipline, decision, top_k=2):
@@ -128,9 +156,12 @@ class WorkflowMemory:
         return sorted(candidates, key=relevance, reverse=True)[:max(0, top_k)]
 
     def record_use(self, workflow):
-        with self._lock:
+        with self._edit():
             if workflow and (current := self._recipes.get(workflow.id)):
-                self._recipes[current.id] = replace(current, uses=current.uses + 1)
+                updated = replace(current, uses=current.uses + 1)
+                if self._store is not None and updated.source == "online_induced":
+                    self._store.save_workflow(asdict(updated))
+                self._recipes[current.id] = updated
                 return self._recipes[current.id]
             return workflow
 
@@ -146,7 +177,7 @@ class WorkflowMemory:
         discipline = discipline if discipline in get_args(Discipline) else "general"
         signature = "|".join((discipline, *sequence))
         key = "wf_learned_" + sha256(signature.encode()).hexdigest()[:20]
-        with self._lock:
+        with self._edit():
             match = self._recipes.get(key) or next((r for r in self._recipes.values()
                 if r.source == "seeded" and r.id != "wf_ambiguous_policy_clarification"
                 and r.tool_sequence == sequence), None)
@@ -155,8 +186,7 @@ class WorkflowMemory:
                     self.record_use(match)
                 return None
             learned = [r for r in self._recipes.values() if r.source == "online_induced"]
-            if len(learned) >= 20:
-                del self._recipes[min(learned, key=lambda r: (r.uses, r.created_at, r.id)).id]
+            oldest = min(learned, key=lambda r: (r.uses, r.created_at, r.id)) if len(learned) >= 20 else None
             steps = [TOOL_STEPS[name] for name in sequence] + [CHECKPOINT]
             en, zh = zip(*steps)
             names = {POLICY: ("Policy", "大纲核对"), BRIDGE: ("Notation", "记号对照"),
@@ -166,6 +196,12 @@ class WorkflowMemory:
                 " → ".join(names[t][1] for t in sequence), "Reuse this tool sequence for [CONCEPT] in [DISCIPLINE].",
                 "在 [DISCIPLINE] 的 [CONCEPT] 辅导中复用这组工具。", discipline, "online_induced",
                 sequence, en, zh, 1, _now())
+            if self._store is not None:
+                if oldest:
+                    self._store.delete_workflow(oldest.id)
+                self._store.save_workflow(asdict(recipe))
+            if oldest:
+                del self._recipes[oldest.id]
             self._recipes[key] = recipe
             return recipe
 

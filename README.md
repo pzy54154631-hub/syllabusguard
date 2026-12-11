@@ -58,6 +58,11 @@ In the Tutor tab, the showcase chips (**CS 算法/系统 · 金融/计量 · 生
 
 ### Research-Grounded Agent Upgrades
 
+- **v7 · Production agent: persistent course workspaces, live streaming and a lecture-notes planner.**
+  - **SQLite multi-course workspaces (`src/syllabusguard/workspace_store.py`, WAL mode).** `POST` / `GET` / `DELETE /api/workspaces` keep each course's syllabus snapshot, transcript, receipt evidence (monitored turns, concept cards, office-hours coaching, slide activity), diagnostic events, study plans and learned AWM workflows. After a restart the monitor, the BKT/PFA mastery (replayed from the stored diagnostics), the disclosure obligations and the learner–assessment hint ledger resume where they stopped. A `session_id` sent with another course's `workspace_id` is rejected, and a stale handle gets `409` until the workspace is reopened. `syllabusguard serve --db-path` (default `~/.syllabusguard/workspaces.db`) or `SYLLABUSGUARD_DB_PATH` selects the file; plain `uvicorn syllabusguard.api:app` keeps workspaces in memory.
+  - **Live SSE monitored ReAct turns (`POST /api/agent/stream`).** Events arrive as `plan` → `policy_check` → `tool_call` / `tool_result` → `critic` → `delta` → `artifact` → `done`. `delta` text is cut only from the final release, after the verifier approves it and the turn is committed, so a rejected draft never reaches the wire; a failed turn ends in a single `error` event. Every turn reports `telemetry` (`mode`: `offline` / `live` / `offline_fallback`, `elapsed_ms`, `tool_calls_count`, `retry_count`, numeric token usage). Provider calls retry `429/502/503/504` and transient transport errors at most twice, with jittered backoff, inside one absolute 60-second budget. `400/401/403`, rejected destinations and oversized bodies are never retried, and a provider failure falls back to a reviewed offline reply.
+  - **Policy-gated lecture-notes study planner (`src/syllabusguard/study_planner.py`, `POST /api/agent/study-plan`).** Detects up to 8 catalog concepts and open topics in pasted notes (up to 12,000 characters), orders them by lowest BKT mastery and the stated goal, and lays out a 1–14 day schedule of reviewed Socratic checkpoints, self-checks and office-hours questions under one policy snapshot. Sections the syllabus does not permit are listed in `withheld_by_policy`, instructions injected into the notes make the plan abstain with a clarification draft, and the notes text is never echoed.
+
 - **v6 · PolicyPareto-Bench & Bilingual Invariance Lab.** Six architectures replay 160 synthetic scenarios across five disciplines plus general studies. The safety–pedagogy Pareto comparison reports exact Clopper–Pearson intervals and paired exact McNemar tests. Tab 4, the `/api/lab/*` routes, two opt-in MCP tools (`syllabusguard mcp --lab`), and the `syllabusguard lab` CLI expose the results or interactive probes. The bare-versus-wrapped LLM evaluator supports offline simulators and OpenAI-compatible providers. The alignment exporter verifies 72 SFT records and 96 DPO pairs against the monitor. [Paper blueprint](docs/PAPER_BLUEPRINT.md) · [Ablation results](eval/reports/conference_ablation.md) · [LLM evaluator](eval/run_llm_policy_eval.py) · [Alignment exporter](training/export_pedagogy_alignment_dataset.py)
 
 - **Agent Workflow Memory (AWM — ICML 2025, `src/syllabusguard/workflow_memory.py`):** Induces, retrieves, and reuses strictly parameterized study workflows (4 seeded + up to 20 learned recipes, never storing homework text or student secrets), with 1-click **`SKILL.md`** export (`GET /api/agent/workflows`, `GET /api/agent/workflows/{id}/skill`).
@@ -68,10 +73,10 @@ In the Tutor tab, the showcase chips (**CS 算法/系统 · 金融/计量 · 生
 
 ```bash
 docker build -t syllabusguard .
-docker run --rm -p 8000:8000 --env-file .env syllabusguard     # http://127.0.0.1:8000
+docker run --rm -p 8000:8000 --env-file .env -v syllabusguard-data:/data syllabusguard     # http://127.0.0.1:8000
 ```
 
-- `Dockerfile`: Python 3.11-slim, non-root user, CPU-only, `uvicorn syllabusguard.api:app` on `$PORT` (default 8000), health check on `GET /api/health`.
+- `Dockerfile`: Python 3.11-slim, non-root user, CPU-only, `uvicorn syllabusguard.api:app` on `$PORT` (default 8000), health check on `GET /api/health`. Course workspaces (`SYLLABUSGUARD_DB_PATH=/data/workspaces.sqlite3`) and the hint ledger live under `/data`; mount a volume there to keep them across container restarts.
 - `render.yaml`: Render Blueprint (New + → Blueprint → this repository).
 - `railway.json`: Railway Dockerfile build with the `/api/health` check.
 - `.env.example`: optional server-side provider blocks for DeepSeek (`deepseek-flash`), Qwen/DashScope, Kimi, GLM, OpenAI, OpenRouter, Gemini and local Ollama. With no provider set, the deterministic offline agent runs every flow.
@@ -135,7 +140,7 @@ uvicorn syllabusguard.api:app --reload
 syllabusguard --help
 python -m syllabusguard.mcp_server
 
-# 3. Run 577 pytest cases, 15 Node browser-contract tests and the offline benchmarks
+# 3. Run 611 pytest cases, 15 Node browser-contract tests and the offline benchmarks
 pytest -p no:cacheprovider -q
 node --test tests/export_consent.test.cjs
 python -m eval.run_guardrail_benchmark

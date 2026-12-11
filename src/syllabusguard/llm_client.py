@@ -2,6 +2,7 @@
 import ipaddress
 import json
 import os
+import random
 import re
 import socket
 from dataclasses import dataclass, field
@@ -60,6 +61,10 @@ class ProviderError(ValueError):
     """Only fixed, public error messages may cross the provider boundary."""
 
 
+class ProviderSettingsError(ProviderError):
+    """Invalid configuration is a caller error, including rejected network destinations."""
+
+
 class ProviderResponseTooLarge(ProviderError):
     """The upstream body exceeded the byte budget."""
     public_message = "Provider response exceeded the size limit."
@@ -86,7 +91,7 @@ def _url_parts(url):
             raise ValueError
         return parts, local
     except (ValueError, UnicodeError):
-        raise ProviderError("Invalid provider URL or network destination.") from None
+        raise ProviderSettingsError("Invalid provider URL or network destination.") from None
 
 
 def _target(url):
@@ -109,7 +114,7 @@ def _target(url):
                 raise ValueError
         return parts, addresses[0]
     except (OSError, ValueError, UnicodeError):
-        raise ProviderError("Invalid provider URL or network destination.") from None
+        raise ProviderSettingsError("Invalid provider URL or network destination.") from None
 
 
 def validate_llm_base_url(url):
@@ -127,7 +132,13 @@ class LLMMessage:
 
 class OpenAICompatibleClient:
     """Request-scoped client. A caller-selected destination never inherits a server key."""
-    def __init__(self, base_url=None, model=None, api_key=None, *, use_env=True):
+    def __init__(self, base_url=None, model=None, api_key=None, *, use_env=True,
+                 max_retries=2, retry_delay_base=0.25):
+        if type(max_retries) is not int or not 0 <= max_retries <= 5 or not 0 <= retry_delay_base <= 10:
+            raise ProviderSettingsError("Invalid retry settings.")
+        self.max_retries = max_retries
+        self.retry_delay_base = retry_delay_base
+        self.last_retry_count = 0
         if use_env:
             base = os.getenv("SYLLABUSGUARD_BASE_URL") or os.getenv("OPENAI_BASE_URL")
             model = model or os.getenv("SYLLABUSGUARD_MODEL")
@@ -149,7 +160,25 @@ class OpenAICompatibleClient:
         # reads against the same absolute deadline, even if bytes keep arriving.
         with anyio.fail_after(max(0, deadline - monotonic())):
             parts, address = await anyio.to_thread.run_sync(_target, self.base_url, abandon_on_cancel=True)
-            return await self._post(parts, address, body)
+            for attempt in range(self.max_retries + 1):
+                if monotonic() >= deadline:
+                    raise TimeoutError
+                self.last_retry_count = attempt
+                try:
+                    reply = await self._post(parts, address, body)
+                    if monotonic() >= deadline:
+                        raise TimeoutError
+                    return reply
+                except httpx.HTTPStatusError as error:
+                    if attempt == self.max_retries or error.response.status_code not in (429, 502, 503, 504):
+                        raise
+                except (httpx.ConnectTimeout, httpx.ReadTimeout, httpx.RemoteProtocolError):
+                    if attempt == self.max_retries:
+                        raise
+                delay = self.retry_delay_base * 2**attempt * random.uniform(0.8, 1.2)
+                if monotonic() + delay >= deadline:
+                    raise TimeoutError
+                await anyio.sleep(delay)
 
     async def _post(self, parts, address, body):
         # Connect to the checked address, preserving the original TLS identity and Host.
@@ -180,6 +209,7 @@ class OpenAICompatibleClient:
                 return json.loads(data)
 
     def chat(self, messages, *, tools=None, max_tokens=320, deadline=None):
+        self.last_retry_count = 0
         if deadline is None:
             deadline = monotonic() + PROVIDER_BUDGET_SECONDS
         body = {"model": self.model, "messages": messages, "max_tokens": max_tokens}

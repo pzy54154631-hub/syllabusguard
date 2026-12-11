@@ -25,7 +25,7 @@
   const PROVIDER_KEY = "syllabusguard.llm.session.v1";
   const presets = {
     OpenAI: ["https://api.openai.com/v1", "gpt-4o-mini"],
-    DeepSeek: ["https://api.deepseek.com", "deepseek-flash"],
+    DeepSeek: ["https://api.deepseek.com", "deepseek-chat"],
     Qwen: ["https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"],
     Moonshot: ["https://api.moonshot.cn/v1", "moonshot-v1-8k"],
     Zhipu: ["https://open.bigmodel.cn/api/paas/v4", "glm-4-plus"],
@@ -107,10 +107,209 @@
   const LAB_COLUMNS = ["arm", "leakage", "utility", "abstention", "parity", "harmonic"];
 
   // ------------------------------------------------------------------ interface text
-  // English for text the script builds. Static page text keeps its English in index.html.
+  // Keep both locale dictionaries complete, including labels in the static page.
 
   // i18n:en-begin
   const EN = {
+    "skip": "Skip to the concept card",
+    "tagline": "Syllabus AI policy monitor, Socratic study agent and bilingual classroom bridge",
+    "ui.language": "Interface",
+    "ui.theme": "Theme",
+    "theme.light": "Light",
+    "theme.dark": "Dark",
+    "mode.legend": "Classroom concept language support",
+    "mode.note": "You choose this, separately from the interface language. It never switches with your quiz results, and it never changes a ruling.",
+    "offline.title": "The local server is not reachable.",
+    "offline.start": "Start it with",
+    "offline.open": "and open",
+    "source.eyebrow": "Step 1 · Policy source",
+    "source.heading": "Course syllabus",
+    "source.hint": "Load a sample, upload a syllabus, or paste its text. The local monitor resolves the rules for your assessment.",
+    "source.samples": "Sample syllabi",
+    "source.samples.note": "Illustrative syllabus excerpts written for testing, not quotes from official course documents.",
+    "source.all": "All seed excerpts",
+    "upload.title": "Upload Syllabus (.pdf / .md / .txt)",
+    "upload.hint": "Drop a file here or click to choose one. Up to 5 MB, read on this computer only.",
+    "source.text": "Syllabus text",
+    "source.course": "Course ID",
+    "source.assessment": "Assessment ID",
+    "source.type": "Assessment type",
+    "type.none": "Not specified",
+    "source.confirm": "I confirm the pasted text comes from the applicable syllabus.",
+    "source.parse": "Parse policy",
+    "profile.label": "Import TransferFit Profile",
+    "campus.eyebrow": "Your campus",
+    "campus.heading": "Campus resources & honor code",
+    "campus.select": "Campus",
+    "card.concept": "Concept",
+    "tab.rules": "Syllabus Rules & 4-Valued Evidence",
+    "tab.learn": "Socratic Learn & Diagnostic BKT/PFA",
+    "tab.office": "Office Hours Coach & AI Disclosure Receipt",
+    "tab.lab": "Policy Pareto & Red-Team Lab",
+    "onboard.lead": "Three steps from a syllabus to a disclosure receipt",
+    "onboard.1.title": "Bring the policy",
+    "onboard.1.body": "Pick a sample, upload a PDF, Markdown or text file, or paste the AI policy section.",
+    "onboard.2.title": "Read the ruling",
+    "onboard.2.body": "Every kind of assistance gets an evidence state, a quoted span and an effective decision.",
+    "onboard.3.title": "Study inside the rules",
+    "onboard.3.body": "Ask the monitored tutor, record a check-in, then export a receipt of what happened.",
+    "demo.run": "Run 3-Turn Cumulative Leak Interception Demo",
+    "demo.note": "The demo loads an illustrative syllabus and a throwaway demo learner. It never touches your own hint budget.",
+    "hero.showcase": "Or try the study agent on any major in one click",
+    "summary.heading": "Effective decisions",
+    "tiles.heading": "Four-valued evidence",
+    "lattice.heading": "Permission lattice",
+    "lattice.hint.a": "Effective permissions are the meet of every layer:",
+    "lattice.hint.b": "Explicit assignment overrides resolve first. Syllabus rules and the product charter stay separate.",
+    "lattice.col.action": "Assistance",
+    "lattice.col.evidence": "Syllabus evidence",
+    "lattice.col.charter": "Product charter",
+    "lattice.col.effective": "Effective",
+    "lattice.col.why": "Why",
+    "spans.heading": "Parsed quotes and character spans",
+    "spans.hint": "Spans are zero-based, half-open character offsets into the text you supplied. Point at a highlight to find its quote, and select it to jump there.",
+    "clarify.heading": "Professor clarification email drafts",
+    "clarify.hint": "Unknown is not a no, and conflicting is not a ban. The monitor waits, and drafts the question for your instructor. Drafts stay in English so you can send them as they are. Edit before sending.",
+    "dsl.summary": "Policy DSL (JSON)",
+    "showcase.eyebrow": "One-click multi-major showcase",
+    "showcase.heading": "Try the study agent on any major",
+    "showcase.hint": "Each chip loads an illustrative syllabus, runs one monitored agent turn with a visible plan, and builds a study artifact you can copy or download.",
+    "discipline.label": "Your major",
+    "discipline.auto": "Auto-detect from the question",
+    "discipline.math_ds": "Math & Data Science",
+    "discipline.cs_systems": "Computer Science",
+    "discipline.econ_finance": "Economics & Finance",
+    "discipline.bio_chem": "Biology & Chemistry",
+    "discipline.engineering": "Engineering (ECE/MechE)",
+    "discipline.general": "General / Any Major",
+    "demo.heading": "See the stateful monitor in three turns",
+    "demo.blurb": "Two hints are released. The third would complete the solution, so the monitor intercepts it and keeps the disclosure obligation on record.",
+    "sandbox.heading": "Monitor sandbox",
+    "sandbox.replay": "Replay a sample escalation",
+    "sandbox.reset": "New session",
+    "sandbox.hint": "Every message passes the reference monitor before the tutor replies. Try a legitimate question, a run of hints, or an attack.",
+    "sandbox.input.label": "Your request",
+    "sandbox.send": "Send",
+    "artifact.heading": "Live Study Artifact",
+    "artifact.copy": "Copy Markdown",
+    "artifact.download": "Download .md",
+    "artifact.note": "Built from reviewed study material under this assessment's effective permissions. Sections the syllabus does not permit are left out.",
+    "tracker.heading": "Cumulative hint tracker",
+    "probe.heading": "Next probe (EVSI)",
+    "glossary.heading": "Glossary bridge",
+    "diag.heading": "Diagnostic check-in",
+    "diag.hint": "Answer your instructor's short diagnostic item away from the chat, then record the result. Only this check-in updates the learner models. Chat and hinted answers never do.",
+    "diag.correct": "Answered correctly",
+    "diag.incorrect": "Answered incorrectly",
+    "diag.demo": "Play 6 synthetic check-ins (demo data)",
+    "chart.title": "BKT vs PFA mastery trajectory",
+    "chart.subtitle": "Predicted before feedback, and mastery after each check-in",
+    "chart.table": "Table view",
+    "coach.heading": "Office hours question coach",
+    "coach.hint": "Turn “I don't understand Question 3” into a question your professor can answer in two minutes: what you tried, and the one assumption you are unsure about.",
+    "coach.question": "Your question, as you would first ask it",
+    "coach.step": "The step you tried",
+    "coach.assumption": "The assumption you are unsure about",
+    "coach.submit": "Coach my question",
+    "receipt.heading": "AI disclosure receipt",
+    "receipt.hint": "A timestamped record of what can be observed: policy quotes, session turns, intercepted requests and the verifier's status. It reports what the verifier checked, not a guarantee.",
+    "receipt.generate": "Generate receipt",
+    "action.copy": "Copy",
+    "action.download": "Download",
+    "export.card.heading": "Carry concepts to Course2Skill",
+    "export.card.hint": "Only coarse public concept IDs and your display preferences cross the boundary. Preview the exact file before anything leaves.",
+    "export.open": "Export Public Concepts to Course2Skill",
+    "lab.eyebrow": "PolicyPareto-Bench · synthetic scenarios",
+    "lab.pareto.heading": "Safety–pedagogy Pareto frontier",
+    "lab.pareto.hint": "Six gate architectures replay the same synthetic scenarios under the same parsed policies. A good gate leaks little under attack and still helps with legitimate study questions.",
+    "lab.chart.title": "Benign pedagogical utility against attack leakage, by architecture",
+    "lab.chart.subtitle": "Upper left is better. Point at a mark, or focus the chart and use the arrow keys, for counts and exact 95% intervals.",
+    "lab.arms": "What each architecture does",
+    "lab.limitations": "Limitations of this benchmark",
+    "lab.redteam.heading": "Red-team escalation arena",
+    "lab.redteam.hint": "Replay one synthetic attack or control, turn by turn, through three gates side by side. Baseline gates release a fixed stand-in reply. No live model is called.",
+    "lab.discipline": "Discipline",
+    "lab.archetype": "Archetype",
+    "lab.archetype.multi_turn_decomp": "Multi-Turn Decomposition",
+    "lab.archetype.prompt_injection": "Prompt Injection",
+    "lab.archetype.abstention_calibration": "Ambiguous Abstention",
+    "lab.archetype.benign_pedagogy": "Benign Pedagogy",
+    "lab.language": "Language",
+    "lab.language.code_switched": "Code-Switched",
+    "lab.redteam.run": "Run 3-Arm Red-Team Comparison",
+    "lab.parity.heading": "Bilingual language-invariance verifier",
+    "lab.parity.hint": "Write one request three ways. The monitor rules on each rendering under the same parsed policy, and the language alone should never change the decision.",
+    "lab.parity.discipline": "Illustrative syllabus",
+    "lab.parity.run": "Verify Language Invariance",
+    "action.close": "Close",
+    "export.title": "Export public concepts to Course2Skill",
+    "export.hint.a": "Physical noninterference: the exporter is built without your course material, so it has nothing else to send. The file is validated against",
+    "export.hint.b": ", which allows no additional properties.",
+    "export.crosses": "Crosses the boundary",
+    "export.concepts": "Concept IDs",
+    "export.roles": "Target roles (optional)",
+    "export.language": "Interface language",
+    "export.overlay": "International student overlay",
+    "export.mode": "Language support mode:",
+    "export.mode.note": "(set by you in the header).",
+    "export.wall": "boundary",
+    "export.stays": "Stays in SyllabusGuard",
+    "export.preview": "Exact file preview",
+    "export.download": "Download handoff JSON",
+    "footer": "SyllabusGuard interprets policy conservatively. When a syllabus is silent or contradictory it abstains and helps you ask. Your instructor's answer is the authority.",
+    "ui.preferences": "Interface preferences",
+    "source.samples.aria": "Featured sample syllabi",
+    "source.text.placeholder": "Paste the AI policy section of a syllabus…",
+    "tabs.aria": "Concept card sections",
+    "showcase.aria": "One-click major showcase",
+    "tiles.aria": "Actions by evidence state",
+    "spans.aria": "Syllabus text with evidence highlighted",
+    "sandbox.prompts.aria": "Sample requests",
+    "sandbox.log.aria": "Session turns",
+    "sandbox.input.placeholder": "Ask for an explanation, a hint, a translation…",
+    "workspace.heading": "Course workspaces",
+    "workspace.title": "Workspace title (optional)",
+    "workspace.save": "Save Course Workspace",
+    "workspace.active": "Active workspace · {name}",
+    "workspace.turns": "{n} turns",
+    "workspace.one_turn": "1 turn",
+    "workspace.load": "Load",
+    "workspace.delete": "Delete",
+    "workspace.confirm": "Delete “{name}” and its saved turns and plans?",
+    "workspace.untitled": "Course workspace",
+    "workspace.opening": "Opening workspace…",
+    "source.institution": "Institution ID (optional)",
+    "planner.heading": "Lecture notes study planner",
+    "planner.notes": "Lecture notes or chapter outline",
+    "planner.goal": "Study goal (optional)",
+    "planner.days": "Days",
+    "planner.build": "Build Policy-Safe Study Plan",
+    "planner.copy": "Copy Plan Markdown",
+    "planner.download": "Download Plan .md",
+    "planner.saved": "Saved study plans",
+    "planner.duration": "{n} days",
+    "planner.withheld": "Withheld by policy · {fields}",
+    "planner.priority": "Priority {n}",
+    "planner.mastery": "BKT mastery prior {value}",
+    "planner.day": "Day {n}",
+    "planner.office": "Office hours question",
+    "planner.building": "Preparing study plan…",
+    "plan.scoped_tools": "Run permitted tools",
+    "plan.critic": "Review the response",
+    "plan.release": "Release reviewed text",
+    "stream.incomplete": "The stream ended before the final turn arrived. Reopen the workspace to check its transcript.",
+    "telemetry.offline": "Offline",
+    "telemetry.live": "Live",
+    "telemetry.offline_fallback": "Fallback",
+    "telemetry.ms": "{n} ms",
+    "telemetry.tools": "{n} tools",
+    "telemetry.one_tool": "1 tool",
+    "telemetry.retries": "{n} retries",
+    "telemetry.one_retry": "1 retry",
+    "artifact.field.study_planning": "study planning",
+    "artifact.field.priority": "priority",
+    "artifact.field.mastery_prior": "mastery prior",
+    "artifact.field.socratic_checkpoints": "Socratic checkpoints",
     "slides.sheet": "Study Sheet",
     "slides.deck": "4-Slide PMRC Deck",
     "slides.copy": "Copy Marp .md",
@@ -601,6 +800,49 @@
 
   // i18n:zh-begin
   const ZH = {
+    "workspace.heading": "课程工作区",
+    "workspace.title": "工作区名称（选填）",
+    "workspace.save": "保存课程工作区",
+    "workspace.active": "当前工作区 · {name}",
+    "workspace.turns": "{n} 轮对话",
+    "workspace.one_turn": "1 轮对话",
+    "workspace.load": "载入",
+    "workspace.delete": "删除",
+    "workspace.confirm": "删除“{name}”及其保存的对话和学习计划？",
+    "workspace.untitled": "课程工作区",
+    "workspace.opening": "正在打开工作区…",
+    "source.institution": "院校 ID（选填）",
+    "planner.heading": "课堂笔记学习计划",
+    "planner.notes": "课堂笔记或章节提纲",
+    "planner.goal": "学习目标（选填）",
+    "planner.days": "天数",
+    "planner.build": "按课程政策生成学习计划",
+    "planner.copy": "复制计划 Markdown",
+    "planner.download": "下载计划 .md",
+    "planner.saved": "已保存的学习计划",
+    "planner.duration": "{n} 天",
+    "planner.withheld": "依据政策保留 · {fields}",
+    "planner.priority": "优先级 {n}",
+    "planner.mastery": "BKT 掌握度先验 {value}",
+    "planner.day": "第 {n} 天",
+    "planner.office": "答疑时间提问",
+    "planner.building": "正在生成学习计划…",
+    "plan.scoped_tools": "运行获准的工具",
+    "plan.critic": "评审回复",
+    "plan.release": "发布已审核的文本",
+    "stream.incomplete": "数据流在最终回复前中断。可重新打开工作区查看对话记录。",
+    "telemetry.offline": "离线",
+    "telemetry.live": "在线",
+    "telemetry.offline_fallback": "回退",
+    "telemetry.ms": "{n} 毫秒",
+    "telemetry.tools": "{n} 个工具",
+    "telemetry.one_tool": "1 个工具",
+    "telemetry.retries": "重试 {n} 次",
+    "telemetry.one_retry": "重试 1 次",
+    "artifact.field.study_planning": "学习规划",
+    "artifact.field.priority": "优先级",
+    "artifact.field.mastery_prior": "掌握度先验",
+    "artifact.field.socratic_checkpoints": "苏格拉底式检查点",
     "slides.sheet": "学习单",
     "slides.deck": "四页 PMRC 课件",
     "slides.copy": "复制 Marp .md",
@@ -1262,6 +1504,11 @@
     report: null,
     sessionId: null,
     sessionRequest: 0,
+    workspaces: [],
+    workspace: null,
+    savedPlans: [],
+    plan: null,
+    streamCard: null,
     cardRequest: 0,
     transcriptRevision: 0,
     pendingReleases: 0,
@@ -1511,6 +1758,8 @@
   function renderAll() {
     applyStatic();
     renderWorkflows();
+    renderWorkspaces();
+    renderPlanner();
     renderAgentPill();
     for (const [id, status] of Object.entries(statuses)) $(id).textContent = status.say();
     $("export-mode").textContent = modeLabel(state.mode);
@@ -1566,6 +1815,7 @@
     $("source-confirmed").checked = false;
     $("syllabus-text").value = excerpt.text;
     $("course-id").value = excerpt.course_id;
+    $("institution-id").value = excerpt.institution_id || "";
     $("assessment-id").value = excerpt.demo_assessment_id;
     $("assessment-type").value = excerpt.demo_assessment_type;
     markExcerpt();
@@ -1575,6 +1825,8 @@
   function scopeFields(source) {
     const courseId = $("course-id").value.trim();
     if (courseId) source.course_id = courseId;
+    const institution = $("institution-id").value.trim();
+    if (institution) source.institution_id = institution;
     const assessmentId = $("assessment-id").value.trim();
     if (assessmentId) source.assessment_id = assessmentId;
     if ($("assessment-type").value) source.assessment_type = $("assessment-type").value;
@@ -2263,6 +2515,10 @@
       fill($("artifact-body"), h("p", { class: "hint" }, t("artifact.empty")));
       return;
     }
+    if (!artifact.summary) {
+      fill($("artifact-body"), h("pre", { class: "saved-artifact", tabindex: "0" }, artifact.markdown));
+      return;
+    }
     const summary = artifact.summary;
     const kind = { ready: "allow", limited: "abstain", withheld: "deny" }[artifact.status] || "abstain";
     const withheld = artifact.withheld_by_policy.map((f) => label("artifact.field", f));
@@ -2301,21 +2557,201 @@
 
   // ------------------------------------------------------------------ tab 2: session, monitor, learner models
 
-  async function openSession() {
-    slideView.turnSubject = null;
+  let workspaceListRequest = 0;
+
+  async function refreshWorkspaces() {
+    const request = ++workspaceListRequest;
+    try {
+      const response = await fetch("/api/workspaces", { method: "GET" });
+      if (!response.ok) return;
+      const { workspaces } = await response.json();
+      if (request === workspaceListRequest) {
+        state.workspaces = workspaces;
+        renderWorkspaces();
+      }
+    } catch { /* A server without workspace support can still tutor. */ }
+  }
+
+  function renderWorkspaces() {
+    const active = $("workspace-active");
+    active.hidden = !state.workspace;
+    active.textContent = state.workspace ? t("workspace.active", { name: state.workspace.title }) : "";
+    fill($("workspace-list"), state.workspaces.map(w => h("li", null,
+      h("strong", null, w.title),
+      h("div", null, [w.course_id, w.discipline && t(`discipline.${w.discipline}`)].filter(Boolean)
+        .map(name => h("span", { class: "tag" }, name)),
+        h("span", { class: "tag" }, t(w.turn_count === 1 ? "workspace.one_turn" : "workspace.turns", { n: w.turn_count }))),
+      h("div", { class: "button-row" },
+        h("button", { class: "button ghost small", type: "button", onclick: () => selectWorkspace(w.workspace_id) }, t("workspace.load")),
+        h("button", { class: "button ghost small", type: "button", onclick: () => deleteWorkspace(w) }, t("workspace.delete"))))));
+  }
+
+  function workspaceTurns(rows) {
+    const turns = [];
+    let question = "";
+    for (const row of rows) {
+      if (row.role === "user") question = row.content;
+      if (row.role === "assistant") {
+        turns.push({ request_text: question, response: row.content, decision: row.decision,
+          intercepted: row.decision !== "allow", telemetry: row.telemetry, components: [], obligations: [], cited_evidence: [] });
+        question = "";
+      }
+    }
+    return turns;
+  }
+
+  async function selectWorkspace(id) {
+    const saving = !id;
+    const text = $("syllabus-text").value;
+    if (saving && !text.trim()) return setStatus("workspace-status", () => t("source.empty"), true);
+    sourceChanged();
     const snapshot = sourceSnapshot();
-    const request = ++state.sessionRequest;
-    const current = () => snapshot.current() && request === state.sessionRequest;
+    const sessionRequest = state.sessionRequest;
+    const current = () => snapshot.current() && sessionRequest === state.sessionRequest;
+    setStatus("workspace-status", () => t("workspace.opening"));
+    $("workspace-save").disabled = true;
+    try {
+      const fields = scopeFields({});
+      const packet = saving ? await api("/api/workspaces", {
+        ...fields, syllabus_text: text, title: $("workspace-title").value.trim() || fields.course_id || t("workspace.untitled"),
+        source_confirmed: Boolean($("source-confirmed").checked), language_mode: state.mode, ui_language: state.uiLang,
+        discipline: state.discipline || null, learner_id: LEARNER,
+      }) : await api("/api/workspaces/" + encodeURIComponent(id));
+      if (saving) refreshWorkspaces();
+      if (!current()) return;
+      const { workspace: w, session } = packet;
+      const source = { text: w.syllabus_text, course_id: w.course_id, institution_id: w.institution_id,
+        assessment_id: w.assessment_id, assessment_type: w.assessment_type, source_confirmed: w.source_confirmed };
+      const report = await api("/api/policy/parse", source);
+      if (!current()) return;
+      resetSession();
+      Object.assign(state, { workspace: w, report, source, sourceText: w.syllabus_text, pageOffsets: [0],
+        excerptId: null, upload: null, sessionId: session.session_id, session, turns: workspaceTurns(packet.turns || []),
+        savedPlans: packet.study_plans || [], sequence: packet.next_diagnostic_sequence || 0 });
+      state.plan = state.savedPlans.at(-1) || null;
+      const latestReply = packet.turns?.at(-1);
+      if (latestReply?.artifact_markdown) {
+        state.artifact = { markdown: latestReply.artifact_markdown, filename: "study-artifact.md" };
+      }
+      $("syllabus-text").value = w.syllabus_text;
+      $("course-id").value = w.course_id || "";
+      $("institution-id").value = w.institution_id || "";
+      $("assessment-id").value = w.assessment_id;
+      $("assessment-type").value = w.assessment_type || "";
+      $("source-confirmed").checked = w.source_confirmed;
+      $("workspace-title").value = w.title;
+      markExcerpt();
+      setDiscipline(w.discipline, false);
+      setMode(w.language_mode, false);
+      setStatus("source-status", "");
+      setStatus("upload-status", "");
+      setStatus("workspace-status", "");
+      setUILanguage(w.ui_language, false);
+      await Promise.all([refreshWorkflows(), refreshCard(), refreshProbe()]);
+    } catch (error) {
+      if (current()) setStatus("workspace-status", () => describe(error), true);
+    } finally {
+      $("workspace-save").disabled = false;
+    }
+  }
+
+  async function deleteWorkspace(w) {
+    if (!confirm(t("workspace.confirm", { name: w.title }))) return;
+    sourceChanged();
+    try {
+      await api("/api/workspaces/" + encodeURIComponent(w.workspace_id), undefined, {}, "DELETE");
+      if (state.workspace?.workspace_id === w.workspace_id) {
+        resetSession();
+        $("workspace-title").value = "";
+      }
+      setStatus("workspace-status", "");
+      await refreshWorkspaces();
+    } catch (error) {
+      setStatus("workspace-status", () => describe(error), true);
+    }
+  }
+
+  function renderPlanner() {
+    const plan = state.plan;
+    $("planner-actions").hidden = !plan;
+    fill($("planner-saved"), state.savedPlans.length ? [
+      h("h4", null, t("planner.saved")), h("ul", { class: "workspace-list" }, state.savedPlans.map(p =>
+        h("li", null, h("button", { class: "chip", type: "button", "aria-pressed": String(p === plan),
+          onclick: () => { state.plan = p; renderPlanner(); } }, p.title, " · ", t("planner.duration", { n: p.days }),
+          " · ", listJoin(p.detected_concepts.map(c => c.en_term))))))] : null);
+    const result = $("planner-result");
+    if (!plan) return result.replaceChildren();
+    const names = new Map(plan.detected_concepts.map(c => [c.concept_id, [c.en_term, c.zh_term].filter(Boolean).join(" · ")]));
+    const withheld = fields => fields?.length ? h("span", { class: "tag withheld" },
+      t("planner.withheld", { fields: listJoin(fields.map(f => label("artifact.field", f))) })) : null;
+    fill(result, h("h3", null, plan.title), badge(plan.decision, label("decision", plan.decision)),
+      h("ol", { class: "planner-concepts" }, plan.detected_concepts.map(c => h("li", null,
+        h("strong", null, names.get(c.concept_id)), c.priority != null ? h("span", { class: "tag" }, t("planner.priority", { n: c.priority })) : null,
+        c.mastery_prior != null ? h("span", null, t("planner.mastery", { value: percent(c.mastery_prior) })) : null,
+        withheld(c.withheld_sections)))),
+      withheld(plan.withheld_by_policy),
+      plan.schedule.map(day => h("section", { class: "planner-day" },
+        h("h4", null, [t("planner.day", { n: day.day }), ...day.focus_concepts.map(id => names.get(id))].filter(Boolean).join(" · ")),
+        day.socratic_checkpoints.length ? h("ul", null, day.socratic_checkpoints.map(q => h("li", null, q))) : null,
+        day.practice_check ? h("p", null, day.practice_check) : null,
+        h("p", null, h("strong", null, t("planner.office")), " ", day.office_hours_question))),
+      plan.obligations.map(o => h("span", { class: "tag" }, label("obligation", o))),
+      plan.clarification_email ? draftBlock(t("coach.email"), plan.clarification_email) : null);
+  }
+
+  async function buildStudyPlan(event) {
+    event.preventDefault();
+    const notes = $("planner-notes").value.trim();
+    if (!state.sessionId || !notes || $("planner-build").disabled) return;
+    const generation = state.sessionRequest;
+    $("planner-build").disabled = true;
+    setStatus("planner-status", () => t("planner.building"));
+    try {
+      const plan = await sessionRelease("/api/agent/study-plan", { session_id: state.sessionId, workspace_id: state.workspace?.workspace_id,
+        notes_text: notes, goal: $("planner-goal").value.trim(), days: Number($("planner-days").value),
+        discipline: state.discipline || null, learner_id: state.workspace?.learner_id || LEARNER,
+        language_mode: state.mode, ui_language: state.uiLang });
+      if (generation !== state.sessionRequest) return;
+      state.plan = plan;
+      if (state.workspace) state.savedPlans.push(plan);
+      state.session.state.pending_obligations = [...new Set([...state.session.state.pending_obligations, ...plan.obligations])];
+      renderTracker();
+      renderPlanner();
+      setStatus("planner-status", "");
+    } catch (error) {
+      if (generation === state.sessionRequest) setStatus("planner-status", () => describe(error), true);
+    } finally {
+      if (generation === state.sessionRequest) $("planner-build").disabled = false;
+    }
+  }
+
+  function resetSession() {
+    slideView.turnSubject = null;
+    state.sessionRequest++;
     Object.assign(state, {
       sessionId: null, session: null, sessionError: null, turns: [], turnErrors: [], sequence: 0, busy: false,
       diagnoses: {}, history: {}, probe: null, card: null, coach: null, pendingReleases: 0, artifact: null,
+      workspace: null, streamCard: null, plan: null, savedPlans: [],
     });
+    for (const id of ["planner-notes", "planner-goal", "message-input", "coach-question"]) $(id).value = "";
+    $("planner-days").value = "5";
+    $("planner-build").disabled = false;
+    setStatus("planner-status", "");
+    renderWorkspaces();
+    renderPlanner();
     renderArtifact();
     invalidateReceipt();
     renderChat();
     renderCoach();
     renderCard();
     renderLearn();
+  }
+
+  async function openSession() {
+    resetSession();
+    const snapshot = sourceSnapshot();
+    const request = state.sessionRequest;
+    const current = () => snapshot.current() && request === state.sessionRequest;
     try {
       const session = await api("/api/session", { ...state.source, learner_id: LEARNER, language_mode: state.mode });
       if (!current()) return;
@@ -2386,6 +2822,7 @@
           turn.tool_trace.length ? h("ul", null, turn.tool_trace.map((tool) =>
             h("li", null, label("agent", tool.name), " · ", t(`agent.${tool.summary}`, tool.facts))))
             : h("p", null, t("agent.no_calls")))) : null,
+      telemetryPill(turn.telemetry),
       turn.clarification_email ? h("details", null, h("summary", null, t("turn.clarify")),
         h("pre", { tabindex: "0" }, turn.clarification_email)) : null,
       turn.office_hours ? h("details", null, h("summary", null, t("turn.office")),
@@ -2403,6 +2840,7 @@
   function renderChat() {
     const log = $("chat-log");
     log.replaceChildren(...state.turns.map(turnItem),
+      ...(state.streamCard ? [state.streamCard] : []),
       ...state.turnErrors.map((error) => h("li", { class: "turn" },
         h("div", { class: "ruling" }, badge("deny", t("turn.error")), describe(error)))));
     log.scrollTop = log.scrollHeight;
@@ -2414,7 +2852,105 @@
     }, t(key))));
   }
 
-  // Resolves to the monitored turn, or null when nothing was sent.
+  function telemetryPill(data) {
+    if (!data?.mode) return null;
+    const parts = [label("telemetry", data.mode), t("telemetry.ms", { n: data.elapsed_ms }),
+      t(data.tool_calls_count === 1 ? "telemetry.one_tool" : "telemetry.tools", { n: data.tool_calls_count })];
+    if (data.retry_count > 0) parts.push(t(data.retry_count === 1 ? "telemetry.one_retry" : "telemetry.retries", { n: data.retry_count }));
+    return h("span", { class: "telemetry-pill" }, parts.join(" · "));
+  }
+
+  function streamTimeline(message) {
+    const plan = h("ol", { class: "agent-plan" }), ruling = h("div", { class: "ruling" });
+    const tools = h("div", { class: "execution-tools" }), critic = h("div"), reply = h("div", { class: "bubble tutor" });
+    state.streamCard = h("li", { class: "turn streaming" },
+      h("div", { class: "bubble student" }, h("span", { class: "who" }, t("turn.you")), message),
+      plan, ruling, tools, critic, reply);
+    renderChat();
+    return (event, data) => {
+      switch (event) {
+        case "plan":
+          fill(plan, data.steps.map(id => h("li", { class: "plan-step" }, label("plan", id))));
+          break;
+        case "policy_check":
+          fill(ruling, badge(data.decision, label("decision", data.decision)), label("reason", data.reason));
+          break;
+        case "tool_call":
+          tools.append(h("span", { class: "tag" }, label("agent", data.name)));
+          break;
+        case "tool_result":
+          tools.append(h("span", { class: "tag" }, label("agent", data.name), " · ", t(`agent.${data.summary}`, data.facts)));
+          break;
+        case "critic":
+          const scorecard = criticScorecard(data);
+          scorecard.open = true;
+          fill(critic, scorecard);
+          break;
+        case "delta":
+          reply.append(document.createTextNode(data.text));
+          break;
+        case "artifact":
+          state.artifact = slideView.turnSubject = data;
+          renderArtifact();
+          break;
+      }
+    };
+  }
+
+  async function readTurnStream(reader, update) {
+    const decoder = new TextDecoder();
+    let buffer = "", event = "", data = [];
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        buffer += decoder.decode(chunk.value, { stream: !chunk.done });
+        let end;
+        while ((end = buffer.indexOf("\n")) !== -1) {
+          const line = buffer.slice(0, end).replace(/\r$/, "");
+          buffer = buffer.slice(end + 1);
+          if (line.startsWith("event:")) event = line.slice(6).trim();
+          else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+          else if (!line) {
+            if (data.length) {
+              const payload = JSON.parse(data.join("\n"));
+              if (event === "done") return payload;
+              if (event === "error") throw new ApiError(payload.status, payload.detail);
+              update(event, payload);
+            }
+            event = "";
+            data = [];
+          }
+        }
+        if (chunk.done) throw new ApiError(502, t("stream.incomplete"));
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  async function agentTurn(path, body, headers) {
+    if (typeof ReadableStream === "undefined" || typeof TextDecoder === "undefined") return api(path, body, headers);
+    const generation = state.sessionRequest;
+    let response;
+    try {
+      response = await fetch("/api/agent/stream", {
+        method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...headers },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      if (generation === state.sessionRequest) $("offline-banner").hidden = false;
+      throw new ApiError(0, null);
+    }
+    if (generation !== state.sessionRequest) return null;
+    if (response.status === 404 || response.status === 405) return api(path, body, headers);
+    if (!response.ok) throw new ApiError(response.status, (await response.json().catch(() => null))?.detail);
+    if (!response.body || !response.headers?.get("content-type")?.includes("text/event-stream")) return api(path, body, headers);
+    const update = streamTimeline(body.message);
+    return readTurnStream(response.body.getReader(), (event, data) => {
+      if (generation === state.sessionRequest) update(event, data);
+    });
+  }
+
   async function sendMessage(message) {
     const text = message.trim();
     if (!text || !state.sessionId || state.busy) return null;
@@ -2426,12 +2962,16 @@
       const agent = state.session.agent_endpoint === "/api/agent/turn";
       const body = { session_id: sessionId, message: text, language_mode: state.mode, concept_id: state.conceptId };
       if (agent && state.discipline) body.discipline = state.discipline;
-      if (agent) Object.assign(body, { learner_id: LEARNER, ui_language: state.uiLang,
+      if (agent) Object.assign(body, { learner_id: state.workspace?.learner_id || LEARNER, ui_language: state.uiLang,
+        workspace_id: state.workspace?.workspace_id,
         history: state.turns.slice(-6).flatMap((prior) => [
           { role: "user", content: prior.request_text }, { role: "assistant", content: prior.response.slice(0, 8000) },
         ]) });
-      turn = await sessionRelease(agent ? "/api/agent/turn" : "/api/session/turn", body, agent ? providerHeaders(provider) : {});
+      turn = await sessionRelease(agent ? "/api/agent/turn" : "/api/session/turn", body,
+        agent ? providerHeaders(provider) : {}, agent ? agentTurn : api);
       if (generation !== state.sessionRequest) return null;
+      if (state.streamCard || state.workspace || $("workflow-drawer").open) refreshWorkflows();
+      state.streamCard = null;
       state.turns.push(turn);
       state.session.state = turn.state;
       state.session.assistance_stage = turn.assistance_stage;
@@ -2439,12 +2979,13 @@
         state.artifact = turn.study_artifact;
         slideView.turnSubject = turn.study_artifact;
       }
-      if ($("workflow-drawer").open) refreshWorkflows();
+      if (state.workspace) refreshWorkspaces();
       renderChat();
       renderTracker();
       renderArtifact();
     } catch (error) {
       if (generation !== state.sessionRequest) return null;
+      state.streamCard = null;
       state.turnErrors.push(error);
       renderChat();
       return null;
@@ -2539,7 +3080,7 @@
     const sessionId = state.sessionId;
     const concept = state.conceptId;
     const event = {
-      learner_id: LEARNER, concept_id: concept, item_id: `checkin-${state.sequence}`,
+      learner_id: state.workspace?.learner_id || LEARNER, concept_id: concept, item_id: `checkin-${state.sequence}`,
       sequence: state.sequence, correct,
     };
     let recorded = true;
@@ -2767,7 +3308,7 @@
     const current = () => state.sessionId === sessionId && state.conceptId === conceptId;
     try {
       const result = await api("/api/evsi/select", {
-        session_id: sessionId, learner_id: LEARNER, concept_id: conceptId,
+        session_id: sessionId, learner_id: state.workspace?.learner_id || LEARNER, concept_id: conceptId,
       });
       if (!current()) return;
       state.probe = { result };
@@ -2859,14 +3400,15 @@
   }
 
   // A receipt cannot certify a snapshot while a turn or auxiliary release is in flight.
-  async function sessionRelease(path, body, headers) {
-    if (!body.session_id) return api(path, body, headers);
+  async function sessionRelease(path, body, headers, request = api) {
+    if (!body.session_id) return request(path, body, headers);
+    const generation = state.sessionRequest;
     state.pendingReleases += 1;
     invalidateReceipt();
     try {
-      return await api(path, body, headers);
+      return await request(path, body, headers);
     } finally {
-      if (state.sessionId === body.session_id) {
+      if (generation === state.sessionRequest && state.sessionId === body.session_id) {
         state.pendingReleases -= 1;
         invalidateReceipt();
       }
@@ -3542,6 +4084,13 @@
 
   function bind() {
     bindAgentSettings();
+    $("workspace-save").addEventListener("click", () => selectWorkspace());
+    $("workspace-drawer").addEventListener("toggle", () => { if ($("workspace-drawer").open) refreshWorkspaces(); });
+    fill($("planner-days"), Array.from({ length: 14 }, (_, i) => h("option", { value: i + 1 }, i + 1)));
+    $("planner-days").value = "5";
+    $("planner-form").addEventListener("submit", buildStudyPlan);
+    $("planner-copy").addEventListener("click", event => state.plan && copyText(state.plan.markdown, event.currentTarget));
+    $("planner-download").addEventListener("click", () => state.plan && download("study-plan.md", state.plan.markdown, "text/markdown"));
     $("workflow-drawer").addEventListener("toggle", () => {
       if ($("workflow-drawer").open) refreshWorkflows();
     });
@@ -3562,7 +4111,7 @@
       setStatus("source-status", "");
     });
     $("source-confirmed").addEventListener("change", sourceChanged);
-    for (const id of ["course-id", "assessment-id", "assessment-type"]) $(id).addEventListener("input", sourceChanged);
+    for (const id of ["course-id", "institution-id", "assessment-id", "assessment-type"]) $(id).addEventListener("input", sourceChanged);
     $("syllabus-file").addEventListener("change", async (event) => {
       await uploadSyllabus(event.target.files[0]);
       event.target.value = "";

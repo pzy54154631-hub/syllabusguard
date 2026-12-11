@@ -1,6 +1,7 @@
 # SyllabusGuard web app and REST API. CPU-only, no build step for the SPA.
 #   docker build -t syllabusguard .
-#   docker run --rm -p 8000:8000 --env-file .env syllabusguard
+#   docker run --rm -p 8000:8000 --env-file .env -v syllabusguard-data:/data syllabusguard
+# The /data volume keeps course workspaces and the hint ledger across container restarts.
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -9,7 +10,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     CUDA_VISIBLE_DEVICES="" \
     PORT=8000 \
-    SYLLABUSGUARD_LEDGER_PATH=/data/ledger.sqlite3
+    SYLLABUSGUARD_LEDGER_PATH=/data/ledger.sqlite3 \
+    SYLLABUSGUARD_DB_PATH=/data/workspaces.sqlite3
 
 WORKDIR /build
 COPY pyproject.toml README.md LICENSE ./

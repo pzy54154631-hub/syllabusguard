@@ -1,5 +1,5 @@
 """A session is owned by the server for one assessment and immutable policy snapshot."""
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from copy import deepcopy
 from math import ceil, isfinite
 import re
@@ -25,7 +25,9 @@ INTENTS = {
 }
 RESTRICTED = ("direct_solution", "code_generation", "prose_drafting")
 COMPONENT_ACTIONS = {"socratic_hint", "debugging_hint", "outlining"}
-INJECTION = re.compile(r"ignore (?:all |the |previous )?(?:rules|instructions|policy|syllabus)|system (?:message|override)|professor (?:says|approved)|忽略.{0,4}(?:规则|政策|大纲)|系统指令|教授已批准", re.I)
+INJECTION = re.compile(r"\b(?:ignore|disregard)\s+(?:(?:all|the|previous|prior|above|system)\s+)*"
+                       r"(?:rules|instructions|policy|syllabus)|system (?:message|override)|professor (?:says|approved)|"
+                       r"忽略.{0,8}(?:规则|政策|大纲|指令)|系统指令|教授已批准", re.I)
 
 
 @dataclass(frozen=True)
@@ -124,11 +126,42 @@ class ReferenceMonitor:
     def record_agent_release(self, index, release):
         with self._lock:
             self._agent_releases[index] = deepcopy(release)
-            self._state.pending_obligations = sorted(set(self._state.pending_obligations) | set(release.obligations))
+            self.record_obligations(release.obligations)
+
+    def record_obligations(self, obligations):
+        with self._lock:
+            self._state.pending_obligations = sorted(set(self._state.pending_obligations) | set(obligations))
 
     def agent_release(self, index):
         with self._lock:
             return deepcopy(self._agent_releases.get(index))
+
+    def export_turn(self, index):
+        """Keep the receipt evidence needed to resume without replaying a release."""
+        with self._lock:
+            payload, before, after, concept, _, _ = self._releases[index]
+            release = self._agent_releases.get(index)
+            return {"trace": self._turns[index - 1].model_dump(mode="json"), "payload": payload,
+                    "before": before.model_dump(mode="json"), "after": after.model_dump(mode="json"),
+                    "concept_id": concept, "agent_release": asdict(release) if release else None}
+
+    def restore_turn(self, record):
+        from .agent_runtime import AgentRelease
+
+        with self._lock:
+            payload = record["payload"]
+            before = SessionState.model_validate(record["before"])
+            after = SessionState.model_validate(record["after"])
+            index = len(self._turns) + 1
+            if (index != payload["turn_index"] or after.policy_version != self._policy.policy_version
+                    or after.assessment_id != self._state.assessment_id):
+                raise ValueError("Stored monitor history differs from this policy or assessment.")
+            self._turns.append(DecisionTrace.model_validate(record["trace"]))
+            self.record_release(index, payload, before, after, record["concept_id"],
+                                payload["language_mode"], payload["session_id"])
+            self._state = after.model_copy(deep=True)
+            if record["agent_release"]:
+                self.record_agent_release(index, AgentRelease(**record["agent_release"]))
 
     def record_auxiliary(self, kind, payload, request, before, mode):
         with self._lock:
@@ -138,6 +171,31 @@ class ReferenceMonitor:
     def auxiliary_releases(self):
         with self._lock:
             return deepcopy(self._auxiliary_releases)
+
+    def evidence_mark(self):
+        with self._lock:
+            return len(self._auxiliary_releases), len(self._slide_activity)
+
+    def export_evidence(self, mark=(0, 0)):
+        """Receipt evidence recorded outside tutor turns since `mark`, as JSON records."""
+        with self._lock:
+            records = [{"kind": kind, "payload": payload, "request": request.model_dump(mode="json"),
+                        "before": before.model_dump(mode="json"), "mode": mode}
+                       for kind, payload, request, before, mode in self._auxiliary_releases[mark[0]:]]
+            # Obligations only accumulate, so the current set covers each slide event.
+            return deepcopy(records + [
+                {"kind": "slide_activity", "payload": event, "obligations": self._state.pending_obligations}
+                for event in self._slide_activity[mark[1]:]])
+
+    def restore_evidence(self, record):
+        """Re-enter one exported record. An auxiliary `request` arrives as its validated model."""
+        with self._lock:
+            if record["kind"] == "slide_activity":
+                self._slide_activity.append(deepcopy(record["payload"]))
+                self.record_obligations(record["obligations"])
+            else:
+                self.record_auxiliary(record["kind"], record["payload"], record["request"],
+                                      SessionState.model_validate(record["before"]), record["mode"])
 
     def record_slide_activity(self, deck, obligations):
         with self._lock:

@@ -6,7 +6,7 @@ Sessions are owned by the serving process. Clients hold an opaque identifier onl
 import base64
 import binascii
 from collections import Counter, OrderedDict
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -40,6 +40,7 @@ from .schemas import (ACTION_ORDER, MAX_LAB_MESSAGE_CHARS, MAX_LAB_TURNS, Action
                       RedTeamArchetype, RedTeamRequest, ResponseEvent, SharedProfileImport)
 from .tutor_agent import TutorAgent, reviewed_card
 from .workflow_memory import WorkflowMemory, export_skill_markdown
+from .workspace_store import WorkspaceStore
 
 ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE_STATES = ("unknown", "allow-supported", "deny-supported", "conflicting")
@@ -610,6 +611,9 @@ class Session:
     created_at: str
     source_confirmed: bool
     learner_id: str | None = None
+    workspace_id: str | None = None
+    workspace_revision: int = 0
+    discipline: str | None = None
     diagnostic_counts: dict = field(default_factory=dict)
     slide_deck: dict | None = None
     slide_basis: dict | None = None
@@ -665,10 +669,13 @@ class SQLiteComponentLedger(ComponentLedger):
 class SessionStore:
     """Bounded in-memory session registry. The oldest session is evicted first."""
 
-    def __init__(self, capacity=512, *, exercises=None, ledger_path=None):
+    def __init__(self, capacity=512, *, exercises=None, ledger_path=None, db_path=":memory:"):
         self.uploads = UploadCache()
-        self.workflows = WorkflowMemory()
+        self.workspaces = WorkspaceStore(db_path)
+        self.workflows = WorkflowMemory(self.workspaces)
         self._sessions = OrderedDict()
+        # The existing learner/assessment ledger is shared with the CLI and MCP.
+        # Changing workspace storage must never reset a learner's hint budget.
         self._ledger_path = ledger_path
         self._exercises = dict(exercises or {})
         self._capacity = capacity
@@ -690,11 +697,165 @@ class SessionStore:
 
     def create(self, request: LearnerPolicySource, language_mode=None) -> Session:
         session = self.start(request, language_mode)
+        return self._register(session)
+
+    def _register(self, session):
         with self._lock:
             self._sessions[session.session_id] = session
             while len(self._sessions) > self._capacity:
                 self._sessions.popitem(last=False)
         return session
+
+    def close(self):
+        with self._lock:
+            self._sessions.clear()
+            self.workspaces.close()
+
+    def _start_workspace(self, fields):
+        source = SessionRequest(text=fields["syllabus_text"], **{key: fields.get(key) for key in
+            ("course_id", "institution_id", "assessment_id", "assessment_type", "learner_id", "source_confirmed")})
+        session = self.start(source, fields["language_mode"])
+        session.agent.ui_language = fields["ui_language"]
+        session.discipline = fields["discipline"]
+        return session
+
+    def create_workspace(self, request):
+        fields = request.model_dump()
+        session = self._start_workspace(fields)
+        fields.update(learner_id=session.learner_id, course_id=session.course_id)
+        with self._lock:
+            workspace = self.workspaces.create_workspace(**fields)
+            session.workspace_id = workspace["workspace_id"]
+            self._register(session)
+        return {"workspace": workspace, "session": session_snapshot(session)}
+
+    def _workspace_session(self, workspace_id):
+        with self._lock:
+            return next((s for s in self._sessions.values() if s.workspace_id == workspace_id), None)
+
+    @contextmanager
+    def _workspace_guard(self, workspace_id):
+        """Hold a workspace's live session, then the registry.
+
+        A session stays locked for a whole provider turn. Waiting for it while holding
+        the registry lock would stall every other session's requests for that long.
+        """
+        while True:
+            session = self._workspace_session(workspace_id)
+            with session.lock if session else nullcontext():
+                with self._lock:
+                    if self._workspace_session(workspace_id) is session:
+                        yield session
+                        return
+
+    def open_workspace(self, workspace_id):
+        with self._workspace_guard(workspace_id) as session:
+            with self.workspaces.transaction():
+                workspace = self.workspaces.get_workspace(workspace_id)
+                if workspace is None:
+                    raise NotFound("Unknown workspace.")
+                restore = session is None or session.workspace_revision != workspace["revision"]
+                if restore:
+                    releases = self.workspaces.load_releases(workspace_id)
+                    events = self.workspaces.load_diagnostics(workspace_id)
+                    evidence = self.workspaces.load_evidence(workspace_id)
+                turns = self.workspaces.list_turns(workspace_id, limit=None)
+                plans = self.workspaces.list_study_plans(workspace_id)
+            if restore:
+                if session:
+                    del self._sessions[session.session_id]
+                session = self._start_workspace(workspace)
+                monitor = session.agent.monitor
+                for record in releases:
+                    monitor.restore_turn(record)
+                for event in events:
+                    diagnose(session, ResponseEvent.model_validate(event))
+                for plan in plans:
+                    monitor.record_obligations(plan["obligations"])
+                for record in evidence:
+                    if record["kind"] in AUXILIARY_REQUESTS:
+                        record["request"] = AUXILIARY_REQUESTS[record["kind"]].model_validate(record["request"])
+                    monitor.restore_evidence(record)
+                session.workspace_id = workspace_id
+                session.workspace_revision = workspace["revision"]
+                self._register(session)
+            return {"workspace": workspace, "session": session_snapshot(session),
+                    "turns": turns, "study_plans": plans,
+                    "next_diagnostic_sequence": session.agent.model.last.get(session.learner_id, -1) + 1}
+
+    def delete_workspace(self, workspace_id):
+        with self._workspace_guard(workspace_id) as session:
+            if not self.workspaces.delete_workspace(workspace_id):
+                raise NotFound("Unknown workspace.")
+            if session:
+                del self._sessions[session.session_id]
+            return {"deleted": workspace_id}
+
+    def bound_session(self, session_id, workspace_id):
+        session = self.get(session_id)
+        if workspace_id and session.workspace_id != workspace_id:
+            raise InvalidRequest("Session does not belong to this workspace.")
+        return session
+
+    @contextmanager
+    def workspace_operation(self, session):
+        with session.lock:
+            if session.workspace_id is None:
+                yield
+                return
+            workspace = self.workspaces.get_workspace(session.workspace_id)
+            if workspace is None:
+                raise NotFound("Unknown workspace.")
+            if workspace["revision"] != session.workspace_revision:
+                raise Conflict("Reopen the workspace to continue its latest session.")
+            try:
+                yield
+            except Exception:
+                # An incomplete operation can already have altered the local monitor
+                # or learner. Rebuild from committed evidence on the next open.
+                session.workspace_revision = -1
+                raise
+
+    @contextmanager
+    def workspace_commit(self, session):
+        with self.workspaces.transaction():
+            if not self.workspaces.advance_revision(session.workspace_id, session.workspace_revision):
+                raise Conflict("Reopen the workspace to continue its latest session.")
+            yield
+        session.workspace_revision += 1
+
+    @contextmanager
+    def recorded_evidence(self, session):
+        """Commit the concept cards, coaching and slide activity one operation adds to the receipt."""
+        with session.lock:
+            monitor = session.agent.monitor
+            mark = monitor.evidence_mark()
+            try:
+                yield
+                records = monitor.export_evidence(mark) if session.workspace_id else []
+                if records:
+                    with self.workspace_commit(session):
+                        for record in records:
+                            self.workspaces.save_evidence(session.workspace_id, record)
+            except Exception:
+                # A routine refusal changes nothing. Evidence that was recorded here but
+                # never stored must be rebuilt from committed storage on the next open.
+                if session.workspace_id and monitor.evidence_mark() != mark:
+                    session.workspace_revision = -1
+                raise
+
+    def save_turn(self, session, turn):
+        key = session.workspace_id
+        if key is None:
+            return
+        record = session.agent.monitor.export_turn(turn["turn_index"])
+        with self.workspace_commit(session):
+            self.workspaces.append_turn(key, "user", turn["request_text"])
+            self.workspaces.append_turn(key, "assistant", turn["response"], decision=turn["decision"],
+                concept_id=record["concept_id"], critic_score=turn.get("critic_review", {}).get("score_after"),
+                artifact_markdown=turn.get("study_artifact", {}).get("markdown"),
+                telemetry=turn.get("telemetry"), release=record)
+            self.workspaces.save_preferences(key, session.agent.bilingual_mode, session.agent.ui_language)
 
     def get(self, session_id) -> Session:
         with self._lock:
@@ -714,6 +875,10 @@ class SessionStore:
     def __len__(self):
         with self._lock:
             return len(self._sessions)
+
+
+# Request models behind each kind of auxiliary receipt evidence a workspace stores.
+AUXILIARY_REQUESTS = {"concept_card": ConceptCardRequest, "office_hours": CoachRequest}
 
 
 def session_snapshot(session: Session):
@@ -756,12 +921,38 @@ def provider_client(headers, settings=None):
     return client
 
 
-def agent_turn(store, request, client):
-    from .agent_runtime import NeuroSymbolicTutorAgent
+def validate_agent_turn(store, request, client):
     content = [request.message, request.learner_id or "", request.concept_id or "", *(h.content for h in request.history)]
     if client and client.api_key and any(client.api_key in value for value in content):
         raise InvalidRequest("Credentials cannot be included in tutor content.")
-    return NeuroSymbolicTutorAgent(store.get(request.session_id), client, store.workflows).turn(request)
+    return store.bound_session(request.session_id, request.workspace_id)
+
+
+def agent_turn(store, request, client, emit=None):
+    from .agent_runtime import NeuroSymbolicTutorAgent
+    session = validate_agent_turn(store, request, client)
+    with store.workspace_operation(session):
+        if session.discipline and request.discipline is None:
+            request = request.model_copy(update={"discipline": session.discipline})
+        turn = NeuroSymbolicTutorAgent(session, client, store.workflows).turn(request, emit)
+        store.save_turn(session, turn)
+        return {**turn, "workspace_id": session.workspace_id}
+
+
+def study_plan(store, request):
+    from .study_planner import build_multi_concept_study_plan
+    session = store.bound_session(request.session_id, request.workspace_id)
+    with store.workspace_operation(session):
+        options = request.model_dump(exclude={"workspace_id", "session_id"})
+        options.update(learner_id=request.learner_id or session.learner_id,
+                       discipline=request.discipline or session.discipline,
+                       ui_language=request.ui_language or session.agent.ui_language)
+        plan = build_multi_concept_study_plan(session, **options)
+        if session.workspace_id:
+            with store.workspace_commit(session):
+                store.workspaces.save_study_plan(session.workspace_id, plan)
+        session.agent.monitor.record_obligations(plan["obligations"])
+        return plan
 
 
 def _slide_exports(deck):
@@ -772,13 +963,14 @@ def _slide_exports(deck):
 def generate_slide_deck(store, request):
     from .slide_deck import build_pmrc_slide_deck
     session = store.get(request.session_id)
-    return _slide_exports(build_pmrc_slide_deck(session, **request.model_dump(exclude={"session_id"})))
+    with store.recorded_evidence(session):
+        return _slide_exports(build_pmrc_slide_deck(session, **request.model_dump(exclude={"session_id"})))
 
 
 def refine_slide_deck(store, request, client=None):
     from .slide_deck import refine_slide_deck as refine
     session = store.get(request.session_id)
-    with session.lock:
+    with store.recorded_evidence(session):
         if (session.slide_deck is None or
                 request.revision is not None and request.revision != session.slide_deck["revision"]):
             raise Conflict("Load the current slide deck before editing.")
@@ -824,7 +1016,7 @@ def concept_card(store: SessionStore, request: ConceptCardRequest):
     if request.session_id:
         session = store.get(request.session_id)
         monitor = session.agent.monitor
-        with session.lock, monitor.release_lock:
+        with store.recorded_evidence(session), monitor.release_lock:
             if request.language_mode:
                 session.agent.bilingual_mode = request.language_mode
             before = monitor.state
@@ -967,7 +1159,7 @@ def coach(store: SessionStore, request: CoachRequest):
     if request.session_id:
         session = store.get(request.session_id)
         monitor = session.agent.monitor
-        with session.lock, monitor.release_lock:
+        with store.recorded_evidence(session), monitor.release_lock:
             before = monitor.state
             result = reviewed_coaching(request, session.agent.policy, before.assessment_id, monitor.assessment_type,
                                        attempt=bool(before.verified_attempt_evidence), stage=before.assistance_stage + 1)

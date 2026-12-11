@@ -38,19 +38,23 @@ def open_topic_ids():
     return frozenset(_frames())
 
 
-def detect_open_topic(message):
-    """Match a humanities or social-science topic by keyword. Concepts are matched first elsewhere."""
+def matching_open_topics(message):
+    """Return matched reviewed topic IDs, most specific keyword first."""
     source = unicodedata.normalize("NFKC", message).casefold()
-    best = None
+    matches = {}
     for topic in open_topics():
         for keyword in topic["keywords"]:
             name = keyword.casefold()
             pattern = re.escape(name)
             if name.isascii():
                 pattern = r"(?<![a-z0-9])" + pattern + r"s?(?![a-z0-9])"
-            if re.search(pattern, source) and (best is None or len(name) > best[0]):
-                best = (len(name), topic["id"])
-    return best[1] if best else None
+            if re.search(pattern, source):
+                matches[topic["id"]] = max(len(name), matches.get(topic["id"], 0))
+    return sorted(matches, key=matches.get, reverse=True)
+
+
+def detect_open_topic(message):
+    return next(iter(matching_open_topics(message)), None)
 
 
 def discipline_info(discipline_id):

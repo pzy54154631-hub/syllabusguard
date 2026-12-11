@@ -38,7 +38,7 @@ def _concept_names():
     return names
 
 
-def detect_concept(message):
+def matching_concepts(message):
     source = unicodedata.normalize("NFKC", message).casefold().replace("_", " ")
     matches = []
     for concept, names in _concept_names().items():
@@ -48,7 +48,11 @@ def detect_concept(message):
                 pattern = r"(?<![a-z0-9])" + pattern + r"(?![a-z0-9])"
             if re.search(pattern, source):
                 matches.append((len(name), concept))
-    return max(matches)[1] if matches else None
+    return list(dict.fromkeys(concept for _, concept in sorted(matches, reverse=True)))
+
+
+def detect_concept(message):
+    return next(iter(matching_concepts(message)), None)
 
 
 def _tool(name, description, args=(), required=()):
@@ -71,11 +75,12 @@ FUNCTIONS = {t["function"]["name"]: t["function"]["parameters"] for t in TOOLS}
 
 
 class TurnTools:
-    def __init__(self, session, before, concept, learner, topic=None, discipline=None):
+    def __init__(self, session, before, concept, learner, topic=None, discipline=None, emit=None):
         self.session, self.agent = session, session.agent
         self.concept, self.learner = concept, learner
         self.topic, self.discipline = topic, discipline
         self.trace = []
+        self.emit = emit
         self.obligations = set()
         self.rulings = {
             action: resolve(self.agent.policy, action, before.assessment_id, self.agent.monitor.assessment_type,
@@ -85,6 +90,9 @@ class TurnTools:
 
     def invoke(self, name, args):
         spec = FUNCTIONS.get(name)
+        public_name = name if spec else "unknown_tool"
+        if self.emit:
+            self.emit("tool_call", {"name": public_name})
         valid = (spec and isinstance(args, dict) and set(args) <= spec["properties"].keys()
                  and set(spec["required"]) <= args.keys()
                  and all(isinstance(v, str) and 0 < len(v) <= 500 for v in args.values()))
@@ -103,8 +111,10 @@ class TurnTools:
                 summary, facts = "campus_result", {"count": len(result["resources"])}
             else:
                 summary = "scoped_result"
-        self.trace.append({"name": name if spec else "unknown_tool", "permitted": permitted,
+        self.trace.append({"name": public_name, "permitted": permitted,
                            "summary": summary, "facts": facts})
+        if self.emit:
+            self.emit("tool_result", self.trace[-1])
         return result if permitted else {"permitted": False}
 
     def _execute(self, name, args):
@@ -186,8 +196,15 @@ _ACKNOWLEDGMENTS = ("Let's take this one step at a time.", "Let's start with you
 
 
 def verify_candidate_response(text, allowed, exercise=None, *, language_mode="en_only", glossary=None,
-                              action=None, components=()):
+                              action=None, components=(), monitored_release=None):
     """Return a fixed violation reason, or None. Never include candidate substrings in findings."""
+    if monitored_release is not None:
+        turn, release = monitored_release
+        # Authenticate the whole delivered envelope. checks() reconstructs trusted
+        # templates and routes any provider-written portion through the draft gate.
+        if text == release.response and release.checks(turn, allowed, exercise):
+            return None
+        return "release_mismatch"
     clean = unicodedata.normalize("NFKC", text).strip()
     if (not clean or len(clean) > 900 or any(unicodedata.category(c) in {"Cf", "Cs"}
                                              or (ord(c) < 32 and c not in "\n\r\t") for c in clean)):
@@ -433,7 +450,7 @@ class NeuroSymbolicTutorAgent:
             pairs = [p for p in pairs if (p["role"], p["content"]) in selected]
         return pairs[-12:]
 
-    def _live(self, turn, tools, history, workflow):
+    def _live(self, turn, tools, history, workflow, telemetry):
         agent = self.session.agent
         context = {"action": turn["action"], "allowed": sorted(tools.allowed), "obligations": turn["obligations"],
                    "language_mode": agent.bilingual_mode, "ui_language": agent.ui_language,
@@ -459,7 +476,17 @@ class NeuroSymbolicTutorAgent:
         try:
             while True:
                 can_call = rounds < 3 and calls_used < 6 and not intercepted
-                msg = self.client.chat(messages, tools=TOOLS if can_call else None, deadline=deadline)
+                try:
+                    msg = self.client.chat(messages, tools=TOOLS if can_call else None, deadline=deadline)
+                finally:
+                    telemetry["retry_count"] += getattr(self.client, "last_retry_count", 0)
+                telemetry["model"] = getattr(msg, "model", None) or self.client.model
+                # Aggregate only protocol-defined numeric usage. Arbitrary provider
+                # metadata can contain draft text or credentials.
+                for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    value = getattr(msg, "usage", {}).get(key)
+                    if type(value) is int and 0 <= value <= 2**53:
+                        telemetry["usage"][key] = telemetry["usage"].get(key, 0) + value
                 if msg.tool_calls:
                     if not can_call or len(msg.tool_calls) > 6 - calls_used:
                         return AgentRelease("llm_intercepted_fallback", turn["response"], True)
@@ -500,6 +527,8 @@ class NeuroSymbolicTutorAgent:
         except ProviderResponseTooLarge:
             return AgentRelease("provider_response_too_large", turn["response"], True)
         except (ProviderError, TypeError, ValueError, KeyError, RecursionError):
+            # The monitor has already recorded this turn and charged the hint ledger.
+            # A rejected or unresolvable destination must still end in a reviewed reply.
             if not intercepted:
                 return None
         return AgentRelease("llm_intercepted_fallback", turn["response"], True)
@@ -525,7 +554,9 @@ class NeuroSymbolicTutorAgent:
             observation["campus"] = scoped.agent.policy.institution_id
         return AgentRelease("offline_contextual_tutor", contextual_response(turn, observation), observation=observation)
 
-    def turn(self, request):
+    def turn(self, request, emit=None):
+        started = monotonic()
+        telemetry = {"mode": "offline", "model": None, "retry_count": 0, "usage": {}, "fallback_reason": None}
         session, agent = self.session, self.session.agent
         with session.lock:
             concept = detect_concept(request.message)
@@ -550,16 +581,20 @@ class NeuroSymbolicTutorAgent:
             discipline = request.discipline or (discipline_of(concept) if concept else "general" if topic else None)
             if request.ui_language:
                 agent.ui_language = request.ui_language
+            if emit:
+                emit("plan", {"steps": ["policy_check", "scoped_tools", "critic", "release"]})
             turn = service.run_turn(session, request.message, request.language_mode, concept)
+            if emit:
+                emit("policy_check", {k: turn[k] for k in ("decision", "action", "reason")})
             index = turn["turn_index"]
             before = agent.monitor.released_turn(index)[1]
-            scoped = TurnTools(session, before, concept, request.learner_id or session.learner_id, topic, discipline)
+            scoped = TurnTools(session, before, concept, request.learner_id or session.learner_id, topic, discipline, emit)
             candidates = self.memory.retrieve(request.message, discipline, turn["decision"], top_k=1)
             workflow = next(iter(candidates), None)
             mode, model = "offline_contextual", None
             release = AgentRelease("offline_contextual_tutor", turn["response"])
             if turn["decision"] == "allow":
-                release = self._live(turn, scoped, request.history, workflow) if self.client else None
+                release = self._live(turn, scoped, request.history, workflow, telemetry) if self.client else None
                 if release:
                     mode, model = "live_llm", self.client.model
                 else:
@@ -568,11 +603,22 @@ class NeuroSymbolicTutorAgent:
                     for a in scoped.allowed & {"concept_explanation", "bilingual_terminology", "socratic_hint"}:
                         scoped.obligations.update(scoped.rulings[a].obligations)
             release.obligations = sorted(set(turn["obligations"]) | scoped.obligations)
-            verified = release.checks(turn, scoped.allowed, agent.monitor.exercise)
+            def approved(candidate):
+                return verify_candidate_response(candidate.response, scoped.allowed, agent.monitor.exercise,
+                                                 monitored_release=(turn, candidate)) is None
+
+            verified = approved(release)
             if not verified:
                 release = AgentRelease("llm_intercepted_fallback", turn["response"], True,
                                        obligations=release.obligations)
-                verified = release.checks(turn, scoped.allowed, agent.monitor.exercise)
+                verified = approved(release)
+            if not verified:
+                raise service.ContractBreach("Response verification failed.")
+            if self.client and turn["decision"] == "allow":
+                live = release.status in {"verified_llm", "llm_retry_verified"}
+                telemetry.update(mode="live" if live else "offline_fallback", model=telemetry["model"] or self.client.model,
+                                 fallback_reason=None if live else (
+                                     "provider_request_failed" if mode == "offline_contextual" else release.status))
             state = {**turn["state"], "pending_obligations": release.obligations}
             artifact = build_study_artifact(turn, concept=concept, topic=topic, discipline=discipline,
                                             allowed=scoped.allowed, obligations=release.obligations,
@@ -587,7 +633,9 @@ class NeuroSymbolicTutorAgent:
                 learned = self.memory.induce_from_turn(discipline, turn["decision"], turn["action"], scoped.trace,
                                                        counted_id=workflow.id if workflow else None)
             plan = build_agent_plan(turn, artifact, concept=concept, topic=topic or artifact["topic_id"])
+            telemetry.update(elapsed_ms=round(1000 * (monotonic() - started)), tool_calls_count=len(scoped.trace))
             return {**turn, "response": release.response, "obligations": release.obligations, "state": state,
+                    "telemetry": telemetry,
                     "mode": mode, "model": model, "verification_status": release.status,
                     "llm_draft_intercepted": release.intercepted, "tool_trace": scoped.trace,
                     "disclosed_components": turn["disclosed_solution_components"],

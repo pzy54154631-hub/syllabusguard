@@ -305,7 +305,7 @@ test("hosted presets fill their endpoint and model, and invalid headers stay in 
   await tick();
   b.element("agent-settings").dispatch("click");
   for (const [preset, url, model] of [
-    ["DeepSeek", "https://api.deepseek.com", "deepseek-flash"],
+    ["DeepSeek", "https://api.deepseek.com", "deepseek-chat"],
     ["Qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"],
     ["Moonshot", "https://api.moonshot.cn/v1", "moonshot-v1-8k"],
     ["Zhipu", "https://open.bigmodel.cn/api/paas/v4", "glm-4-plus"],

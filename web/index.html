@@ -94,6 +94,10 @@
               <input id="course-id" type="text" maxlength="120" autocomplete="off">
             </label>
             <label class="field">
+              <span data-i18n="source.institution">Institution ID (optional)</span>
+              <input id="institution-id" type="text" maxlength="120" autocomplete="off">
+            </label>
+            <label class="field">
               <span data-i18n="source.assessment">Assessment ID</span>
               <input id="assessment-id" type="text" maxlength="120" value="hw_01" autocomplete="off">
             </label>
@@ -122,6 +126,21 @@
           </label>
           <p class="status-line" id="profile-status" role="status"></p>
         </div>
+      </aside>
+
+      <aside class="panel" aria-labelledby="workspace-heading">
+        <details class="drawer" id="workspace-drawer">
+          <summary><span class="drawer-title" id="workspace-heading" data-i18n="workspace.heading">Course workspaces</span>
+            <span class="drawer-caret" aria-hidden="true">▾</span></summary>
+          <div class="panel-body">
+            <label class="field"><span data-i18n="workspace.title">Workspace title (optional)</span>
+              <input id="workspace-title" type="text" maxlength="200"></label>
+            <button class="button block" type="button" id="workspace-save" data-i18n="workspace.save">Save Course Workspace</button>
+            <p class="status-line" id="workspace-status" role="status"></p>
+            <ul class="workspace-list" id="workspace-list"></ul>
+          </div>
+        </details>
+        <p class="workspace-active" id="workspace-active" role="status" hidden></p>
       </aside>
 
       <aside class="panel campus-panel" aria-labelledby="campus-heading">
@@ -287,6 +306,26 @@
           </section>
 
           <div id="learn-content" hidden>
+          <details class="subcard planner-card" id="study-planner-card">
+            <summary data-i18n="planner.heading">Lecture notes study planner</summary>
+            <form id="planner-form">
+              <label class="field"><span data-i18n="planner.notes">Lecture notes or chapter outline</span>
+                <textarea id="planner-notes" rows="4" maxlength="12000" required></textarea></label>
+              <div class="field-row">
+                <label class="field wide"><span data-i18n="planner.goal">Study goal (optional)</span>
+                  <input id="planner-goal" type="text" maxlength="1000"></label>
+                <label class="field"><span data-i18n="planner.days">Days</span><select id="planner-days"></select></label>
+              </div>
+              <button class="button primary" type="submit" id="planner-build" data-i18n="planner.build">Build Policy-Safe Study Plan</button>
+            </form>
+            <p class="status-line" id="planner-status" role="status"></p>
+            <div id="planner-result"></div>
+            <div class="button-row" id="planner-actions" hidden>
+              <button class="button ghost small" type="button" id="planner-copy" data-i18n="planner.copy">Copy Plan Markdown</button>
+              <button class="button ghost small" type="button" id="planner-download" data-i18n="planner.download">Download Plan .md</button>
+            </div>
+            <div id="planner-saved"></div>
+          </details>
           <div class="learn-grid">
             <div class="sandbox">
               <div class="section-head">

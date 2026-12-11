@@ -86,7 +86,7 @@ be exported to Course2Skill.
 ## Option B: REST agent with Study Artifacts (richest output)
 
 ```bash
-syllabusguard serve --port 8000          # or: docker run -p 8000:8000 syllabusguard
+syllabusguard serve --port 8000 --db-path ./workspaces.db
 ```
 
 1. `POST /api/session` with `{"text": "...", "source_confirmed": true, "assessment_id": "hw_03", "assessment_type": "homework"}`
@@ -99,6 +99,23 @@ syllabusguard serve --port 8000          # or: docker run -p 8000:8000 syllabusg
    - `study_artifact`: concept summary and notation bridge, three Socratic checkpoints, a self-check,
      an office hours script, `withheld_by_policy`, and a ready-to-save `markdown` study sheet with its `filename`.
 4. `POST /api/disclosure/receipt` with `{"session_id": "..."}` for the receipt.
+
+For a persistent course, start with `POST /api/workspaces` and supply a title, syllabus text
+(`syllabus_text`), assessment scope and the student's chosen preferences. Keep both
+`workspace.workspace_id` and `session.session_id`. List courses with `GET /api/workspaces` and
+resume one with `GET /api/workspaces/{id}`, using the returned session, transcript and saved plans.
+
+Send both IDs with a tutor request to `POST /api/agent/stream` to see the plan, policy check,
+tool calls and results, and critic review as SSE events. Display the verified `delta.text` chunks
+and `artifact`. The final `done` event carries the recorded turn and its telemetry. A failed
+stream ends with an `error` event (`detail`, `status`) instead and releases no text. On status
+409, resume the workspace with `GET /api/workspaces/{id}` and continue with its new session. Use
+`/api/agent/turn` on servers without streaming support.
+
+For lecture notes, send both IDs, `notes_text` (up to 12,000 characters), an optional `goal` and
+`days` (1–14, default 5) to `POST /api/agent/study-plan`. Show the returned priorities, daily
+checkpoints, office-hours questions and Markdown. Preserve withheld sections and any clarification
+draft. In a temporary session, omit `workspace_id` from both agent requests.
 
 Questions outside the concept catalog (history, psychology, philosophy, literature, social science, or
 any course with `discipline: "general"`) get an open-topic Socratic frame instead of an error.

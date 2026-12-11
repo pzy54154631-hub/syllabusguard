@@ -8,6 +8,7 @@ except ImportError:  # Pydantic 2.12 and 2.13
     from pydantic.experimental.missing_sentinel import MISSING
 from rfc3339_validator import validate_rfc3339
 
+from ._pdf_worker import MAX_UPLOAD_TEXT_CHARS
 from .evidence import Authority, Effect, PolicyEvidence, Record, State
 from .glossaries import public_concept_ids
 
@@ -30,6 +31,7 @@ class HistoryMessage(Record):
 
 class AgentTurnRequest(Record):
     session_id: str = Field(min_length=1, max_length=120)
+    workspace_id: str | None = Field(None, min_length=1, max_length=120)
     message: str = Field(min_length=1, max_length=4000)
     concept_id: ConceptID | None = None
     learner_id: str | None = Field(None, min_length=1, max_length=120)
@@ -43,6 +45,32 @@ class ProviderSettings(Record):
     base_url: str | None = Field(None, max_length=2048)
     model: str | None = Field(None, max_length=160)
     api_key: str | None = Field(None, repr=False, max_length=4096)
+
+
+class StudyPlanRequest(Record):
+    session_id: str = Field(min_length=1, max_length=120)
+    workspace_id: str | None = Field(None, min_length=1, max_length=120)
+    notes_text: str = Field(min_length=1, max_length=12000, pattern=r"\S")
+    goal: str = Field("", max_length=1000)
+    days: StrictInt = Field(5, ge=1, le=14)
+    discipline: Discipline | None = None
+    language_mode: Language | None = None
+    ui_language: Literal["en-US", "zh-CN"] | None = None
+    learner_id: str | None = Field(None, min_length=1, max_length=120)
+
+
+class WorkspaceCreateRequest(Record):
+    title: str = Field(min_length=1, max_length=200, pattern=r"\S")
+    syllabus_text: str = Field(min_length=1, max_length=MAX_UPLOAD_TEXT_CHARS, pattern=r"\S")
+    course_id: str | None = Field(None, min_length=1, max_length=120)
+    institution_id: str | None = Field(None, min_length=1, max_length=120)
+    assessment_id: str = Field("course", min_length=1, max_length=120)
+    assessment_type: Assessment | None = None
+    discipline: Discipline | None = None
+    learner_id: str | None = Field(None, min_length=1, max_length=120)
+    source_confirmed: StrictBool = False
+    language_mode: Language = "en_only"
+    ui_language: Literal["en-US", "zh-CN"] = "en-US"
 
 
 class SlideDeckGenerateRequest(Record):
