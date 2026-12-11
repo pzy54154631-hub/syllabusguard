@@ -312,14 +312,22 @@
       .replace(/\\text\{([^}]*)\}/g, "$1")
       .replace(/\\mathrm\{([^}]*)\}/g, "$1")
       .replace(/\\mathbf\{([^}]*)\}/g, "$1")
-      .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1) / ($2)")
-      .replace(/\\theta/g, "θ").replace(/\\lambda/g, "λ").replace(/\\alpha/g, "α")
-      .replace(/\\beta/g, "β").replace(/\\sigma/g, "σ").replace(/\\mu/g, "μ")
-      .replace(/\\pi/g, "π").replace(/\\Sigma/g, "Σ").replace(/\\sum/g, "Σ")
-      .replace(/\\mid/g, " | ").replace(/\\propto/g, " ∝ ").replace(/\\cdot/g, "·")
-      .replace(/\\times/g, "×").replace(/\\approx/g, "≈").replace(/\\le/g, "≤")
-      .replace(/\\ge/g, "≥").replace(/\\neq/g, "≠").replace(/\\to/g, "→")
-      .replace(/\\infty/g, "∞").replace(/\\\|/g, "‖").replace(/\s+/g, " ").trim();
+      .replace(/\\mathbb\{R\}/g, "ℝ").replace(/\\mathbb\{N\}/g, "ℕ").replace(/\\mathbb\{Z\}/g, "ℤ")
+      .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1)/($2)")
+      .replace(/\\nabla\^2/g, "∇²").replace(/\\nabla/g, "∇")
+      .replace(/\\partial\^2/g, "∂²").replace(/\\partial/g, "∂")
+      .replace(/\\langle/g, "⟨").replace(/\\rangle/g, "⟩")
+      .replace(/\\succeq/g, "⪰").replace(/\\preceq/g, "⪯")
+      .replace(/\\leq\b/g, "≤").replace(/\\geq\b/g, "≥").replace(/\\le\b/g, "≤").replace(/\\ge\b/g, "≥")
+      .replace(/\\neq\b/g, "≠").replace(/\\approx\b/g, "≈").replace(/\\propto\b/g, "∝")
+      .replace(/\\mapsto\b/g, "↦").replace(/\\iff\b/g, "⇔").replace(/\\implies\b/g, "⇒").replace(/\\to\b/g, "→")
+      .replace(/\\forall\b/g, "∀").replace(/\\exists\b/g, "∃").replace(/\\in\b/g, "∈")
+      .replace(/\\theta\b/g, "θ").replace(/\\lambda\b/g, "λ").replace(/\\alpha\b/g, "α")
+      .replace(/\\beta\b/g, "β").replace(/\\sigma\b/g, "σ").replace(/\\mu\b/g, "μ")
+      .replace(/\\pi\b/g, "π").replace(/\\Sigma\b/g, "Σ").replace(/\\sum\b/g, "Σ")
+      .replace(/\\mid\b/g, " | ").replace(/\\cdot\b/g, "·").replace(/\\times\b/g, "×")
+      .replace(/\\infty\b/g, "∞").replace(/\\\|/g, "‖").replace(/\\left|\\right/g, "")
+      .replace(/\^2\b/g, "²").replace(/\s+/g, " ").trim();
   }
 
   function renderInline(text) {
