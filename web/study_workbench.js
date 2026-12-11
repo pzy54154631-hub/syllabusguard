@@ -23,20 +23,27 @@
       deleteCourse: "删除当前课",
       chooseCourse: "选择或新建一门课程…",
       materialsTitle: "课程资料库",
-      materialsSub: "上传大纲、教材、老师 Note 或 PPT，对话与笔记自动引用",
+      materialsSub: "一次拖入多个文件、文件夹或 ZIP，自动拆分并分类入库",
+      kindAuto: "✨ 智能自动分类",
       kindSyllabus: "课程大纲",
       kindTextbook: "教材章节",
       kindNotes: "老师 Note",
       kindSlides: "课件 PPT",
-      dropTitle: "拖入或点击上传 (.pdf / .pptx / .md / .txt)",
-      dropHint: "支持 PowerPoint 课件与 PDF 教材，最大 12 MB，仅存在本机 SQLite",
+      kindHomework: "作业/实验",
+      kindExam: "考试/真题",
+      autoSplitLabel: "自动拆分大文档 / 作业合集（如 HW1-2 拆开、长教材按章拆分）",
+      dropTitle: "拖入一大堆文件 / 文件夹 / ZIP（或点击多选）",
+      dropHint: "支持 .pdf / .pptx / .md / .txt / .zip，自动拆分章节并识别大纲、教材、讲义、作业与考试",
       pasteToggle: "或直接粘贴讲义 / 大纲文字",
       pasteTitlePh: "资料标题（如：第3周老师讲义）",
       pasteBodyPh: "粘贴大纲、教材段落或老师笔记内容…",
       pasteAdd: "存入课程资料库",
-      uploading: "正在解析并提取重点…",
-      uploadedOk: "已入库，对话和智能笔记现在会自动引用它。",
-      noMaterials: "还没有上传资料。拖入 PDF / PPT / 讲义即可直接开聊。",
+      uploading: "正在解析、自动拆分与分类…",
+      uploadedOk: "批量整理完成，对话和智能笔记现在会自动引用全部资料。",
+      batchSummaryTitle: "✨ 智能拆分与分类结果",
+      batchDismiss: "收起",
+      matFilterAll: "全部",
+      noMaterials: "还没有上传资料。一次拖入多份 PDF / PPT / 作业 / ZIP 即可自动拆分分类。",
       preview: "查看原文",
       del: "删除",
       mistakeBoxTitle: "作业 & 考试错题记忆",
@@ -122,20 +129,27 @@
       deleteCourse: "Delete Course",
       chooseCourse: "Choose or create a course…",
       materialsTitle: "Course Materials",
-      materialsSub: "Upload syllabus, textbook, teacher notes or PPT slides — cited automatically",
+      materialsSub: "Drop multiple files, a folder, or a .zip — auto-split & auto-classified",
+      kindAuto: "✨ Auto-Classify",
       kindSyllabus: "Syllabus",
       kindTextbook: "Textbook",
       kindNotes: "Teacher Notes",
       kindSlides: "Slides (PPT)",
-      dropTitle: "Drop or click to upload (.pdf / .pptx / .md / .txt)",
-      dropHint: "Supports PowerPoint slides & PDF textbooks up to 12 MB, stored locally in SQLite",
+      kindHomework: "Homework / Lab",
+      kindExam: "Exam / Quiz",
+      autoSplitLabel: "Auto-split multi-chapter docs & combined HW packs (e.g., HW1–2)",
+      dropTitle: "Drop multiple files / folder / .zip (or click to pick)",
+      dropHint: "Supports .pdf / .pptx / .md / .txt / .zip — auto-splits & sorts into Syllabus, Textbook, Notes, PPT, HW & Exams",
       pasteToggle: "Or paste lecture notes / syllabus text",
       pasteTitlePh: "Material title (e.g., Week 3 Lecture Notes)",
       pasteBodyPh: "Paste syllabus, textbook excerpt, or teacher notes…",
       pasteAdd: "Add to Materials",
-      uploading: "Extracting text and topics…",
-      uploadedOk: "Saved to course memory. Chat & smart notes will cite it automatically.",
-      noMaterials: "No materials yet. Drop a PDF, PPTX, or note to ground your tutor.",
+      uploading: "Parsing, auto-splitting & classifying…",
+      uploadedOk: "Batch import complete. Chat & smart notes now cite everything.",
+      batchSummaryTitle: "✨ Auto-Split & Classification Summary",
+      batchDismiss: "Hide",
+      matFilterAll: "All",
+      noMaterials: "No materials yet. Drop a pile of PDFs, PPTs, homeworks, or a .zip to auto-organize.",
       preview: "View text",
       del: "Delete",
       mistakeBoxTitle: "Homework & Exam Mistakes",
@@ -221,7 +235,10 @@
     activeId: null,
     snapshot: null,
     activeTab: "chat", // "chat" | "records" | "notes"
-    uploadKind: "slides",
+    uploadKind: "auto", // "auto" or specific MaterialKind
+    autoSplit: true,
+    materialFilter: "all",
+    lastBatchReport: null,
     recordFilter: "all",
     focusRecord: null,
     activeNoteId: null,
@@ -406,6 +423,8 @@
       textbook: T("kindTextbook"),
       teacher_notes: T("kindNotes"),
       slides: T("kindSlides"),
+      homework: T("kindHomework"),
+      exam: T("kindExam"),
     };
     return map[kind] || kind;
   }
@@ -632,6 +651,8 @@
     state.activeId = workspaceId;
     state.focusRecord = null;
     state.editingNote = false;
+    state.lastBatchReport = null;
+    state.materialFilter = "all";
     try { localStorage.setItem(ACTIVE_COURSE_KEY, workspaceId); } catch { /* ignore */ }
     state.snapshot = await api(`/api/study/courses/${workspaceId}`);
     syncActiveNote();
@@ -647,6 +668,37 @@
     }
   }
 
+  async function collectDroppedFiles(dataTransfer) {
+    const collected = [];
+    const items = dataTransfer && dataTransfer.items ? Array.from(dataTransfer.items) : [];
+    const hasEntries = items.some(it => typeof it.webkitGetAsEntry === "function");
+    if (hasEntries) {
+      async function walk(entry) {
+        if (!entry) return;
+        if (entry.isFile) {
+          await new Promise((resolve) => {
+            entry.file(f => { collected.push(f); resolve(); }, () => resolve());
+          });
+        } else if (entry.isDirectory) {
+          const reader = entry.createReader();
+          let batch = [];
+          do {
+            batch = await new Promise((resolve) => reader.readEntries(resolve, () => resolve([])));
+            for (const child of batch) await walk(child);
+          } while (batch.length > 0);
+        }
+      }
+      for (const item of items) {
+        const entry = item.webkitGetAsEntry && item.webkitGetAsEntry();
+        if (entry) await walk(entry);
+      }
+    }
+    if (!collected.length && dataTransfer && dataTransfer.files) {
+      return Array.from(dataTransfer.files);
+    }
+    return collected;
+  }
+
   function buildSidebar() {
     const snap = state.snapshot;
     const aside = el("aside");
@@ -655,21 +707,26 @@
     const uploadStatus = el("p", { class: "sw-status", id: "sw-upload-status" });
     const fileInput = el("input", {
       type: "file",
-      accept: ".pdf,.pptx,.md,.markdown,.txt",
+      id: "sw-file-input",
+      multiple: true,
+      accept: ".pdf,.pptx,.md,.markdown,.txt,.zip",
       style: "display:none",
       onchange: async (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (file) await uploadFile(file, uploadStatus);
+        const files = e.target.files ? Array.from(e.target.files) : [];
+        if (files.length) await uploadFilesBatch(files, uploadStatus);
         fileInput.value = "";
       },
     });
 
     const kindPills = el("div", { class: "sw-kind-pills" });
     for (const [k, labelKey] of [
+      ["auto", "kindAuto"],
       ["syllabus", "kindSyllabus"],
       ["textbook", "kindTextbook"],
       ["teacher_notes", "kindNotes"],
       ["slides", "kindSlides"],
+      ["homework", "kindHomework"],
+      ["exam", "kindExam"],
     ]) {
       kindPills.append(el("button", {
         type: "button",
@@ -679,21 +736,66 @@
       }));
     }
 
+    const splitCheckbox = el("input", {
+      type: "checkbox",
+      id: "sw-auto-split",
+      checked: state.autoSplit,
+      onchange: (e) => { state.autoSplit = Boolean(e.target.checked); },
+    });
+    const splitToggle = el("label", { class: "sw-split-toggle" }, splitCheckbox, el("span", { text: T("autoSplitLabel") }));
+
     const dropzone = el("div", {
       class: "sw-dropzone",
+      id: "sw-dropzone",
       onclick: () => fileInput.click(),
       ondragover: (e) => { e.preventDefault(); dropzone.classList.add("dragging"); },
       ondragleave: () => dropzone.classList.remove("dragging"),
       ondrop: async (e) => {
         e.preventDefault();
         dropzone.classList.remove("dragging");
-        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (file) await uploadFile(file, uploadStatus);
+        const files = await collectDroppedFiles(e.dataTransfer);
+        if (files.length) await uploadFilesBatch(files, uploadStatus);
       },
     },
-      el("strong", { text: "📄 " + T("dropTitle") }),
+      el("strong", { text: "📦 " + T("dropTitle") }),
       el("span", { text: T("dropHint") }),
     );
+
+    // Optional recent batch import breakdown card
+    let batchCard = null;
+    if (state.lastBatchReport) {
+      const rep = state.lastBatchReport;
+      const summaryChips = el("div", { style: "display:flex;flex-wrap:wrap;gap:0.28rem;" });
+      for (const [k, cnt] of Object.entries(rep.by_kind || {})) {
+        summaryChips.append(el("span", { class: `sw-tag ${k}`, text: `${kindLabel(k)} ×${cnt}` }));
+      }
+      const ul = el("ul", { class: "sw-batch-items" });
+      for (const item of (rep.imported || []).slice(0, 12)) {
+        const splitTag = item.was_split ? "✂️ " : "";
+        ul.append(el("li", {
+          text: `${splitTag}${item.title} → [${kindLabel(item.kind)}] (${item.reason})`,
+        }));
+      }
+      for (const sk of (rep.skipped || []).slice(0, 4)) {
+        ul.append(el("li", { style: "color:var(--critical);", text: `跳过 ${sk.filename}: ${sk.reason}` }));
+      }
+      const headline = state.lang === "zh-CN"
+        ? `${T("batchSummaryTitle")}：${rep.source_file_count} 个文件 → 整理入库 ${rep.created_count} 份`
+        : `${T("batchSummaryTitle")}: ${rep.source_file_count} files → ${rep.created_count} organized items`;
+      batchCard = el("div", { class: "sw-batch-report", id: "sw-batch-report" },
+        el("div", { class: "sw-batch-report-head" },
+          el("span", { text: headline }),
+          el("button", {
+            class: "sw-btn small ghost",
+            type: "button",
+            text: T("batchDismiss"),
+            onclick: () => { state.lastBatchReport = null; renderWorkbench(); },
+          }),
+        ),
+        summaryChips,
+        ul,
+      );
+    }
 
     const pasteTitle = el("input", { class: "sw-input", type: "text", placeholder: T("pasteTitlePh") });
     const pasteBody = el("textarea", { class: "sw-textarea", rows: "4", placeholder: T("pasteBodyPh") });
@@ -712,8 +814,9 @@
             uploadStatus.className = "sw-status";
             uploadStatus.textContent = T("uploading");
             try {
+              const kind = state.uploadKind === "auto" ? "teacher_notes" : state.uploadKind;
               const res = await api(`/api/study/courses/${state.activeId}/materials`, {
-                body: { kind: state.uploadKind, title: pasteTitle.value.trim() || undefined, text: txt },
+                body: { kind, title: pasteTitle.value.trim() || undefined, text: txt },
               });
               state.snapshot = res.snapshot;
               await refreshCourses(state.activeId, res.snapshot);
@@ -726,21 +829,66 @@
       ),
     );
 
-    const matList = el("ul", { class: "sw-mat-list" });
-    if (!snap.materials.length) {
+    // Category filter bar for organized materials
+    const kindCounts = {};
+    for (const m of snap.materials) {
+      kindCounts[m.kind] = (kindCounts[m.kind] || 0) + 1;
+    }
+    const filterBar = snap.materials.length ? el("div", { class: "sw-mat-filter", id: "sw-mat-filter" }) : null;
+    if (filterBar) {
+      filterBar.append(el("button", {
+        type: "button",
+        class: "sw-pill" + (state.materialFilter === "all" ? " active" : ""),
+        text: `${T("matFilterAll")} (${snap.materials.length})`,
+        onclick: () => { state.materialFilter = "all"; renderWorkbench(); },
+      }));
+      for (const k of ["syllabus", "textbook", "teacher_notes", "slides", "homework", "exam"]) {
+        if (!kindCounts[k]) continue;
+        filterBar.append(el("button", {
+          type: "button",
+          class: "sw-pill" + (state.materialFilter === k ? " active" : ""),
+          text: `${kindLabel(k)} (${kindCounts[k]})`,
+          onclick: () => { state.materialFilter = k; renderWorkbench(); },
+        }));
+      }
+    }
+
+    const matList = el("ul", { class: "sw-mat-list", id: "sw-mat-list" });
+    const visibleMats = snap.materials.filter(m => state.materialFilter === "all" || m.kind === state.materialFilter);
+    if (!visibleMats.length) {
       matList.append(el("li", { class: "sw-card-sub", style: "padding:0.4rem 0;", text: T("noMaterials") }));
     } else {
-      for (const m of snap.materials) {
+      for (const m of visibleMats) {
         const topicsRow = el("div", { class: "sw-topics" });
-        for (const tp of (m.topics || []).slice(0, 4)) {
+        for (const tp of (m.topics || []).slice(0, 3)) {
           topicsRow.append(el("span", { class: "sw-tag muted", text: tp }));
         }
+        const kindSel = el("select", {
+          class: "sw-inline-kind",
+          "aria-label": "Material category",
+          onchange: async (e) => {
+            const nextKind = e.target.value;
+            try {
+              const res = await api(`/api/study/courses/${state.activeId}/materials/${m.material_id}`, {
+                method: "PATCH",
+                body: { kind: nextKind },
+              });
+              await refreshCourses(state.activeId, res.snapshot);
+            } catch (err) {
+              alert(err.message);
+            }
+          },
+        });
+        for (const k of ["syllabus", "textbook", "teacher_notes", "slides", "homework", "exam"]) {
+          kindSel.append(el("option", { value: k, text: kindLabel(k), selected: m.kind === k }));
+        }
+
         matList.append(el("li", { class: "sw-mat-item" },
           el("div", { class: "sw-mat-top" },
             el("div", {},
               el("div", { class: "sw-mat-title", text: m.title }),
               el("div", { class: "sw-mat-meta" },
-                el("span", { class: "sw-tag", text: kindLabel(m.kind) }),
+                kindSel,
                 el("span", { text: `${m.page_count}p · ${Math.max(1, Math.round((m.char_count || 0) / 100) / 10)}k` }),
               ),
             ),
@@ -769,7 +917,7 @@
           el("p", { class: "sw-card-sub", text: T("materialsSub") }),
         ),
       ),
-      el("div", { class: "sw-card-body" }, kindPills, fileInput, dropzone, uploadStatus, pasteDetails, matList),
+      el("div", { class: "sw-card-body" }, kindPills, splitToggle, fileInput, dropzone, uploadStatus, batchCard, pasteDetails, filterBar, matList),
     );
 
     // 2. Mistake Memory Pulse Card
@@ -823,32 +971,69 @@
     return aside;
   }
 
-  async function uploadFile(file, statusEl) {
-    if (!state.activeId) return;
-    if (file.size > 12 * 1024 * 1024) {
-      statusEl.className = "sw-status err";
-      statusEl.textContent = "File exceeds 12 MB limit.";
-      return;
+  async function uploadFilesBatch(files, statusEl) {
+    if (!state.activeId || !files.length) return;
+    const aggregate = {
+      source_file_count: files.length,
+      expanded_file_count: 0,
+      created_count: 0,
+      skipped_count: 0,
+      by_kind: {},
+      imported: [],
+      skipped: [],
+    };
+    const autoClassify = state.uploadKind === "auto";
+    const forcedKind = autoClassify ? undefined : state.uploadKind;
+    let latestSnap = null;
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      statusEl.className = "sw-status";
+      statusEl.textContent = state.lang === "zh-CN"
+        ? `正在解析、自动拆分与分类 (${i + 1}/${files.length})：${file.name}…`
+        : `Parsing, auto-splitting & classifying (${i + 1}/${files.length}): ${file.name}…`;
+      if (file.size > 12 * 1024 * 1024) {
+        aggregate.skipped.push({ filename: file.name, reason: "超过 12 MB 限制" });
+        aggregate.skipped_count += 1;
+        continue;
+      }
+      try {
+        const buf = await file.arrayBuffer();
+        const b64 = arrayBufferToBase64(buf);
+        const res = await api(`/api/study/courses/${state.activeId}/materials/batch`, {
+          body: {
+            files: [{ filename: file.name, content_base64: b64 }],
+            auto_classify: autoClassify,
+            auto_split: state.autoSplit,
+            forced_kind: forcedKind,
+          },
+        });
+        aggregate.expanded_file_count += res.expanded_file_count || 0;
+        aggregate.created_count += res.created_count || 0;
+        aggregate.skipped_count += res.skipped_count || 0;
+        for (const [k, v] of Object.entries(res.by_kind || {})) {
+          aggregate.by_kind[k] = (aggregate.by_kind[k] || 0) + v;
+        }
+        aggregate.imported.push(...(res.imported || []));
+        aggregate.skipped.push(...(res.skipped || []));
+        latestSnap = res.snapshot;
+      } catch (err) {
+        aggregate.skipped.push({ filename: file.name, reason: err.message });
+        aggregate.skipped_count += 1;
+      }
     }
-    statusEl.className = "sw-status";
-    statusEl.textContent = T("uploading");
-    try {
-      const buf = await file.arrayBuffer();
-      const b64 = arrayBufferToBase64(buf);
-      const res = await api(`/api/study/courses/${state.activeId}/materials`, {
-        body: {
-          kind: state.uploadKind,
-          filename: file.name,
-          title: file.name.replace(/\.[^.]+$/, ""),
-          content_base64: b64,
-        },
-      });
-      await refreshCourses(state.activeId, res.snapshot);
-      const st = document.getElementById("sw-upload-status");
-      if (st) { st.className = "sw-status ok"; st.textContent = T("uploadedOk"); }
-    } catch (err) {
-      statusEl.className = "sw-status err";
-      statusEl.textContent = err.message;
+
+    state.lastBatchReport = aggregate;
+    state.materialFilter = "all";
+    if (latestSnap) {
+      await refreshCourses(state.activeId, latestSnap);
+    } else {
+      renderWorkbench();
+    }
+    const st = document.getElementById("sw-upload-status");
+    if (st) {
+      st.className = aggregate.created_count > 0 ? "sw-status ok" : "sw-status err";
+      st.textContent = aggregate.created_count > 0 ? T("uploadedOk") : (aggregate.skipped[0] ? aggregate.skipped[0].reason : "Import failed");
     }
   }
 

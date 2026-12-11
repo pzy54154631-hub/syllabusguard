@@ -617,3 +617,71 @@
   gap: 0.7rem;
   margin-top: 0.6rem;
 }
+
+.sw-split-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  margin: 0.4rem 0 0.6rem;
+  font-size: 0.79rem;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.sw-batch-report {
+  margin-top: 0.65rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  font-size: 0.79rem;
+  color: var(--ink);
+}
+
+.sw-batch-report-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+}
+
+.sw-batch-items {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.22rem;
+  max-height: 150px;
+  overflow-y: auto;
+  color: var(--ink-muted);
+}
+
+.sw-mat-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--rule);
+}
+
+.sw-inline-kind {
+  padding: 0.1rem 0.36rem;
+  border-radius: 999px;
+  border: 1px solid var(--rule-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: 600 0.72rem/1.3 var(--sans);
+  cursor: pointer;
+}
+
+.sw-tag.homework {
+  background: var(--warning-soft);
+  color: var(--gold);
+}
+
+.sw-tag.exam {
+  background: var(--critical-soft);
+  color: var(--critical);
+}

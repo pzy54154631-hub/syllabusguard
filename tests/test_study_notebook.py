@@ -215,6 +215,67 @@ def test_live_llm_prompt_receives_materials_mistakes_and_history(monkeypatch):
         assert "帮我苏格拉底复习一下贝叶斯先验和后验" in captured_prompts[1][1]["content"]
 
 
+def test_batch_drop_auto_classify_auto_split_and_zip_unpack(tmp_path):
+    """Dropping a pile of files + a ZIP bundle auto-unpacks, auto-splits multi-HW/multi-chapter docs, and classifies."""
+    # Build a combined HW1-2 PDF that should auto-split into Homework 1 & Homework 2
+    hw_pdf = _make_pdf(
+        "Homework 1 and 2\nAPPM 5630 Convex Optimization\nDue date: Jan 31 via Gradescope\n\n"
+        "Homework 1\nProblem 1: Show that a set is convex iff its intersection\n"
+        "with any line is convex.\n"
+        + ("Prove carefully using convex sets and affine combinations.\n" * 6),
+        "Homework 2\nProblem 1: Implement projected gradient descent on the\n"
+        "probability simplex in Python.\n"
+        + ("Compare convergence rate against standard gradient descent.\n" * 6),
+    )
+    # Build a 26-page multi-chapter textbook PDF that should auto-split by page groups
+    long_pages = [
+        f"Chapter {1 + (i // 12)}: Convex Analysis Section {i + 1}\n"
+        + ("Theorem and proof of convex functions, subgradients, and duality.\n" * 12)
+        for i in range(26)
+    ]
+    textbook_pdf = _make_pdf(*long_pages)
+
+    # Build a ZIP bundle containing a syllabus, a PPTX deck, an exam PDF, and a __MACOSX junk entry
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("course/syllabus.md", "# APPM 5630 Syllabus\nGrading: 40% Homework, 60% Exams.\nOffice Hours: Tue 2pm.")
+        zf.writestr("course/Lecture04_Duality.pptx", _make_pptx([("Lagrangian Duality\nSlater condition", "Exam hint")]))
+        zf.writestr("course/Midterm1_2025.pdf", _make_pdf("Midterm 1 Exam\nTime limit: 90 minutes. Closed book.\nProblem 1: Prove strong convexity."))
+        zf.writestr("__MACOSX/course/._syllabus.md", b"junk")
+    zip_bytes = zip_buf.getvalue()
+
+    with TestClient(create_app(db_path=tmp_path / "batch.sqlite3")) as client:
+        wid = client.post("/api/study/courses", json={"title": "APPM 5630 批量测试"}).json()["course"]["workspace_id"]
+        res = client.post(f"/api/study/courses/{wid}/materials/batch", json={
+            "auto_classify": True,
+            "auto_split": True,
+            "files": [
+                {"filename": "APPM5630_HW01-02.pdf", "content_base64": base64.b64encode(hw_pdf).decode("ascii")},
+                {"filename": "APPM5630_TypedNotes.pdf", "content_base64": base64.b64encode(textbook_pdf).decode("ascii")},
+                {"filename": "course_bundle.zip", "content_base64": base64.b64encode(zip_bytes).decode("ascii")},
+            ],
+        })
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["source_file_count"] == 3
+        assert data["expanded_file_count"] == 5  # HW pdf + TypedNotes pdf + 3 valid files from zip (__MACOSX skipped)
+        assert data["skipped_count"] == 0
+        # HW01-02 split into 2 homework cards; TypedNotes split into >=2 textbook cards; zip yielded syllabus + slides + exam
+        assert data["by_kind"]["homework"] == 2
+        assert data["by_kind"]["textbook"] >= 2
+        assert data["by_kind"]["syllabus"] == 1
+        assert data["by_kind"]["slides"] == 1
+        assert data["by_kind"]["exam"] == 1
+        assert any(item["was_split"] and "Homework 1" in item["title"] for item in data["imported"])
+        assert any(item["was_split"] and "Homework 2" in item["title"] for item in data["imported"])
+
+        # Manual 1-click reclassify via PATCH
+        first_id = data["imported"][0]["material_id"]
+        patched = client.patch(f"/api/study/courses/{wid}/materials/{first_id}", json={"kind": "teacher_notes"})
+        assert patched.status_code == 200
+        assert patched.json()["material"]["kind"] == "teacher_notes"
+
+
 def test_workbench_static_assets_and_js_syntax():
     with TestClient(create_app(db_path=":memory:")) as client:
         for path in ("/study_workbench.js", "/study_workbench.css"):

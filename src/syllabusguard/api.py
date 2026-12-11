@@ -22,8 +22,9 @@ from . import study_notebook
 from .llm_client import ProviderError, ProviderResponseTooLarge
 from .schemas import (AgentTurnRequest, BilingualParityRequest, Language, ProviderSettings, RedTeamRequest,
                       SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyChatRequest, StudyCourseCreateRequest,
-                      StudyMaterialCreateRequest, StudyNoteGenerateRequest, StudyNoteUpdateRequest, StudyPlanRequest,
-                      StudyRecordCreateRequest, StudyRecordUpdateRequest, WorkspaceCreateRequest)
+                      StudyMaterialBatchRequest, StudyMaterialCreateRequest, StudyMaterialUpdateRequest,
+                      StudyNoteGenerateRequest, StudyNoteUpdateRequest, StudyPlanRequest, StudyRecordCreateRequest,
+                      StudyRecordUpdateRequest, WorkspaceCreateRequest)
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
                       InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
                       SessionRequest, SessionStore, TurnRequest, UploadOptions)
@@ -460,12 +461,38 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         material_summary = {k: v for k, v in material.items() if k != "content_text"}
         return {"material": material_summary, "snapshot": _course_snapshot(workspace_id)}
 
+    @app.post("/api/study/courses/{workspace_id}/materials/batch")
+    async def study_batch_materials(workspace_id: str, body: StudyMaterialBatchRequest):
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        items = [item.model_dump() for item in body.files]
+        try:
+            report = await run_in_threadpool(
+                study_notebook.ingest_batch_files,
+                store.workspaces, workspace_id, items,
+                auto_classify=body.auto_classify,
+                auto_split=body.auto_split,
+                forced_kind=body.forced_kind,
+            )
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        return {**report, "snapshot": _course_snapshot(workspace_id)}
+
     @app.get("/api/study/courses/{workspace_id}/materials/{material_id}")
     def study_get_material(workspace_id: str, material_id: str):
         mat = store.workspaces.get_material(material_id)
         if not mat or mat["workspace_id"] != workspace_id:
             raise service.NotFound("Material not found.")
         return {"material": mat}
+
+    @app.patch("/api/study/courses/{workspace_id}/materials/{material_id}")
+    def study_update_material(workspace_id: str, material_id: str, body: StudyMaterialUpdateRequest):
+        updated = store.workspaces.update_material(
+            workspace_id, material_id, kind=body.kind, title=body.title)
+        if updated is None:
+            raise service.NotFound("Material not found.")
+        summary = {k: v for k, v in updated.items() if k != "content_text"}
+        return {"material": summary, "snapshot": _course_snapshot(workspace_id)}
 
     @app.delete("/api/study/courses/{workspace_id}/materials/{material_id}")
     def study_delete_material(workspace_id: str, material_id: str):

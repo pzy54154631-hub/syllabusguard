@@ -253,7 +253,7 @@ class PublicConceptHandoff(Preferences):
     international_overlay_enabled: StrictBool | MISSING = MISSING
 
 
-MaterialKind = Literal["syllabus", "textbook", "teacher_notes", "slides"]
+MaterialKind = Literal["syllabus", "textbook", "teacher_notes", "slides", "homework", "exam"]
 RecordKind = Literal["homework", "exam", "quiz", "lab"]
 RecordStatus = Literal["open", "reviewing", "mastered"]
 StudyUILanguage = Literal["en-US", "zh-CN"]
@@ -273,6 +273,23 @@ class StudyMaterialCreateRequest(Record):
     filename: Annotated[str, Field(max_length=240)] | None = None
     text: Annotated[str, Field(max_length=180_000)] | None = None
     content_base64: Annotated[str, Field(max_length=18_000_000)] | None = None
+
+
+class StudyBatchFileItem(Record):
+    filename: Annotated[str, Field(min_length=1, max_length=260)]
+    content_base64: Annotated[str, Field(min_length=1, max_length=18_000_000)]
+
+
+class StudyMaterialBatchRequest(Record):
+    files: Annotated[list[StudyBatchFileItem], Field(min_length=1, max_length=30)]
+    auto_classify: StrictBool = True
+    auto_split: StrictBool = True
+    forced_kind: MaterialKind | None = None
+
+
+class StudyMaterialUpdateRequest(Record):
+    kind: MaterialKind | None = None
+    title: Annotated[str, Field(min_length=1, max_length=200)] | None = None
 
 
 class StudyRecordCreateRequest(Record):

@@ -263,6 +263,25 @@ class WorkspaceStore:
                 db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
             return ok
 
+    def update_material(self, workspace_id, material_id, *, kind=None, title=None):
+        updates = {}
+        if kind is not None:
+            updates["kind"] = kind
+        if title is not None:
+            updates["title"] = title
+        if not updates:
+            return self.get_material(material_id)
+        now = _now()
+        clauses = ", ".join(f"{k}=?" for k in updates)
+        values = list(updates.values()) + [workspace_id, material_id]
+        with self.transaction() as db:
+            changed = db.execute(f"UPDATE course_materials SET {clauses} WHERE workspace_id=? AND material_id=?",
+                                 values).rowcount
+            if not changed:
+                return None
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_material(material_id)
+
     def add_assessment_record(self, workspace_id, *, kind, title, topic, mistake_summary,
                               date_label=None, score_text=None, problem_ref=None,
                               root_cause=None, correction_note=None, status="open"):

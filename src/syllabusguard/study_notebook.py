@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from collections import Counter
 import io
+from pathlib import Path
 import re
 from time import monotonic
 import xml.etree.ElementTree as ET
@@ -17,16 +18,21 @@ MAX_MATERIAL_CHARS = 180_000
 MAX_PDF_PAGES = 120
 MAX_PPTX_ENTRIES = 600
 MAX_PPTX_UNCOMPRESSED = 32 * 1024 * 1024
+MAX_ZIP_FILES = 40
+MAX_ZIP_UNCOMPRESSED = 64 * 1024 * 1024
+MAX_SPLIT_PARTS = 10
 
-MATERIAL_KINDS = ("syllabus", "textbook", "teacher_notes", "slides")
+MATERIAL_KINDS = ("syllabus", "textbook", "teacher_notes", "slides", "homework", "exam")
 RECORD_KINDS = ("homework", "exam", "quiz", "lab")
 RECORD_STATUSES = ("open", "reviewing", "mastered")
 
 MATERIAL_KIND_LABELS = {
     "syllabus": ("Syllabus", "课程大纲"),
-    "textbook": ("Textbook", "教材"),
+    "textbook": ("Textbook", "教材章节"),
     "teacher_notes": ("Teacher Notes", "老师讲义/Note"),
     "slides": ("Slides (PPT)", "课件 PPT"),
+    "homework": ("Homework / Lab", "作业与实验"),
+    "exam": ("Exam / Quiz", "考试与真题"),
 }
 
 RECORD_KIND_LABELS = {
@@ -254,6 +260,304 @@ def decode_base64_file(encoded: str) -> bytes:
         raise ValueError("Invalid base64 file payload.") from None
 
 
+def classify_material(filename: str, content_text: str, page_count: int = 1) -> tuple[str, str]:
+    """Auto-classify a course document from filename, extension, length, and text cues."""
+    name = (filename or "").lower()
+    head = (content_text or "")[:3000].lower()
+    scores: dict[str, float] = {k: 0.0 for k in MATERIAL_KINDS}
+    reasons: dict[str, list[str]] = {k: [] for k in MATERIAL_KINDS}
+
+    def bump(kind: str, weight: float, reason: str):
+        scores[kind] += weight
+        if reason and reason not in reasons[kind]:
+            reasons[kind].append(reason)
+
+    # Extension signal
+    if name.endswith(".pptx"):
+        bump("slides", 6.0, "PPTX 演示文稿")
+
+    # Strong filename cues
+    if re.search(r"syllabus|schedule|polic(?:y|ies)|course[_\s-]?info|outline|大纲|教学计划|课程表", name):
+        bump("syllabus", 6.0, "文件名含大纲/日程标识")
+    if re.search(r"(?:^|[\W_])(?:hw|homework|pset|problem[_\s-]?set|assignment|lab)\d*|作业|习题|实验", name):
+        bump("homework", 6.0, "文件名含作业/HW标识")
+    if re.search(r"exam|midterm|final|quiz|mock[_\s-]?test|期中|期末|考试|真题|测验", name):
+        bump("exam", 6.0, "文件名含考试/测验标识")
+    if re.search(r"slide|deck|lec(?:ture)?[_\s-]?\d+|ppt|课件", name):
+        bump("slides", 4.5, "文件名含课件/Lecture标识")
+    if re.search(r"textbook|book|typed[_\s-]?notes|chapter|ch\d+|教材|教科书|讲义全书", name):
+        bump("textbook", 4.5, "文件名含教材/长篇讲义标识")
+    if re.search(r"handout|note|summary|cheat[_\s-]?sheet|guide|review|讲义|笔记|专题|要点", name):
+        bump("teacher_notes", 4.0, "文件名含讲义/Handout标识")
+
+    # Content cues (top 3000 chars)
+    if sum(1 for kw in ("grading", "office hours", "course policy", "academic integrity",
+                        "prerequisites", "syllabus", "schedule", "成绩", "考核", "课程大纲", "教学进度")
+           if kw in head) >= 2:
+        bump("syllabus", 3.5, "正文包含考核/课程安排")
+    if re.search(r"\b(?:homework|assignment|problem\s+1|due\s+date|gradescope)\b|作业\s*\d+|习题\s*\d+", head):
+        bump("homework", 3.2, "正文包含作业题号/提交说明")
+    if re.search(r"\b(?:midterm|final\s+exam|exam\s+\d+|quiz\s+\d+|time\s+limit|closed\s+book)\b|期中考试|期末考试|满分", head):
+        bump("exam", 3.5, "正文包含考试/试卷说明")
+    if "[slide 1]" in head or "[speaker notes]" in head:
+        bump("slides", 4.0, "包含幻灯片页码结构")
+    if page_count >= 16 and scores["homework"] < 5 and scores["exam"] < 5 and scores["syllabus"] < 5:
+        bump("textbook", 3.2, f"长篇系统讲义/教材（{page_count} 页）")
+    elif re.search(r"\b(?:theorem|lemma|proposition|definition|corollary|proof)\b|定理|引理|定义|证明", head):
+        bump("teacher_notes", 2.2, "包含定理/定义/讲义推导")
+
+    best_kind = max(MATERIAL_KINDS, key=lambda k: (scores[k], 1 if k == "teacher_notes" else 0))
+    if scores[best_kind] <= 0.5:
+        best_kind = "textbook" if page_count >= 15 else "teacher_notes"
+        return best_kind, "默认归入讲义/教材"
+    return best_kind, " + ".join(reasons[best_kind][:2]) or MATERIAL_KIND_LABELS[best_kind][1]
+
+
+def _count_pages_in_slice(text: str) -> int:
+    markers = re.findall(r"\[(?:Page|Slide)\s+(\d+)\]", text)
+    if markers:
+        return max(1, len(set(markers)))
+    return max(1, (len(text) + 2999) // 3000)
+
+
+def _split_by_headings(text: str, pattern: str, *, min_part_chars: int = 320, skip_ranges: bool = False) -> list[tuple[str, str]]:
+    """Split text at top-level structural heading lines, keeping intro preamble attached to Part 1."""
+    lines = text.splitlines()
+    starts: list[tuple[int, str]] = []
+    seen_labels: set[str] = set()
+    for idx, raw in enumerate(lines):
+        stripped = raw.strip()
+        m = re.match(pattern, stripped, re.IGNORECASE)
+        if not m or len(stripped) > 90:
+            continue
+        if skip_ranges and re.search(r"\d+\s*(?:and|&|-|–|—|to|和|与|、)\s*\d+", stripped, re.IGNORECASE):
+            continue
+        label = re.sub(r"^#+\s*", "", stripped).strip(" :：-—")
+        norm = re.sub(r"\s+", " ", label.lower())
+        if norm in seen_labels:
+            continue
+        seen_labels.add(norm)
+        starts.append((idx, label))
+
+    if len(starts) < 2:
+        return []
+
+    preamble = "\n".join(lines[:starts[0][0]]).strip()
+    parts: list[tuple[str, str]] = []
+    for i, (line_idx, label) in enumerate(starts):
+        end_idx = starts[i + 1][0] if i + 1 < len(starts) else len(lines)
+        body = "\n".join(lines[line_idx:end_idx]).strip()
+        if i == 0 and preamble and len(preamble) <= 1800:
+            body = f"{preamble}\n\n{body}"
+        if len(body) >= min_part_chars:
+            parts.append((label, body))
+        elif parts:
+            prev_label, prev_body = parts[-1]
+            parts[-1] = (prev_label, prev_body + "\n\n" + body)
+
+    return parts if len(parts) >= 2 else []
+
+
+def _split_by_page_groups(text: str, *, pages_per_part: int = 12) -> list[tuple[str, str]]:
+    """Group [Page N] or [Slide N] blocks into balanced multi-page chapter slices."""
+    blocks = re.split(r"\n(?=\[(?:Page|Slide)\s+\d+\])", text.strip())
+    if len(blocks) < pages_per_part + 2:
+        return []
+    kind_word = "Slide" if "[Slide " in blocks[0] else "p."
+    # Adjust group size so we stay within MAX_SPLIT_PARTS.
+    step = max(pages_per_part, (len(blocks) + MAX_SPLIT_PARTS - 1) // MAX_SPLIT_PARTS)
+    parts: list[tuple[str, str]] = []
+    for start in range(0, len(blocks), step):
+        chunk_blocks = blocks[start:start + step]
+        joined = "\n\n".join(chunk_blocks).strip()
+        first_num = re.search(r"\[(?:Page|Slide)\s+(\d+)\]", chunk_blocks[0])
+        last_num = re.search(r"\[(?:Page|Slide)\s+(\d+)\]", chunk_blocks[-1])
+        span = f"{kind_word}{first_num.group(1)}-{last_num.group(1)}" if (first_num and last_num) else f"Part {len(parts) + 1}"
+        # Try pulling a descriptive subtitle from the slice's extracted topics.
+        sub_topics = extract_topics(joined, limit=1)
+        subtitle = f"{span} · {sub_topics[0][:28]}" if sub_topics else span
+        parts.append((subtitle, joined))
+    return parts if len(parts) >= 2 else []
+
+
+def split_material_document(title: str, filename: str, content_text: str, page_count: int, kind: str) -> list[dict]:
+    """Automatically split multi-homework packs or large multi-chapter docs into clean units."""
+    clean_title = (title or Path(filename or "doc").stem).strip()
+
+    # 1. Multi-homework / multi-exam packs (e.g., HW01-02.pdf -> Homework 1 + Homework 2).
+    if kind in ("homework", "exam") or re.search(r"(?:hw|homework|exam|midterm)\s*\d+\s*[-_&]\s*\d+", (filename or "").lower()):
+        hw_parts = _split_by_headings(
+            content_text,
+            r"^(?:#+\s*)?(?:Homework|HW|Assignment|Problem\s+Set|Lab|Midterm|Exam|Quiz|作业|实验|期中|期末)\s*#?\s*\d+(?:\b|[：:\s])",
+            min_part_chars=180,
+            skip_ranges=True,
+        )
+        if 2 <= len(hw_parts) <= MAX_SPLIT_PARTS:
+            return [{
+                "title": f"{clean_title} · {label}",
+                "content_text": body,
+                "page_count": _count_pages_in_slice(body),
+                "split_label": label,
+            } for label, body in hw_parts]
+
+    # 2. Multi-chapter / multi-lecture long documents (textbooks, full typed notes, combined decks).
+    if kind in ("textbook", "teacher_notes", "slides") and (page_count >= 10 or len(content_text) >= 12_000):
+        chap_parts = _split_by_headings(
+            content_text,
+            r"^(?:#+\s*)?(?:Chapter\s+\d+|Lecture\s+\d+|Week\s+\d+|Unit\s+\d+|Part\s+\d+|第[一二三四五六七八九十\d]+[章节讲周])",
+            min_part_chars=600,
+        )
+        if 2 <= len(chap_parts) <= MAX_SPLIT_PARTS:
+            return [{
+                "title": f"{clean_title} · {label}",
+                "content_text": body,
+                "page_count": _count_pages_in_slice(body),
+                "split_label": label,
+            } for label, body in chap_parts]
+
+        # Fallback: split large 14+ page PDFs or 20+ slide PPTs into balanced page/slide parts.
+        page_step = 18 if kind == "slides" else 12
+        page_parts = _split_by_page_groups(content_text, pages_per_part=page_step)
+        if 2 <= len(page_parts) <= MAX_SPLIT_PARTS:
+            return [{
+                "title": f"{clean_title} ({label})",
+                "content_text": body,
+                "page_count": _count_pages_in_slice(body),
+                "split_label": label,
+            } for label, body in page_parts]
+
+    # 3. Single cohesive document — keep intact.
+    return [{
+        "title": clean_title,
+        "content_text": content_text,
+        "page_count": page_count,
+        "split_label": None,
+    }]
+
+
+def expand_zip_archive(filename: str, raw_bytes: bytes) -> list[tuple[str, bytes]]:
+    """Safely unpack supported course files (.pdf, .pptx, .md, .txt) from a dropped .zip bundle."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    except zipfile.BadZipFile:
+        raise ValueError(f"Invalid .zip archive: {filename}") from None
+    extracted: list[tuple[str, bytes]] = []
+    total_size = 0
+    with zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            norm = info.filename.replace("\\", "/")
+            if norm.startswith("__MACOSX/") or "/__MACOSX/" in norm or Path(norm).name.startswith("."):
+                continue
+            lower = norm.lower()
+            if not lower.endswith((".pdf", ".pptx", ".md", ".markdown", ".txt")):
+                continue
+            if info.file_size > MAX_MATERIAL_BYTES:
+                continue
+            total_size += info.file_size
+            if total_size > MAX_ZIP_UNCOMPRESSED or len(extracted) >= MAX_ZIP_FILES:
+                break
+            extracted.append((Path(norm).name, zf.read(info)))
+    if not extracted:
+        raise ValueError(f"No supported course files (.pdf/.pptx/.md/.txt) found inside {filename}.")
+    return extracted
+
+
+def ingest_batch_files(store, workspace_id: str, file_items: list[dict], *,
+                       auto_classify: bool = True, auto_split: bool = True,
+                       forced_kind: str | None = None) -> dict:
+    """Ingest multiple dropped files (including .zip archives) with auto-splitting and auto-classification."""
+    if not file_items:
+        raise ValueError("Drop at least one file to import.")
+
+    expanded_inputs: list[tuple[str, bytes, str]] = []
+    skipped: list[dict] = []
+
+    for item in file_items:
+        fname = (item.get("filename") or "document.txt").strip()
+        try:
+            raw = decode_base64_file(item["content_base64"])
+        except Exception as exc:
+            skipped.append({"filename": fname, "reason": str(exc)})
+            continue
+        if fname.lower().endswith(".zip"):
+            try:
+                inner_files = expand_zip_archive(fname, raw)
+                for inner_name, inner_bytes in inner_files:
+                    expanded_inputs.append((inner_name, inner_bytes, fname))
+            except ValueError as exc:
+                skipped.append({"filename": fname, "reason": str(exc)})
+        else:
+            expanded_inputs.append((fname, raw, fname))
+
+    imported: list[dict] = []
+    by_kind: Counter[str] = Counter()
+
+    for fname, raw, origin in expanded_inputs:
+        try:
+            content_text, page_count = extract_material_text(fname, raw)
+        except ValueError as exc:
+            skipped.append({"filename": fname, "reason": str(exc)})
+            continue
+
+        base_title = Path(fname).stem.replace("_", " ").strip() or fname
+        if auto_classify or not forced_kind:
+            doc_kind, doc_reason = classify_material(fname, content_text, page_count)
+        else:
+            doc_kind, doc_reason = forced_kind, "手动指定分类"
+
+        units = (split_material_document(base_title, fname, content_text, page_count, doc_kind)
+                 if auto_split else [{
+                     "title": base_title, "content_text": content_text,
+                     "page_count": page_count, "split_label": None,
+                 }])
+        was_split = len(units) > 1
+
+        for unit in units:
+            if auto_classify and was_split:
+                part_kind, part_reason = classify_material(f"{fname} {unit['title']}", unit["content_text"], unit["page_count"])
+                # Preserve parent kind unless split part carries a strong distinct homework/exam cue.
+                if part_kind in ("homework", "exam") or doc_kind == "teacher_notes":
+                    unit_kind, unit_reason = part_kind, part_reason
+                else:
+                    unit_kind, unit_reason = doc_kind, doc_reason
+            else:
+                unit_kind, unit_reason = doc_kind, doc_reason
+
+            topics = extract_topics(unit["content_text"], title=unit["title"])
+            saved = store.add_material(
+                workspace_id, kind=unit_kind, title=unit["title"], filename=fname,
+                content_text=unit["content_text"], topics=topics, page_count=unit["page_count"],
+            )
+            by_kind[unit_kind] += 1
+            imported.append({
+                "material_id": saved["material_id"],
+                "title": saved["title"],
+                "filename": fname,
+                "origin": origin,
+                "kind": unit_kind,
+                "kind_label_zh": MATERIAL_KIND_LABELS[unit_kind][1],
+                "kind_label_en": MATERIAL_KIND_LABELS[unit_kind][0],
+                "reason": unit_reason,
+                "page_count": saved["page_count"],
+                "char_count": saved["char_count"],
+                "was_split": was_split,
+                "split_label": unit.get("split_label"),
+                "topics": saved["topics"][:4],
+            })
+
+    return {
+        "source_file_count": len(file_items),
+        "expanded_file_count": len(expanded_inputs),
+        "created_count": len(imported),
+        "skipped_count": len(skipped),
+        "by_kind": dict(by_kind),
+        "imported": imported,
+        "skipped": skipped,
+    }
+
+
 def _split_material_chunks(material: dict, *, chunk_size: int = 850) -> list[dict]:
     """Split a course material into provenance-preserving chunks (by slide/page/heading)."""
     text = material.get("content_text") or ""
@@ -297,7 +601,10 @@ def retrieve_material_context(materials: list[dict], query: str, *, top_k: int =
     """Retrieve the highest-relevance snippets across uploaded syllabus/textbook/notes/PPT."""
     q_tokens = _tokens(query)
     scored: list[tuple[float, int, dict]] = []
-    kind_boost = {"slides": 0.35, "teacher_notes": 0.35, "textbook": 0.25, "syllabus": 0.15}
+    kind_boost = {
+        "slides": 0.35, "teacher_notes": 0.35, "homework": 0.32,
+        "exam": 0.32, "textbook": 0.25, "syllabus": 0.15,
+    }
     idx = 0
     for mat in materials:
         title_tokens = _tokens(mat.get("title", ""))
