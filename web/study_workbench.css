@@ -1059,3 +1059,64 @@
   background: rgba(255, 255, 255, 0.22);
   color: var(--accent-ink);
 }
+
+/* DeepSeek-R1 collapsible reasoning chain */
+.sw-think-box {
+  margin: 0.35rem 0 0.65rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: var(--radius-small);
+  border: 1px dashed var(--rule-strong);
+  background: var(--surface-sunken);
+  font-size: 0.83rem;
+}
+
+.sw-think-box summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink-muted);
+  user-select: none;
+}
+
+.sw-think-box[open] summary {
+  margin-bottom: 0.4rem;
+  color: var(--accent);
+}
+
+/* CN Edition badge, Exam Sprint & Ebbinghaus due review banner */
+.sw-edition-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.45rem;
+  padding: 0.14rem 0.52rem;
+  border-radius: 999px;
+  font: 600 0.72rem/1.3 var(--sans);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  vertical-align: middle;
+}
+
+.sw-sprint-box {
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--rule-strong);
+  background: var(--surface-raised);
+  margin-bottom: 0.9rem;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.sw-due-banner {
+  padding: 0.7rem 0.95rem;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--warning);
+  background: var(--warning-soft);
+  margin-bottom: 0.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}

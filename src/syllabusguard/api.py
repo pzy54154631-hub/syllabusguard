@@ -17,19 +17,21 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import editions
 from . import llm_client
 from . import local_latex
 from . import service
 from . import study_advanced
 from . import study_notebook
 from .llm_client import ProviderError, ProviderResponseTooLarge
-from .schemas import (AgentTurnRequest, BilingualParityRequest, CompileLatexRequest, HandwritingInspectRequest,
-                      HandwritingLatexRequest, Language, PhotoToLatexRequest, ProviderSettings, RedTeamRequest,
-                      SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyChatRequest, StudyCourseCreateRequest,
-                      StudyMaterialBatchRequest, StudyMaterialCreateRequest, StudyMaterialUpdateRequest,
-                      StudyNoteGenerateRequest, StudyNoteUpdateRequest, StudyPlanRequest, StudyProfileUpdateRequest,
-                      StudyQuizGenerateRequest, StudyQuizSubmitRequest, StudyRecordCreateRequest,
-                      StudyRecordUpdateRequest, WorkspaceCreateRequest)
+from .schemas import (AgentTurnRequest, BilingualParityRequest, CompileLatexRequest, ExamSprintPlanRequest,
+                      ExportMarkdownPdfRequest, HandwritingInspectRequest, HandwritingLatexRequest, Language,
+                      MaterialOcrPagesRequest, PhotoToLatexRequest, ProviderSettings, RecordReviewRequest,
+                      RedTeamRequest, SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyChatRequest,
+                      StudyCourseCreateRequest, StudyMaterialBatchRequest, StudyMaterialCreateRequest,
+                      StudyMaterialUpdateRequest, StudyNoteGenerateRequest, StudyNoteUpdateRequest, StudyPlanRequest,
+                      StudyProfileUpdateRequest, StudyQuizGenerateRequest, StudyQuizSubmitRequest,
+                      StudyRecordCreateRequest, StudyRecordUpdateRequest, WorkspaceCreateRequest)
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
                       InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
                       SessionRequest, SessionStore, TurnRequest, UploadOptions)
@@ -149,7 +151,10 @@ async def _stream_turn(store, body, client):
         await worker
 
 
-def create_app(store: SessionStore | None = None, *, db_path: str | Path | None = None) -> FastAPI:
+def create_app(store: SessionStore | None = None, *, db_path: str | Path | None = None,
+               edition: str | None = None) -> FastAPI:
+    active_edition = editions.normalize_edition(edition)
+    edition_info = editions.edition_config(active_edition)
     owns_store = store is None
     if owns_store:
         store = SessionStore(db_path=db_path if db_path is not None else os.getenv("SYLLABUSGUARD_DB_PATH", ":memory:"))
@@ -162,9 +167,10 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             if owns_store:
                 store.close()
 
-    app = FastAPI(title="SyllabusGuard", version=service.VERSION,
-                  summary="Uncertainty-aware syllabus AI policy monitor and Socratic study agent", lifespan=lifespan)
+    app = FastAPI(title=edition_info["brand_name"], version=service.VERSION,
+                  summary=edition_info["tagline"], lifespan=lifespan)
     app.state.sessions = store
+    app.state.edition = active_edition
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):
@@ -179,7 +185,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
     @app.get("/health")
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "service": "syllabusguard", "version": service.VERSION,
+        return {"status": "ok", "service": "syllabusguard", "edition": active_edition, "version": service.VERSION,
                 "engine": "deterministic_offline", "verifier": "v1", "web_ui": WEB.is_dir()}
 
     @app.get("/api/school-packs")
@@ -401,6 +407,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
                 "materials_count": len(materials),
                 "mistakes_total": len(records),
                 "mistakes_open": sum(1 for r in records if r["status"] != "mastered"),
+                "mistakes_due": sum(1 for r in records if r.get("is_due")),
                 "mistakes_mastered": sum(1 for r in records if r["status"] == "mastered"),
                 "questions_count": sum(1 for t in chat_history if t["role"] == "user"),
                 "notes_count": len(notes),
@@ -412,7 +419,8 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
     @app.get("/api/study/providers")
     def study_providers():
         return {
-            "providers": llm_client.list_provider_catalog(),
+            "edition": edition_info,
+            "providers": llm_client.list_provider_catalog(edition=active_edition),
             "max_upload_mb": study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024),
             "max_pdf_pages": study_notebook.MAX_PDF_PAGES,
             "local_latex": local_latex.detect_local_latex_capabilities(),
@@ -451,9 +459,12 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         return _course_snapshot(course["workspace_id"])
 
     @app.post("/api/study/courses/sample")
-    def study_seed_sample_course(ui_language: str = Query("zh-CN")):
+    def study_seed_sample_course(ui_language: str = Query("zh-CN"), preset: str | None = Query(None)):
         lang = "zh-CN" if ui_language == "zh-CN" else "en-US"
-        course = study_notebook.seed_sample_course(store.workspaces, ui_language=lang)
+        if preset in ("math_analysis", "cs_408", "prob_stat") or (active_edition == "cn" and not preset):
+            course = study_notebook.seed_cn_sample_course(store.workspaces, preset_id=preset or "math_analysis", ui_language="zh-CN")
+        else:
+            course = study_notebook.seed_sample_course(store.workspaces, ui_language=lang)
         return _course_snapshot(course["workspace_id"])
 
     @app.get("/api/study/courses/{workspace_id}")
@@ -568,6 +579,30 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         return {"deleted": material_id, "snapshot": _course_snapshot(workspace_id)}
 
+    @app.post("/api/study/courses/{workspace_id}/materials/{material_id}/ocr-pages")
+    async def study_ocr_material_pages(workspace_id: str, material_id: str, request: Request, body: MaterialOcrPagesRequest):
+        """On-demand OCR of selected pages inside a cached scanned textbook PDF -> permanently enriches chapter text."""
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        ocr_headers = dict(request.headers)
+        if body.ocr_mode == "cloud":
+            ocr_headers.pop("x-llm-mode", None)
+        vision_clients = [] if body.ocr_mode == "local" else llm_client.list_vision_clients(
+            ocr_headers, strict_vision_only=True,
+        )
+        try:
+            res = await run_in_threadpool(
+                study_advanced.hydrate_scanned_material_pages,
+                store.workspaces, workspace_id, material_id,
+                pages_spec=body.pages, ocr_mode=body.ocr_mode,
+                vision_clients=vision_clients, ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Material not found.") from None
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        return {**res, "snapshot": _course_snapshot(workspace_id)}
+
     @app.post("/api/study/courses/{workspace_id}/records")
     def study_add_record(workspace_id: str, body: StudyRecordCreateRequest):
         if store.workspaces.get_workspace(workspace_id) is None:
@@ -590,6 +625,15 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
     def study_update_record(workspace_id: str, record_id: str, body: StudyRecordUpdateRequest):
         updated = store.workspaces.update_assessment_record(
             workspace_id, record_id, **body.model_dump(exclude_none=True))
+        if updated is None:
+            raise service.NotFound("Assessment record not found.")
+        study_advanced.sync_personal_profile(store.workspaces, workspace_id)
+        return {"record": updated, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/records/{record_id}/review")
+    def study_review_record(workspace_id: str, record_id: str, body: RecordReviewRequest):
+        """Advance or reset a mistake on the Ebbinghaus spaced-repetition curve (1/3/7/14 days)."""
+        updated = store.workspaces.mark_record_reviewed(workspace_id, record_id, remembered=body.remembered)
         if updated is None:
             raise service.NotFound("Assessment record not found.")
         study_advanced.sync_personal_profile(store.workspaces, workspace_id)
@@ -761,10 +805,37 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
                 study_advanced.generate_mock_quiz, store.workspaces, workspace_id,
                 client=client, count=body.count, focus=body.focus,
                 difficulty=body.difficulty, ui_language=body.ui_language,
+                mistakes_only=body.mistakes_only,
             )
         except LookupError:
             raise service.NotFound("Unknown course workspace.") from None
         return {"quiz": quiz, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/sprint-plan")
+    async def study_generate_sprint_plan(workspace_id: str, request: Request, body: ExamSprintPlanRequest):
+        """Generate a Day-by-Day Exam Countdown Sprint Schedule + Printable A4 Cheat Sheet."""
+        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
+        try:
+            res = await run_in_threadpool(
+                study_advanced.generate_exam_sprint_plan, store.workspaces, workspace_id,
+                exam_name=body.exam_name, days_left=body.days_left, daily_hours=body.daily_hours,
+                client=client, ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        return {**res, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/export/pdf")
+    async def study_export_markdown_pdf(workspace_id: str, body: ExportMarkdownPdfRequest):
+        """Convert Markdown + LaTeX study notes / sprint cheat sheet / mistake log into a printable A4 PDF."""
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        try:
+            return await run_in_threadpool(local_latex.export_markdown_to_pdf, body.title, body.markdown)
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        except RuntimeError as exc:
+            raise ServiceError(str(exc), status=501) from None
 
     @app.post("/api/study/courses/{workspace_id}/quizzes/{quiz_id}/submit")
     async def study_submit_quiz(workspace_id: str, quiz_id: str, request: Request, body: StudyQuizSubmitRequest):

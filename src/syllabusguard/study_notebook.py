@@ -302,6 +302,82 @@ def _extract_pdf(raw_bytes: bytes) -> tuple[str, int]:
 SUPPORTED_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 
 
+def _extract_docx(raw_bytes: bytes) -> tuple[str, int]:
+    """Zero-dependency Word/WPS (.docx) extractor supporting headings, tables, and Office Math (OMML)."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    except zipfile.BadZipFile:
+        raise ValueError("Invalid .docx file (not a valid Word archive).") from None
+
+    with zf:
+        if "word/document.xml" not in zf.namelist():
+            raise ValueError("Invalid .docx file (missing word/document.xml).")
+        infos = zf.infolist()
+        if len(infos) > MAX_PPTX_ENTRIES or sum(i.file_size for i in infos) > MAX_PPTX_UNCOMPRESSED:
+            raise ValueError("Word file exceeds archive size limits.")
+        try:
+            root = ET.fromstring(zf.read("word/document.xml"))
+        except ET.ParseError:
+            raise ValueError("Unable to parse Word document XML.") from None
+
+        body = next((e for e in root if e.tag.endswith("}body")), root)
+        blocks: list[str] = []
+
+        def _para_text(p_elem) -> str:
+            parts: list[str] = []
+            for elem in p_elem.iter():
+                tag = elem.tag.rsplit("}", 1)[-1]
+                if tag == "t" and elem.text:
+                    parts.append(elem.text)
+                elif tag == "tab":
+                    parts.append(" ")
+                elif tag == "br":
+                    parts.append("\n")
+            return "".join(parts).strip()
+
+        def _heading_prefix(p_elem) -> str:
+            for elem in p_elem.iter():
+                if elem.tag.endswith("}pStyle"):
+                    val = next((v for k, v in elem.attrib.items() if k.endswith("}val") or k == "val"), "")
+                    m = re.search(r"(?:Heading|标题|Title)\s*([1-3])?", val, re.IGNORECASE)
+                    if m:
+                        lvl = int(m.group(1) or 1)
+                        return "#" * max(1, min(3, lvl)) + " "
+            return ""
+
+        for child in body:
+            ctag = child.tag.rsplit("}", 1)[-1]
+            if ctag == "p":
+                txt = _para_text(child)
+                if txt:
+                    blocks.append(_heading_prefix(child) + txt)
+            elif ctag == "tbl":
+                rows_md: list[str] = []
+                for tr in child:
+                    if not tr.tag.endswith("}tr"):
+                        continue
+                    cells = []
+                    for tc in tr:
+                        if not tc.tag.endswith("}tc"):
+                            continue
+                        cell_parts = [_para_text(p) for p in tc if p.tag.endswith("}p")]
+                        cells.append(" ".join(x for x in cell_parts if x).replace("|", "\\|"))
+                    if any(cells):
+                        rows_md.append("| " + " | ".join(cells) + " |")
+                if rows_md:
+                    if len(rows_md) >= 2:
+                        ncols = max(1, rows_md[0].count("|") - 1)
+                        rows_md.insert(1, "| " + " | ".join(["---"] * ncols) + " |")
+                    blocks.append("\n".join(rows_md))
+
+        text = "\n\n".join(blocks).strip()
+        if not text:
+            raise ValueError("No readable text was found inside this .docx file.")
+        text = text[:MAX_MATERIAL_CHARS]
+        pages = max(1, (len(text) + 2499) // 2500)
+        return text, pages
+
+
 def _extract_image_material(filename: str, raw_bytes: bytes) -> tuple[str, int]:
     """Transcribe an uploaded photo (blackboard / handwritten notes / problem snapshot) locally into Markdown+LaTeX."""
     from . import local_latex
@@ -323,6 +399,8 @@ def extract_material_text(filename: str, raw_bytes: bytes) -> tuple[str, int]:
     lower = (filename or "").lower()
     if lower.endswith(".pptx"):
         return _extract_pptx(raw_bytes)
+    if lower.endswith(".docx"):
+        return _extract_docx(raw_bytes)
     if lower.endswith(".pdf"):
         return _extract_pdf(raw_bytes)
     if lower.endswith(SUPPORTED_IMAGE_EXTS):
@@ -340,7 +418,7 @@ def extract_material_text(filename: str, raw_bytes: bytes) -> tuple[str, int]:
         text = text[:MAX_MATERIAL_CHARS]
         pages = max(1, (len(text) + 2999) // 3000)
         return text, pages
-    raise ValueError("Supported file types: .pdf, .pptx, .md, .txt, .png, .jpg, .jpeg, .webp.")
+    raise ValueError("Supported file types: .pdf, .pptx, .docx, .md, .txt, .png, .jpg, .jpeg, .webp.")
 
 
 def decode_base64_file(encoded: str) -> bytes:
@@ -561,7 +639,7 @@ def expand_zip_archive(filename: str, raw_bytes: bytes) -> list[tuple[str, bytes
             if norm.startswith("__MACOSX/") or "/__MACOSX/" in norm or Path(norm).name.startswith("."):
                 continue
             lower = norm.lower()
-            if not lower.endswith((".pdf", ".pptx", ".md", ".markdown", ".txt", ".png", ".jpg", ".jpeg", ".webp", ".bmp")):
+            if not lower.endswith((".pdf", ".pptx", ".docx", ".md", ".markdown", ".txt", ".png", ".jpg", ".jpeg", ".webp", ".bmp")):
                 continue
             if info.file_size > MAX_MATERIAL_BYTES:
                 continue
@@ -995,9 +1073,14 @@ def run_study_chat(store, workspace_id: str, message: str, *, client=None,
 
     if client is not None:
         try:
-            llm_reply = client.chat(llm_messages, max_tokens=1400)
+            llm_reply = client.chat(llm_messages, max_tokens=1600)
             if llm_reply.content and llm_reply.content.strip():
-                reply_text = llm_reply.content.strip()
+                body_txt = llm_reply.content.strip()
+                reasoning_txt = (getattr(llm_reply, "reasoning", "") or "").strip()
+                if reasoning_txt and "<think>" not in body_txt:
+                    reply_text = f"<think>\n{reasoning_txt}\n</think>\n\n{body_txt}"
+                else:
+                    reply_text = body_txt
                 mode = "live"
                 model_name = llm_reply.model or client.model or "live-llm"
         except ProviderError as err:
@@ -1289,4 +1372,39 @@ def seed_sample_course(store, *, ui_language: str = "zh-CN") -> dict:
         correction_note="记住：任何需要估计统计量（均值/方差/PCA/特征选择）的步骤都必须在 train fold 内 fit。",
         status="open",
     )
+    return course
+
+
+def seed_cn_sample_course(store, *, preset_id: str = "math_analysis", ui_language: str = "zh-CN") -> dict:
+    """Create a realistic Chinese university sample course for the CN Domestic Edition."""
+    from . import editions
+
+    bundle = editions.cn_sample_course_bundle(preset_id)
+    first_text = bundle["materials"][0]["content_text"] if bundle["materials"] else bundle["title"]
+    course = store.create_workspace(
+        title=bundle["title"],
+        course_id=bundle.get("course_id"),
+        discipline="math_ds",
+        assessment_id="course",
+        assessment_type="homework",
+        syllabus_text=first_text[:800],
+        source_confirmed=True,
+        language_mode="bilingual_bridge",
+        ui_language=ui_language,
+    )
+    wid = course["workspace_id"]
+    for mat in bundle.get("materials", []):
+        store.add_material(
+            wid, kind=mat["kind"], title=mat["title"], filename=mat["filename"],
+            content_text=mat["content_text"],
+            topics=extract_topics(mat["content_text"], title=mat["title"]),
+            page_count=mat.get("page_count", 1),
+        )
+    for rec in bundle.get("records", []):
+        store.add_assessment_record(
+            wid, kind=rec["kind"], title=rec["title"], problem_ref=rec.get("problem_ref"),
+            score_text=rec.get("score_text"), topic=rec["topic"],
+            mistake_summary=rec["mistake_summary"], root_cause=rec.get("root_cause"),
+            correction_note=rec.get("correction_note"), status=rec.get("status", "open"),
+        )
     return course

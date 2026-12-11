@@ -314,11 +314,14 @@ def lab_parity(
 @app.command()
 def serve(host: str = typer.Option("127.0.0.1", help="Interface to bind."),
           port: int = typer.Option(8000, help="Port to listen on."),
+          edition: str = typer.Option("global", "--edition", "-e", envvar="SYLLABUSGUARD_EDITION",
+                                      help="Edition to serve: 'global' (International) or 'cn' (国内专门版)."),
           db_path: str = typer.Option(str(Path.home() / ".syllabusguard" / "workspaces.db"), "--db-path",
                                       envvar="SYLLABUSGUARD_DB_PATH", help="SQLite workspace database."),
           reload: bool = typer.Option(False, help="Restart on source changes.")):
     """Start the REST API and the web app."""
     import uvicorn
+    os.environ["SYLLABUSGUARD_EDITION"] = edition
     os.environ["SYLLABUSGUARD_DB_PATH"] = db_path
     uvicorn.run("syllabusguard.api:app", host=host, port=port, reload=reload)
 

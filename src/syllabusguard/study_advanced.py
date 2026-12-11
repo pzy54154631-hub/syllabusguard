@@ -24,10 +24,10 @@ MAX_CHAT_PHOTO_BYTES = 20 * 1024 * 1024
 
 
 def _extract_json_block(text: str) -> dict | None:
-    """Safely pull the first valid JSON object out of a model reply (handling ```json fences)."""
+    """Safely pull the first valid JSON object out of a model reply (handling <think> and ```json fences)."""
     if not text:
         return None
-    cleaned = text.strip()
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", text, flags=re.IGNORECASE).strip()
     fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, re.DOTALL)
     if fence:
         cleaned = fence.group(1)
@@ -289,45 +289,65 @@ def _offline_mock_questions(course: dict, materials: list[dict], weak_points: li
 
 def generate_mock_quiz(store, workspace_id: str, *, client=None, count: int = 5,
                        focus: str | None = None, difficulty: str = "medium",
-                       ui_language: str = "zh-CN") -> dict:
-    """Generate a tailored Mock Quiz grounded in uploaded materials + live Personal Profile weak points."""
+                       ui_language: str = "zh-CN", mistakes_only: bool = False) -> dict:
+    """Generate a tailored Mock Quiz grounded in uploaded materials + live Personal Profile weak points / due mistakes."""
     course = store.get_workspace(workspace_id)
     if course is None:
         raise LookupError("Course workspace not found.")
 
     profile = sync_personal_profile(store, workspace_id)
     materials = store.list_materials(workspace_id, include_text=True)
+    records = store.list_assessment_records(workspace_id)
+    due_records = [r for r in records if r.get("is_due")]
+    open_records = [r for r in records if r.get("status") != "mastered"]
+    drill_records = (due_records or open_records) if mistakes_only else []
+
     weak_points = (profile.get("weak_points") or []) if profile else []
+    if mistakes_only and drill_records:
+        weak_points = [
+            {"topic": r["topic"], "note": f"{r['mistake_summary']} (订正: {r.get('correction_note') or '无'})"}
+            for r in drill_records[:8]
+        ] + weak_points
     count = max(2, min(10, int(count)))
 
-    query = " ".join(filter(None, [focus, *(w["topic"] for w in weak_points[:4]), course["title"]]))
+    query = " ".join(filter(None, [focus, *(w["topic"] for w in weak_points[:5]), course["title"]]))
     chunks = study_notebook.retrieve_material_context(materials, query, top_k=6)
 
-    quiz_title = f"Mock 小测 · {focus.strip()}" if (focus and focus.strip()) else f"Mock 小测 #{len(store.list_mock_quizzes(workspace_id)) + 1}"
+    if mistakes_only:
+        quiz_title = f"🎯 错题变式重做卷 · {focus.strip()}" if (focus and focus.strip()) else f"🎯 错题变式重做卷 #{len(store.list_mock_quizzes(workspace_id)) + 1}"
+    else:
+        quiz_title = f"Mock 小测 · {focus.strip()}" if (focus and focus.strip()) else f"Mock 小测 #{len(store.list_mock_quizzes(workspace_id)) + 1}"
     generated_by = "offline"
     questions: list[dict] = []
 
     if client is not None and (chunks or weak_points or materials):
         zh = ui_language == "zh-CN" or study_notebook._has_cjk(course["title"]) or study_notebook._has_cjk(focus or "")
-        lang_hint = "Write all prompts, options, and explanations in crisp Simplified Chinese (preserving standard English math/technical notation)." if zh else "Write all prompts, options, and explanations in clear English."
+        lang_hint = "Write all prompts, options, and explanations in crisp Simplified Chinese (preserving standard English math/technical notation). Always wrap math in $...$ or $$...$$." if zh else "Write all prompts, options, and explanations in clear English. Always wrap math in $...$ or $$...$$."
         mat_ctx = "\n\n".join(
             f"[{c['title']} · {c.get('location') or c['kind']}]\n{c['excerpt'][:850]}"
             for c in chunks
         ) or "(No materials uploaded yet)"
         prof_ctx = format_profile_for_prompt(profile)
+        drill_block = ""
+        if mistakes_only and drill_records:
+            drill_lines = [
+                f"- [{r['title']} · {r['topic']}] 曾错：{r['mistake_summary']} | 错因：{r.get('root_cause') or '待总结'} | 订正：{r.get('correction_note') or '无'}"
+                for r in drill_records[:8]
+            ]
+            drill_block = "\n\n=== TARGETED MISTAKE DRILL (MUST GENERATE ISOMORPHIC VARIANTS OF THESE!) ===\n" + "\n".join(drill_lines)
 
         sys_prompt = (
             "You are a university professor designing a high-signal diagnostic Mock Quiz for this student.\n"
             f"{lang_hint}\n"
             f"Create exactly {count} questions at '{difficulty}' difficulty: roughly half multiple-choice ('mcq', 4 options labeled 'A. ...' through 'D. ...', single letter answer like 'B') and half concise conceptual/proof-sketch short-answer ('short').\n"
-            "Prioritize testing the student's weak points AND concrete theorems/problems from their uploaded course materials.\n"
-            "Return STRICT JSON ONLY with schema:\n"
+            + ("CRITICAL: Every question must be an isomorphic VARIANT targeting the student's open/due mistakes below so they prove mastery rather than rote memorization.\n" if mistakes_only and drill_records else "Prioritize testing the student's weak points AND concrete theorems/problems from their uploaded course materials.\n")
+            + "Return STRICT JSON ONLY with schema:\n"
             '{"title": "short quiz title", "questions": [{"id": "q1", "type": "mcq"|"short", "topic": "concise topic", "prompt": "question text", "options": ["A. ...", "B. ...", "C. ...", "D. ..."] (empty list for short), "answer": "A" or reference answer, "keywords": ["key1", "key2"], "explanation": "concise explanation & trap check", "source_ref": "uploaded file name or weak point", "points": 2}]}'
         )
         user_prompt = (
-            f"Course: {course['title']}\nFocus: {focus or 'Comprehensive weak-point & materials check'}\n\n"
+            f"Course: {course['title']}\nFocus: {focus or ('Targeted Mistake-Drill Variants' if mistakes_only else 'Comprehensive weak-point & materials check')}\n\n"
             f"=== UPLOADED COURSE MATERIALS ===\n{mat_ctx}\n\n"
-            f"{prof_ctx}"
+            f"{prof_ctx}{drill_block}"
         )
         try:
             reply = client.chat([
@@ -997,7 +1017,7 @@ def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw
             + (f"## 核心摘要\n{readable_summary}\n\n" if readable_summary else "")
             + f"## LaTeX 源码\n```latex\n{final_latex}\n```\n"
         )
-        saved_material = store.add_material(
+        saved_material = store.upsert_material_by_title(
             workspace_id, kind="teacher_notes",
             title=f"{stem_title} (LaTeX 校对版 p.{page_nums[0]}-{page_nums[-1]})" if len(page_nums) > 1 else f"{stem_title} (LaTeX 校对版 p.{page_nums[0]})",
             filename=f"{Path(filename).stem}_latex.tex",
@@ -1162,4 +1182,201 @@ def transcribe_chat_photos_to_latex(
         "filenames": filenames,
         "latency_ms": round(1000 * (monotonic() - started)),
         "course_references": ref_sources,
+    }
+
+
+# =========================================================================
+# 5. Scanned Textbook Chapter On-Demand Page OCR & Index Hydration
+# =========================================================================
+
+def hydrate_scanned_material_pages(
+    store,
+    workspace_id: str,
+    material_id: str,
+    *,
+    pages_spec: str = "",
+    ocr_mode: str = "auto",
+    vision_clients: list[tuple[str, object]] | None = None,
+    ui_language: str = "zh-CN",
+) -> dict:
+    """On-demand OCR of selected pages from a cached scanned PDF chapter -> permanently enrich SQLite index!"""
+    import pymupdf
+    from . import local_latex
+
+    mat = store.get_material(material_id)
+    if not mat or mat["workspace_id"] != workspace_id:
+        raise LookupError("Material not found.")
+    pdf_path = mat.get("source_pdf_path")
+    if not pdf_path or not Path(pdf_path).is_file():
+        raise ValueError("This material does not have a cached PDF file on disk.")
+
+    started = monotonic()
+    with pymupdf.open(pdf_path) as doc:
+        default_start = mat.get("page_start") or 1
+        default_end = min(doc.page_count, mat.get("page_end") or min(doc.page_count, default_start + 2))
+        eff_spec = (pages_spec or "").strip() or f"{default_start}-{min(default_end, default_start + 2)}"
+        picks = _parse_page_indices(eff_spec, doc.page_count, max_pages=10)
+        page_photos: list[dict] = []
+        for p_idx in picks:
+            pix = doc[p_idx].get_pixmap(dpi=145, alpha=False)
+            page_photos.append({
+                "filename": f"{mat['title'][:24]}_p{p_idx + 1}.png",
+                "raw_bytes": pix.tobytes("png"),
+                "page": p_idx + 1,
+            })
+
+    # Process in small batches of 3 pages so Vision APIs stay sharp and fast
+    blocks: list[str] = []
+    engines: list[str] = []
+    for i in range(0, len(page_photos), 3):
+        batch = page_photos[i:i + 3]
+        res = transcribe_chat_photos_to_latex(
+            store, workspace_id, batch,
+            ocr_mode=ocr_mode, vision_clients=vision_clients, ui_language=ui_language,
+        )
+        if res["engine"] not in engines:
+            engines.append(res["engine"])
+        p_label = f"p.{batch[0]['page']}" if len(batch) == 1 else f"p.{batch[0]['page']}-{batch[-1]['page']}"
+        blocks.append(f"## 正文 OCR 提取（{p_label} · {res['engine']}）\n\n{res['latex_markdown']}")
+
+    extracted = "\n\n".join(blocks).strip()
+    merged_text = ((mat.get("content_text") or "").rstrip() + "\n\n" + extracted).strip()[:study_notebook.MAX_MATERIAL_CHARS]
+    new_topics = study_notebook.extract_topics(merged_text, title=mat["title"])
+    updated_mat = store.update_material_content(workspace_id, material_id, content_text=merged_text, topics=new_topics)
+    sync_personal_profile(store, workspace_id)
+
+    return {
+        "material": updated_mat,
+        "pages_extracted": [p["page"] for p in page_photos],
+        "engine": " + ".join(engines),
+        "extracted_markdown": extracted,
+        "latency_ms": round(1000 * (monotonic() - started)),
+    }
+
+
+# =========================================================================
+# 6. Exam Countdown Sprint Planner + A4 Cheat Sheet Generator (期末冲刺)
+# =========================================================================
+
+def generate_exam_sprint_plan(
+    store,
+    workspace_id: str,
+    *,
+    exam_name: str = "期末考试",
+    days_left: int = 7,
+    daily_hours: int = 3,
+    client=None,
+    ui_language: str = "zh-CN",
+) -> dict:
+    """Generate a Day-by-Day exam countdown sprint schedule + high-yield A4 formula/pitfall Cheat Sheet."""
+    course = store.get_workspace(workspace_id)
+    if course is None:
+        raise LookupError("Course workspace not found.")
+
+    days_left = max(1, min(60, int(days_left or 7)))
+    daily_hours = max(1, min(14, int(daily_hours or 3)))
+    clean_exam = (exam_name or "期末考试").strip()[:80]
+    materials = store.list_materials(workspace_id, include_text=True)
+    records = store.list_assessment_records(workspace_id)
+    profile = sync_personal_profile(store, workspace_id)
+    qa_turns = [t for t in store.list_study_qa(workspace_id, limit=40) if t["role"] == "user"]
+
+    due_records = [r for r in records if r.get("is_due")]
+    open_records = [r for r in records if r.get("status") != "mastered"]
+    weak_points = [w for w in (profile.get("weak_points") or []) if w.get("status") != "mastered"]
+
+    generated_by = "offline"
+    sprint_md = ""
+    zh = ui_language == "zh-CN" or study_notebook._has_cjk(course["title"] + clean_exam)
+
+    if client is not None:
+        mat_list = "\n".join(
+            f"- [{m['kind']}] {m['title']} ({m['page_count']}p): {(m.get('content_text') or '')[:320].replace(chr(10), ' ')}"
+            for m in materials[:18]
+        ) or "- 暂无上传资料"
+        mistake_list = "\n".join(
+            f"- [{r['ebbinghaus_stage']}] {r['title']} · {r['topic']}: {r['mistake_summary']} | 订正: {r.get('correction_note') or '待补'}"
+            for r in (due_records + [x for x in open_records if x not in due_records])[:12]
+        ) or "- 暂无未攻克错题"
+        wp_list = "\n".join(f"- {w['topic']} ({w.get('severity', 'medium')}): {w.get('note', '')}" for w in weak_points[:10]) or "- 无"
+
+        sys_prompt = (
+            "You are a top Chinese university academic coach creating a high-impact Exam Countdown Sprint Plan & A4 Printable Cheat Sheet.\n"
+            "Use crisp Simplified Chinese (with standard math notation wrapped in `$...$` and `$$...$$` so both KaTeX and XeLaTeX A4 PDF compile cleanly).\n"
+            "Output clean Markdown with these exact 4 sections:\n"
+            f"# {course['title']} · {clean_exam} {days_left} 天冲刺计划与考前 A4 速背卡\n"
+            "## 1. 冲刺诊断与提分优先级（按高频必考 + 当前错题/薄弱点排序）\n"
+            f"## 2. 未来 {days_left} 天每日冲刺排期表（每天 {daily_hours} 小时，具体到章节、题型与艾宾浩斯错题复盘）\n"
+            "## 3. 考前 A4 核心公式与定理速背卡（可直接打印 A4 PDF）\n"
+            "## 4. 考场防丢分避坑清单（基于该生真实作业/考试错题提炼）\n"
+        ) if zh else (
+            "Create a concrete Day-by-Day Exam Countdown Sprint Plan & Printable A4 Formula Cheat Sheet in clean Markdown + LaTeX ($...$ / $$...$$)."
+        )
+        user_prompt = (
+            f"课程：{course['title']} | 目标考试：{clean_exam} | 倒计时：{days_left} 天 | 每日投入：{daily_hours} 小时\n\n"
+            f"=== 已上传课程资料与章节 ({len(materials)} 份) ===\n{mat_list}\n\n"
+            f"=== 未攻克与今日到期错题 ({len(open_records)} 条，今日到期 {len(due_records)} 条) ===\n{mistake_list}\n\n"
+            f"=== 个人学习档案薄弱点 ===\n{wp_list}"
+        )
+        try:
+            reply = client.chat([
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_prompt},
+            ], max_tokens=2600)
+            if reply.content and reply.content.strip():
+                sprint_md = re.sub(r"<think>[\s\S]*?</think>\s*", "", reply.content, flags=re.IGNORECASE).strip()
+                generated_by = reply.model or client.model or "live-llm"
+        except Exception:
+            pass
+
+    if not sprint_md:
+        # High-signal deterministic offline sprint plan & cheat sheet (works 100% offline!)
+        mat_titles = [m["title"] for m in materials]
+        plan_days = min(days_left, 14)
+        chunks_per_day = max(1, (len(mat_titles) + plan_days - 1) // plan_days) if mat_titles else 1
+        lines = [
+            f"# {course['title']} · {clean_exam} {days_left} 天冲刺计划与考前 A4 速背卡",
+            f"> 每日投入 **{daily_hours} 小时** · 已整合 **{len(materials)}** 份资料、**{len(open_records)}** 条待攻克错题（其中今日到期 **{len(due_records)}** 条）",
+            "",
+            "## 1. 提分优先级诊断",
+            f"- **第一优先（今日必清错题与高危薄弱点）**：{'、'.join(w['topic'] for w in weak_points[:5]) if weak_points else '暂无显式错题，优先做 1 套 Mock 摸底定位薄弱点'}",
+            f"- **第二优先（核心教材与老师讲义）**：共 {len(materials)} 份已索引材料，建议先攻克老师 Note 与高频章节。",
+            "",
+            f"## 2. 未来 {days_left} 天冲刺排期（每日 {daily_hours} 小时）",
+        ]
+        for d in range(1, plan_days + 1):
+            if d == plan_days and days_left >= 2:
+                lines.append(f"- **Day {d}（考前模拟与速背卡过关）**：限时完成 1 套全真 Mock 小测 → 只看第 3/4 节速背卡与错题避坑清单，不再啃新难题。")
+            else:
+                slice_mats = mat_titles[(d - 1) * chunks_per_day: d * chunks_per_day]
+                mat_desc = "、".join(slice_mats[:3]) if slice_mats else "核心概念与典型例题梳理"
+                mistake_slot = (
+                    f" + 艾宾浩斯复盘错题「{open_records[(d - 1) % len(open_records)]['topic']}」"
+                    if open_records else " + 做 3 题 Mock 小测检验掌握度"
+                )
+                lines.append(f"- **Day {d}（{daily_hours}h）**：精读与推演《{mat_desc}》{mistake_slot}。")
+        lines.extend(["", "## 3. 考前 A4 核心定理与高频主题速背卡"])
+        for m in materials[:8]:
+            t_list = " · ".join((m.get("topics") or [m["title"]])[:4])
+            lines.append(f"- **{m['title']}**：{t_list}")
+        lines.extend(["", "## 4. 考场防丢分避坑清单（个人专属）"])
+        if open_records:
+            for r in open_records[:8]:
+                lines.append(f"- **【{r['topic']}】** 易错点：{r['mistake_summary']} → **避坑**：{r.get('correction_note') or '动笔前先核对定理前提与边界条件。'}")
+        else:
+            lines.append("- 动笔前先逐条核对定理成立条件（闭区间连续、开区间可导、独立性/非零分母等），证明题写满“必要性 + 充分性”两步。")
+        sprint_md = "\n".join(lines)
+
+    note_title = f"🔥 {clean_exam} {days_left}天冲刺与速背卡"
+    saved_note = store.save_course_note(
+        workspace_id, title=note_title, markdown=sprint_md, focus=clean_exam,
+        sources_count=len(materials), mistakes_count=len(open_records),
+        questions_count=len(qa_turns), generated_by=generated_by,
+    )
+    return {
+        "note": saved_note,
+        "days_left": days_left,
+        "daily_hours": daily_hours,
+        "due_mistakes_count": len(due_records),
+        "generated_by": generated_by,
     }

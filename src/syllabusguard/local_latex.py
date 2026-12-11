@@ -825,3 +825,137 @@ def compile_latex_locally(latex_source: str) -> dict:
     if pdflatex_path:
         return _run_once("pdflatex", pdflatex_path, _strip_non_ascii_for_pdflatex(src), timeout_s=20)
     return _run_once("xelatex", xelatex_path, src, timeout_s=25)
+
+
+def markdown_to_latex_document(title: str, markdown_text: str) -> str:
+    """Convert Markdown + LaTeX math (study notes, cheat sheets, mistake books) into clean A4 compilable LaTeX."""
+    raw = (markdown_text or "").replace("\r\n", "\n").strip()
+    # Strip <think>...</think> blocks before printing study guides
+    raw = re.sub(r"<think>[\s\S]*?</think>\s*", "", raw, flags=re.IGNORECASE)
+    # Remove emojis that standard SimSun/Computer Modern fonts don't cover cleanly
+    raw = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]+", "", raw)
+
+    # Protect display math blocks and inline math before escaping prose TeX specials
+    math_blocks: list[tuple[bool, str]] = []
+
+    def _stash_display(m):
+        idx = len(math_blocks)
+        math_blocks.append((True, m.group(1).strip()))
+        return f"\n@@DMATH_{idx}@@\n"
+
+    def _stash_inline(m):
+        idx = len(math_blocks)
+        math_blocks.append((False, m.group(1).strip()))
+        return f"@@IMATH_{idx}@@"
+
+    s = re.sub(r"\$\$([\s\S]+?)\$\$", _stash_display, raw)
+    s = re.sub(r"\\\[([\s\S]+?)\\\]", _stash_display, s)
+    s = re.sub(r"\\\(([\s\S]+?)\\\)", _stash_inline, s)
+    s = re.sub(r"(?<!\\)\$(?!\$)((?:\\\$|[^$\n])+?)(?<!\\)\$", _stash_inline, s)
+    # Strip fenced code blocks to verbatim-safe escaped paragraphs
+    s = re.sub(r"```[a-zA-Z0-9_-]*\n([\s\S]*?)```", lambda m: "\n" + m.group(1).strip() + "\n", s)
+
+    def _esc_prose(line: str) -> str:
+        # Handle inline bold/code while escaping LaTeX specials outside math placeholders
+        parts = re.split(r"(@@IMATH_\d+@@)", line)
+        out: list[str] = []
+        for p in parts:
+            im = re.fullmatch(r"@@IMATH_(\d+)@@", p)
+            if im:
+                out.append(f"${math_blocks[int(im.group(1))][1]}$")
+                continue
+            # Preserve **bold** and `code` via temporary sentinels
+            bolds: list[str] = []
+            def _b(m):
+                i = len(bolds)
+                bolds.append(m.group(1))
+                return f"@@BOLD_{i}@@"
+            seg = re.sub(r"\*\*([^*\n]+)\*\*", _b, p)
+            seg = re.sub(r"`([^`\n]+)`", r"\1", seg)
+            seg = _escape_latex_text(seg)
+            for i, bv in enumerate(bolds):
+                seg = seg.replace(f"@@BOLD\\_{i}@@", f"\\textbf{{{_escape_latex_text(bv)}}}")
+            out.append(seg)
+        return "".join(out)
+
+    body_lines: list[str] = []
+    in_ul = False
+
+    def _close_ul():
+        nonlocal in_ul
+        if in_ul:
+            body_lines.append(r"\end{itemize}")
+            in_ul = False
+
+    for raw_line in s.splitlines():
+        ln = raw_line.strip()
+        if not ln:
+            _close_ul()
+            body_lines.append("")
+            continue
+        dm = re.fullmatch(r"@@DMATH_(\d+)@@", ln)
+        if dm:
+            _close_ul()
+            tex_expr = math_blocks[int(dm.group(1))][1]
+            body_lines.append(f"\\[\n{tex_expr}\n\\]")
+            continue
+        if ln.startswith("### "):
+            _close_ul()
+            body_lines.append(f"\\subsubsection*{{{_esc_prose(ln[4:].strip())}}}")
+        elif ln.startswith("## "):
+            _close_ul()
+            body_lines.append(f"\\subsection*{{{_esc_prose(ln[3:].strip())}}}")
+        elif ln.startswith("# "):
+            _close_ul()
+            body_lines.append(f"\\section*{{{_esc_prose(ln[2:].strip())}}}")
+        elif ln.startswith("> "):
+            _close_ul()
+            body_lines.append(f"\\begin{{quote}}{_esc_prose(ln[2:].strip())}\\end{{quote}}")
+        elif re.match(r"^[-*•]\s+", ln):
+            if not in_ul:
+                body_lines.append(r"\begin{itemize}")
+                in_ul = True
+            body_lines.append(r"  \item " + _esc_prose(re.sub(r"^[-*•]\s+", "", ln)))
+        elif re.match(r"^\d+\.\s+", ln):
+            _close_ul()
+            body_lines.append(_esc_prose(ln) + "\n")
+        elif ln.startswith("|") and ln.endswith("|"):
+            # Compact clean line for markdown table rows
+            if re.fullmatch(r"[\|\s:-]+", ln):
+                continue
+            _close_ul()
+            cells = [c.strip() for c in ln.strip("|").split("|")]
+            body_lines.append("\\noindent " + " \\quad|\\quad ".join(_esc_prose(c) for c in cells if c) + r" \\")
+        else:
+            _close_ul()
+            body_lines.append(_esc_prose(ln) + "\n")
+    _close_ul()
+
+    clean_title = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]+", "", title or "Course Study Sheet").strip()
+    has_cjk = _has_substantial_cjk(clean_title + "\n" + raw)
+    preamble = [
+        r"\documentclass[10.5pt,a4paper]{article}",
+        r"\usepackage{amsmath, amssymb, amsthm}",
+        r"\usepackage[margin=1.8cm]{geometry}",
+    ]
+    if has_cjk:
+        preamble.append(r"\usepackage{xeCJK}")
+        preamble.append(f"\\setCJKmainfont{{{_default_cjk_font()}}}")
+    preamble.extend([
+        f"\\title{{{_escape_latex_text(clean_title)}}}",
+        r"\date{}",
+        r"\begin{document}",
+        r"\maketitle",
+        "",
+        "\n".join(body_lines),
+        "",
+        r"\end{document}",
+    ])
+    return "\n".join(preamble)
+
+
+def export_markdown_to_pdf(title: str, markdown_text: str) -> dict:
+    """One-click export of Chinese+Math study notes / sprint cheat sheet / mistake book to printable A4 PDF."""
+    tex = markdown_to_latex_document(title, markdown_text)
+    res = compile_latex_locally(tex)
+    return {**res, "latex": tex}

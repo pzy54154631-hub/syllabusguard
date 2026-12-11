@@ -1,0 +1,29 @@
+# 学脉 · SyllabusGuard 国内专门版 一键 Docker 部署（默认国内端口 8002）
+# 用法：
+#   cp .env.cn.example .env.cn   # 可选：填入 DeepSeek / 通义千问 / 智谱(免费) / 豆包 / 硅基流动 Key
+#   docker compose -f docker-compose.cn.yml up -d --build
+services:
+  syllabusguard-cn:
+    build:
+      context: .
+      dockerfile: Dockerfile.cn
+    image: syllabusguard-cn:latest
+    container_name: syllabusguard-cn
+    restart: unless-stopped
+    ports:
+      - "${CN_PORT:-8002}:8000"
+    env_file:
+      - path: .env.cn
+        required: false
+    environment:
+      SYLLABUSGUARD_EDITION: cn
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      SYLLABUSGUARD_DB_PATH: /data/workspaces_cn.sqlite3
+      SYLLABUSGUARD_LEDGER_PATH: /data/ledger.sqlite3
+    volumes:
+      - syllabusguard_cn_data:/data
+
+volumes:
+  syllabusguard_cn_data:

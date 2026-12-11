@@ -34,8 +34,8 @@
       kindHomework: "作业/实验",
       kindExam: "考试/真题",
       autoSplitLabel: "自动拆分大文档 / 作业合集（如 HW1-2 拆开、长教材按章拆分）",
-      dropTitle: "拖入一大堆文件 / 照片 / 文件夹 / ZIP（最大 250 MB）",
-      dropHint: "支持 .pdf (1200页/扫描版书签按章拆) / .pptx / .md / .txt / .zip / 照片(.png/.jpg/.webp 自动 OCR 转 LaTeX)",
+      dropTitle: "拖入一大堆文件 / Word / 照片 / 文件夹 / ZIP（最大 250 MB）",
+      dropHint: "支持 .pdf (1200页/扫描版书签按章拆) / .docx (Word/WPS) / .pptx / .md / .txt / .zip / 照片(.png/.jpg/.webp 自动转 LaTeX)",
       pasteToggle: "或直接粘贴讲义 / 大纲文字",
       pasteTitlePh: "资料标题（如：第3周老师讲义）",
       pasteBodyPh: "粘贴大纲、教材段落或老师笔记内容…",
@@ -145,8 +145,8 @@
       kindHomework: "Homework / Lab",
       kindExam: "Exam / Quiz",
       autoSplitLabel: "Auto-split multi-chapter docs & combined HW packs (e.g., HW1–2)",
-      dropTitle: "Drop files / photos / folder / .zip (up to 250 MB)",
-      dropHint: "Supports .pdf (1200p incl. bookmarked scans) / .pptx / .md / .txt / .zip / photos (.png/.jpg/.webp auto-OCR to LaTeX)",
+      dropTitle: "Drop files / Word / photos / folder / .zip (up to 250 MB)",
+      dropHint: "Supports .pdf (1200p incl. bookmarked scans) / .docx / .pptx / .md / .txt / .zip / photos (.png/.jpg/.webp auto-OCR to LaTeX)",
       pasteToggle: "Or paste lecture notes / syllabus text",
       pasteTitlePh: "Material title (e.g., Week 3 Lecture Notes)",
       pasteBodyPh: "Paste syllabus, textbook excerpt, or teacher notes…",
@@ -281,6 +281,7 @@
     busyCompile: false,
     busyQuiz: false,
     busyHw: false,
+    edition: null, // { id: "cn"|"global", brand_name, brand_short, brand_mark, tagline, hide_legacy_policy_ui, sample_presets }
     providers: [],
     localLatex: null,
     customVault: {}, // provider_id -> { base_url, model, api_key }
@@ -294,6 +295,9 @@
     chatDraft: "",
     chatLatexPreview: null,
     busyNote: false,
+    busySprint: false,
+    busyNotePdf: false,
+    notePdfExport: null, // { noteId, ok, compiler, latency_ms, pdf_bytes_len, url, log_excerpt }
     busyUpload: false,
   };
 
@@ -599,6 +603,17 @@
       return `\n@@SW_BLOCK_${idx}@@\n`;
     };
 
+    // 0. Render DeepSeek-R1 / reasoning model <think>...</think> blocks as collapsible KaTeX accordions!
+    src = src.replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => {
+      const thought = inner.trim();
+      if (!thought) return "";
+      const box = el("details", { class: "sw-think-box" },
+        el("summary", { text: state.lang === "zh-CN" ? "🧠 模型深度思考过程（点击展开推理链）" : "🧠 Model Reasoning Process (click to expand)" }),
+        renderMarkdown(thought),
+      );
+      return stash(box);
+    });
+
     // 1. Stash fenced code blocks first (never parse math inside code fences)
     src = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
       return stash(el("pre", { class: "sw-code-block", "data-lang": lang || "", text: code.replace(/\n$/, "") }));
@@ -899,14 +914,41 @@
   const taglineEl = document.querySelector(".tagline");
   const originalTagline = taglineEl ? taglineEl.textContent : "";
 
+  const brandTitleEl = document.querySelector(".brand h1");
+  const brandMarkEl = document.querySelector(".brand-mark");
+
+  function applyEditionBranding() {
+    const ed = state.edition;
+    if (!ed) return;
+    if (ed.id === "cn") {
+      state.lang = "zh-CN";
+      state.viewMode = "study";
+      document.title = ed.brand_name;
+      if (brandMarkEl) brandMarkEl.textContent = ed.brand_mark || "学";
+      if (brandTitleEl) {
+        brandTitleEl.replaceChildren(
+          document.createTextNode("学脉 · SyllabusGuard"),
+          el("span", { class: "sw-edition-badge", id: "sw-edition-badge", text: "🇨🇳 国内专门版" }),
+        );
+      }
+      if (taglineEl) taglineEl.textContent = ed.tagline;
+      const zhRadio = document.querySelector('input[name="ui-language"][value="zh-CN"]');
+      if (zhRadio) zhRadio.checked = true;
+    } else if (brandTitleEl && !document.getElementById("sw-edition-badge")) {
+      brandTitleEl.append(el("span", { class: "sw-edition-badge", id: "sw-edition-badge", text: "🌐 Global" }));
+    }
+  }
+
   function applyViewMode() {
+    const isCn = Boolean(state.edition && state.edition.hide_legacy_policy_ui);
+    if (isCn) state.viewMode = "study";
     const studyOn = state.viewMode === "study";
     workbenchMount.hidden = !studyOn;
     if (legacyLayout) legacyLayout.hidden = studyOn;
-    if (legacySupportBar) legacySupportBar.hidden = studyOn;
+    if (legacySupportBar) legacySupportBar.hidden = studyOn || isCn;
     if (legacyFooter) legacyFooter.hidden = studyOn;
     if (taglineEl) {
-      taglineEl.textContent = studyOn ? T("tagline") : originalTagline;
+      taglineEl.textContent = studyOn ? ((isCn && state.edition.tagline) || T("tagline")) : originalTagline;
     }
     try { localStorage.setItem(VIEW_KEY, state.viewMode); } catch { /* ignore */ }
   }
@@ -991,9 +1033,10 @@
       });
       for (const v of allVendors) {
         const ready = choices.some(c => c.provider_id === v.id);
+        const regionTag = (state.edition && state.edition.id === "cn" && v.region === "cn") ? " [国内直连]" : "";
         vendorSel.append(el("option", {
           value: v.id,
-          text: `${ready ? "✓ " : "○ "}${v.label}`,
+          text: `${ready ? "✓ " : "○ "}${v.label}${regionTag}`,
           selected: activeVendorId === v.id,
         }));
       }
@@ -1041,18 +1084,20 @@
       );
     }
 
-    const toggleBtn = el("button", {
-      class: studyOn ? "sw-btn ghost small" : "sw-btn primary small",
-      type: "button",
-      id: "sw-view-toggle",
-      text: studyOn ? T("legacyToggle") : T("studyToggle"),
-      onclick: () => {
-        state.viewMode = studyOn ? "legacy" : "study";
-        applyViewMode();
-        renderAll();
-      },
-    });
-    rightControls.append(toggleBtn);
+    if (!(state.edition && state.edition.hide_legacy_policy_ui)) {
+      const toggleBtn = el("button", {
+        class: studyOn ? "sw-btn ghost small" : "sw-btn primary small",
+        type: "button",
+        id: "sw-view-toggle",
+        text: studyOn ? T("legacyToggle") : T("studyToggle"),
+        onclick: () => {
+          state.viewMode = studyOn ? "legacy" : "study";
+          applyViewMode();
+          renderAll();
+        },
+      });
+      rightControls.append(toggleBtn);
+    }
 
     modebarMount.replaceChildren(leftControls, rightControls);
   }
@@ -1286,17 +1331,20 @@
   async function openMaterialPreview(materialId) {
     try {
       const data = await api(`/api/study/courses/${state.activeId}/materials/${materialId}`);
-      const mat = data.material;
-      const content = mat.content_text || "";
+      let mat = data.material;
+      let content = mat.content_text || "";
       // Check if this saved material embeds a full LaTeX document (e.g., LaTeX 校对版)
-      const texFence = content.match(/```(?:latex|tex)\n([\s\S]*?)```/i);
-      const hasFullTex = Boolean(texFence || content.includes("\\begin{document}"));
-      const extractedTex = texFence ? texFence[1].trim() : (content.includes("\\begin{document}") ? content : "");
+      let texFence = content.match(/```(?:latex|tex)\n([\s\S]*?)```/i);
+      let hasFullTex = Boolean(texFence || content.includes("\\begin{document}"));
+      let extractedTex = texFence ? texFence[1].trim() : (content.includes("\\begin{document}") ? content : "");
       let viewMode = "rendered"; // "rendered" | "raw"
-      const bodySlot = el("div", { style: "max-height:62vh;overflow:auto;margin-top:0.5rem;" });
+      const bodySlot = el("div", { style: "max-height:58vh;overflow:auto;margin-top:0.5rem;" });
       const compileSlot = el("div");
 
       function renderModalBody() {
+        texFence = content.match(/```(?:latex|tex)\n([\s\S]*?)```/i);
+        hasFullTex = Boolean(texFence || content.includes("\\begin{document}"));
+        extractedTex = texFence ? texFence[1].trim() : (content.includes("\\begin{document}") ? content : "");
         bodySlot.replaceChildren();
         if (viewMode === "raw") {
           bodySlot.append(el("pre", {
@@ -1366,6 +1414,54 @@
         toolRow.append(compBtn);
       }
 
+      // Scanned textbook chapter on-demand page OCR & permanent SQLite index hydration bar!
+      let ocrBar = null;
+      if (mat.has_source_pdf && /\.pdf$/i.test(mat.filename || "")) {
+        const pStart = mat.page_start || 1;
+        const pEnd = mat.page_end || pStart;
+        const defaultSpan = pStart === pEnd ? String(pStart) : `${pStart}-${Math.min(pEnd, pStart + 2)}`;
+        const pIn = el("input", {
+          class: "sw-input", id: "sw-mat-ocr-pages", style: "width:110px;padding:0.28rem 0.5rem;font-size:0.8rem;",
+          value: defaultSpan, placeholder: `如 ${defaultSpan}`,
+        });
+        const modeSel = el("select", { class: "sw-select", id: "sw-mat-ocr-mode", style: "width:auto;padding:0.28rem 0.5rem;font-size:0.8rem;" },
+          el("option", { value: "auto", text: "⚡ 自动(视觉+本地OCR)" }),
+          el("option", { value: "local", text: "🖥️ 本地 CPU OCR" }),
+        );
+        const ocrBtn = el("button", {
+          class: "sw-btn small primary", type: "button", id: "sw-mat-ocr-run", text: "🔍 提取本节原文与公式并入库",
+          onclick: async () => {
+            ocrBtn.disabled = true;
+            ocrBtn.textContent = "正在提取页码原文并转 LaTeX…";
+            compileSlot.replaceChildren(el("p", { class: "sw-status", text: "正在按页提取扫描教材原文并转为 KaTeX 索引…" }));
+            try {
+              const ores = await api(`/api/study/courses/${state.activeId}/materials/${materialId}/ocr-pages`, {
+                body: { pages: pIn.value.trim(), ocr_mode: modeSel.value, ui_language: state.lang },
+              });
+              ocrBtn.disabled = false;
+              ocrBtn.textContent = "🔍 继续提取其他页";
+              mat = ores.material;
+              content = mat.content_text || "";
+              renderModalBody();
+              compileSlot.replaceChildren(el("div", { class: "sw-feedback-banner", style: "margin-top:0.45rem;" },
+                el("strong", { text: `✅ 已提取 p.${(ores.pages_extracted || []).join(",")} 原文与公式（${ores.engine} · ${(ores.latency_ms / 1000).toFixed(1)}s），已永久写入本章索引，对话与出题现在可直接引用！` }),
+              ));
+              if (ores.snapshot) await refreshCourses(state.activeId, ores.snapshot);
+            } catch (err) {
+              ocrBtn.disabled = false;
+              ocrBtn.textContent = "🔍 提取本节原文与公式并入库";
+              compileSlot.replaceChildren(el("p", { class: "sw-status err", text: err.message }));
+            }
+          },
+        });
+        ocrBar = el("div", {
+          style: "display:flex;flex-wrap:wrap;align-items:center;gap:0.4rem;margin-top:0.5rem;padding:0.5rem 0.7rem;border-radius:8px;background:var(--surface-sunken);border:1px solid var(--rule);font-size:0.8rem;",
+        },
+          el("strong", { text: `📖 扫描教材即点即读（本章 p.${pStart}-${pEnd}）：` }),
+          pIn, modeSel, ocrBtn,
+        );
+      }
+
       renderModalBody();
       const dlg = el("dialog", { class: "modal", style: "max-width:min(920px,94vw);" },
         el("div", { class: "modal-head" },
@@ -1373,6 +1469,7 @@
           el("button", { class: "sw-btn small", type: "button", text: "✕", onclick: () => { dlg.close(); dlg.remove(); } }),
         ),
         toolRow,
+        ocrBar,
         compileSlot,
         bodySlot,
       );
@@ -1383,9 +1480,11 @@
     }
   }
 
-  async function handleSeedSample() {
+  async function handleSeedSample(presetId) {
     try {
-      const snap = await api(`/api/study/courses/sample?ui_language=${encodeURIComponent(state.lang)}`, { method: "POST" });
+      const q = new URLSearchParams({ ui_language: state.lang });
+      if (typeof presetId === "string" && presetId) q.set("preset", presetId);
+      const snap = await api(`/api/study/courses/sample?${q.toString()}`, { method: "POST" });
       await refreshCourses(snap.course.workspace_id, snap);
     } catch (err) {
       alert(err.message);
@@ -1505,7 +1604,7 @@
       type: "file",
       id: "sw-file-input",
       multiple: true,
-      accept: ".pdf,.pptx,.md,.markdown,.txt,.zip,.png,.jpg,.jpeg,.webp,.bmp",
+      accept: ".pdf,.pptx,.docx,.md,.markdown,.txt,.zip,.png,.jpg,.jpeg,.webp,.bmp",
       style: "display:none",
       onchange: async (e) => {
         const files = e.target.files ? Array.from(e.target.files) : [];
@@ -2222,6 +2321,91 @@
     const body = el("div", { class: "sw-card-body" });
     const pre = state.prefillMistake || {};
     state.prefillMistake = null;
+    const dueRecs = (snap.records || []).filter(r => r.is_due);
+    const openRecs = (snap.records || []).filter(r => r.status !== "mastered");
+    const recExportSlot = el("div");
+
+    if (openRecs.length) {
+      const drillBtn = el("button", {
+        class: "sw-btn small primary", type: "button", id: "sw-rec-drill-quiz",
+        text: "🎯 针对错题生成变式小测",
+        onclick: async () => {
+          state.activeTab = "quiz";
+          state.busyQuiz = true;
+          state.lastQuizFeedback = null;
+          renderWorkbench();
+          try {
+            const res = await api(`/api/study/courses/${state.activeId}/quizzes/generate`, {
+              body: { count: Math.min(5, Math.max(3, openRecs.length)), difficulty: "medium", mistakes_only: true, ui_language: state.lang, ...selectedModelFields() },
+            });
+            state.busyQuiz = false;
+            state.activeQuizId = res.quiz.quiz_id;
+            state.quizAnswers = {};
+            await refreshCourses(state.activeId, res.snapshot);
+          } catch (err) {
+            state.busyQuiz = false;
+            renderWorkbench();
+            const st = document.getElementById("sw-quiz-status");
+            if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+          }
+        },
+      });
+      const exportMistakePdfBtn = (state.localLatex && state.localLatex.tex_compiler_available) ? el("button", {
+        class: "sw-btn small", type: "button", id: "sw-rec-export-pdf", text: "🖨️ 导出错题本 A4 PDF",
+        onclick: async () => {
+          exportMistakePdfBtn.disabled = true;
+          exportMistakePdfBtn.textContent = "编译 A4 错题本中…";
+          try {
+            const mdLines = [`# ${snap.course.title} · 个人错题复盘本`, `> 未攻克/复盘中 ${openRecs.length} 条（今日艾宾浩斯到期 ${dueRecs.length} 条）`, ""];
+            for (let i = 0; i < openRecs.length; i++) {
+              const r = openRecs[i];
+              mdLines.push(`## ${i + 1}. ${r.title}${r.problem_ref ? " " + r.problem_ref : ""} · ${r.topic}`);
+              mdLines.push(`- **艾宾浩斯状态**：${r.ebbinghaus_stage || r.status}`);
+              mdLines.push(`- **错题详情**：${r.mistake_summary}`);
+              if (r.root_cause) mdLines.push(`- **错因分析**：${r.root_cause}`);
+              if (r.correction_note) mdLines.push(`- **订正与避坑**：${r.correction_note}`);
+              mdLines.push("");
+            }
+            const cres = await api(`/api/study/courses/${state.activeId}/export/pdf`, {
+              body: { title: `${snap.course.title} 个人错题复盘本`, markdown: mdLines.join("\n") },
+            });
+            exportMistakePdfBtn.disabled = false;
+            exportMistakePdfBtn.textContent = "🖨️ 导出错题本 A4 PDF";
+            if (cres.ok && cres.pdf_base64) {
+              const bin = atob(cres.pdf_base64);
+              const arr = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+              const url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
+              recExportSlot.replaceChildren(
+                el("div", { class: "sw-feedback-banner", style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;" },
+                  el("strong", { text: `✅ A4 错题本 PDF 编译成功！（${cres.compiler} · ${(cres.pdf_bytes_len / 1024).toFixed(1)} KB · ${(cres.latency_ms / 1000).toFixed(1)}s）` }),
+                  el("div", { style: "display:flex;gap:0.35rem;" },
+                    el("a", { class: "sw-btn small", href: url, target: "_blank", rel: "noopener", text: "↗ 预览 PDF" }),
+                    el("a", { class: "sw-btn small primary", href: url, download: `${snap.course.title}_错题本A4.pdf`, text: "📥 下载 A4 PDF" }),
+                  ),
+                ),
+              );
+            } else {
+              recExportSlot.replaceChildren(el("p", { class: "sw-status err", text: cres.log_excerpt || "编译失败" }));
+            }
+          } catch (err) {
+            exportMistakePdfBtn.disabled = false;
+            exportMistakePdfBtn.textContent = "🖨️ 导出错题本 A4 PDF";
+            recExportSlot.replaceChildren(el("p", { class: "sw-status err", text: err.message }));
+          }
+        },
+      }) : null;
+      body.append(
+        el("div", { class: "sw-due-banner", id: "sw-ebbinghaus-banner" },
+          el("span", {},
+            el("strong", { text: `🔔 艾宾浩斯记忆曲线：今日到期复盘 ${dueRecs.length} 题` }),
+            `（共 ${openRecs.length} 题未完全攻克，建议 1/3/7/14 天规律过关）`,
+          ),
+          el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;" }, drillBtn, exportMistakePdfBtn),
+        ),
+        recExportSlot,
+      );
+    }
 
     const kindSel = el("select", { class: "sw-select", id: "sw-rec-kind" },
       el("option", { value: "homework", text: T("recKindHw") }),
@@ -2320,13 +2504,30 @@
               r.score_text ? el("span", { class: "sw-tag muted", text: r.score_text }) : null,
               el("span", { class: "sw-tag muted", text: r.topic }),
             ),
-            el("span", { class: `sw-tag ${r.status}`, text: statusLabel(r.status) }),
+            el("div", { style: "display:flex;flex-wrap:wrap;gap:0.3rem;align-items:center;" },
+              r.ebbinghaus_stage ? el("span", { class: "sw-tag " + (r.is_due ? "open" : "muted"), text: (r.is_due ? "🔔 " : "") + r.ebbinghaus_stage }) : null,
+              el("span", { class: `sw-tag ${r.status}`, text: statusLabel(r.status) }),
+            ),
           ),
           el("p", { style: "margin:0.35rem 0;font-size:0.9rem;" }, renderInline(r.mistake_summary || "")),
           r.root_cause ? el("p", { class: "sw-card-sub" }, (state.lang === "zh-CN" ? "错因：" : "Root cause: "), renderInline(r.root_cause)) : null,
           r.correction_note ? el("p", { class: "sw-card-sub", style: "color:var(--ink);" }, (state.lang === "zh-CN" ? "订正思路：" : "Fix: "), renderInline(r.correction_note)) : null,
           el("div", { class: "sw-record-actions" },
             el("button", { class: "sw-btn small primary", type: "button", text: "💬 " + T("reviewWithTutor"), onclick: () => startMistakeReview(r) }),
+            r.status !== "mastered" ? el("button", {
+              class: "sw-btn small", type: "button", text: "✅ 已记住（推入下轮间隔）",
+              onclick: async () => {
+                const res = await api(`/api/study/courses/${state.activeId}/records/${r.record_id}/review`, { body: { remembered: true } });
+                await refreshCourses(state.activeId, res.snapshot);
+              },
+            }) : null,
+            r.status !== "open" ? el("button", {
+              class: "sw-btn small ghost", type: "button", text: "🔁 忘掉了（重置今日）",
+              onclick: async () => {
+                const res = await api(`/api/study/courses/${state.activeId}/records/${r.record_id}/review`, { body: { remembered: false } });
+                await refreshCourses(state.activeId, res.snapshot);
+              },
+            }) : null,
             el("button", {
               class: "sw-btn small",
               type: "button",
@@ -2361,6 +2562,53 @@
     const snap = state.snapshot;
     const body = el("div", { class: "sw-card-body" });
     const statusLine = el("p", { class: "sw-status", id: "sw-note-status" });
+
+    // Exam Countdown Sprint Plan & A4 Cheat Sheet Panel (期末突击冲刺 + 考前 A4 速背卡)
+    const examNameIn = el("input", { class: "sw-input", id: "sw-sprint-exam", style: "flex:1;min-width:140px;", value: "期末考试", placeholder: "考试名称（如：期中/期末/考研408）" });
+    const daysIn = el("input", { class: "sw-input", id: "sw-sprint-days", type: "number", min: "1", max: "60", value: "7", style: "width:76px;" });
+    const hoursIn = el("input", { class: "sw-input", id: "sw-sprint-hours", type: "number", min: "1", max: "14", value: "3", style: "width:76px;" });
+    const sprintBtn = el("button", {
+      class: "sw-btn primary", type: "button", id: "sw-sprint-gen",
+      disabled: state.busySprint || state.busyNote,
+      text: state.busySprint ? "正在生成冲刺排期与速背卡…" : "🔥 一键生成期末冲刺 & 考前速背卡",
+      onclick: async () => {
+        state.busySprint = true;
+        renderWorkbench();
+        try {
+          const res = await api(`/api/study/courses/${state.activeId}/sprint-plan`, {
+            body: {
+              exam_name: examNameIn.value.trim() || "期末考试",
+              days_left: Number(daysIn.value) || 7,
+              daily_hours: Number(hoursIn.value) || 3,
+              ui_language: state.lang,
+              ...selectedModelFields(),
+            },
+          });
+          state.busySprint = false;
+          state.activeNoteId = res.note.note_id;
+          state.editingNote = false;
+          state.notePdfExport = null;
+          await refreshCourses(state.activeId, res.snapshot);
+          const st = document.getElementById("sw-note-status");
+          if (st) { st.className = "sw-status ok"; st.textContent = "✅ 已生成专属期末冲刺排期与考前 A4 速背卡，点击下方「🖨️ 编译可打印 A4 PDF」即可一键出打印版！"; }
+        } catch (err) {
+          state.busySprint = false;
+          renderWorkbench();
+          const st = document.getElementById("sw-note-status");
+          if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+        }
+      },
+    });
+    body.append(el("div", { class: "sw-sprint-box", id: "sw-sprint-panel" },
+      el("div", { style: "font-weight:700;font-size:0.9rem;" }, "🔥 期末/考研倒计时冲刺与 A4 速背卡（整合全部教材章节 + 老师重点 + 艾宾浩斯错题）"),
+      el("div", { class: "sw-note-toolbar", style: "margin:0;" },
+        examNameIn,
+        el("span", { style: "font-size:0.8rem;color:var(--ink-muted);", text: "倒计时(天):" }), daysIn,
+        el("span", { style: "font-size:0.8rem;color:var(--ink-muted);", text: "每天(小时):" }), hoursIn,
+        sprintBtn,
+      ),
+    ));
+
     const focusInput = el("input", { class: "sw-input", id: "sw-note-focus", placeholder: T("notesFocusPh") });
 
     const genBtn = el("button", {
@@ -2450,6 +2698,37 @@
             URL.revokeObjectURL(url);
           },
         }),
+        (state.localLatex && state.localLatex.tex_compiler_available) ? el("button", {
+          class: "sw-btn small primary",
+          type: "button",
+          id: "sw-note-export-pdf",
+          disabled: state.busyNotePdf,
+          text: state.busyNotePdf ? "编译 A4 PDF 中…" : "🖨️ 编译可打印 A4 PDF",
+          onclick: async () => {
+            state.busyNotePdf = true;
+            renderWorkbench();
+            try {
+              const cres = await api(`/api/study/courses/${state.activeId}/export/pdf`, {
+                body: { title: current.title, markdown: current.markdown },
+              });
+              state.busyNotePdf = false;
+              let url = null;
+              if (cres.ok && cres.pdf_base64) {
+                const bin = atob(cres.pdf_base64);
+                const arr = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+                url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
+              }
+              state.notePdfExport = { noteId: current.note_id, ...cres, url };
+              renderWorkbench();
+            } catch (err) {
+              state.busyNotePdf = false;
+              renderWorkbench();
+              const st = document.getElementById("sw-note-status");
+              if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+            }
+          },
+        }) : null,
         el("button", {
           class: "sw-btn danger",
           type: "button",
@@ -2462,6 +2741,31 @@
       ),
     );
     body.append(metaBar);
+
+    if (state.notePdfExport && state.notePdfExport.noteId === current.note_id) {
+      const np = state.notePdfExport;
+      body.append(
+        el("div", {
+          id: "sw-note-pdf-result",
+          class: np.ok ? "sw-feedback-banner" : "sw-batch-report",
+          style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;",
+        },
+          el("strong", {
+            text: np.ok
+              ? `✅ 可打印 A4 中文+公式 PDF 编译完成！（${np.compiler} · ${(np.pdf_bytes_len / 1024).toFixed(1)} KB · ${(np.latency_ms / 1000).toFixed(1)}s）`
+              : `⚠️ PDF 编译提示：${np.log_excerpt || "请检查公式格式"}`,
+          }),
+          np.ok && np.url ? el("div", { style: "display:flex;gap:0.35rem;" },
+            el("a", { class: "sw-btn small", href: np.url, target: "_blank", rel: "noopener", text: "↗ 新窗口预览" }),
+            el("a", { class: "sw-btn small primary", id: "sw-note-download-pdf", href: np.url, download: `${current.title.replace(/[^\w\u4e00-\u9fff-]+/g, "_")}_A4.pdf`, text: "📥 下载 A4 PDF" }),
+            el("button", { class: "sw-btn small ghost", type: "button", text: "收起", onclick: () => { state.notePdfExport = null; renderWorkbench(); } }),
+          ) : null,
+        ),
+        np.ok && np.url ? el("div", { class: "sw-pdf-wrap" },
+          el("iframe", { class: "sw-pdf-frame", id: "sw-note-pdf-frame", src: np.url, style: "height:480px;", title: "Printable A4 Study Sheet PDF" }),
+        ) : null,
+      );
+    }
 
     if (state.editingNote) {
       const editor = el("textarea", { class: "sw-textarea", rows: "18", style: "font-family:var(--mono);font-size:0.84rem;" });
@@ -2516,40 +2820,48 @@
       el("option", { value: "medium", text: "适中", selected: true }),
       el("option", { value: "hard", text: "挑战" }),
     );
+    const runQuizGen = async (mistakesOnly) => {
+      state.busyQuiz = true;
+      state.lastQuizFeedback = null;
+      renderWorkbench();
+      try {
+        const res = await api(`/api/study/courses/${state.activeId}/quizzes/generate`, {
+          body: {
+            count: Number(countSel.value) || 5,
+            focus: focusIn.value.trim() || undefined,
+            difficulty: diffSel.value,
+            mistakes_only: Boolean(mistakesOnly),
+            ui_language: state.lang,
+            ...selectedModelFields(),
+          },
+        });
+        state.busyQuiz = false;
+        state.activeQuizId = res.quiz.quiz_id;
+        state.quizAnswers = {};
+        await refreshCourses(state.activeId, res.snapshot);
+      } catch (err) {
+        state.busyQuiz = false;
+        renderWorkbench();
+        const st = document.getElementById("sw-quiz-status");
+        if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+      }
+    };
     const genBtn = el("button", {
       class: "sw-btn primary", type: "button", id: "sw-quiz-gen",
       disabled: state.busyQuiz,
       text: state.busyQuiz ? "正在出题…" : "✨ 生成 Mock 小测",
-      onclick: async () => {
-        state.busyQuiz = true;
-        state.lastQuizFeedback = null;
-        renderWorkbench();
-        try {
-          const res = await api(`/api/study/courses/${state.activeId}/quizzes/generate`, {
-            body: {
-              count: Number(countSel.value) || 5,
-              focus: focusIn.value.trim() || undefined,
-              difficulty: diffSel.value,
-              ui_language: state.lang,
-              ...selectedModelFields(),
-            },
-          });
-          state.busyQuiz = false;
-          state.activeQuizId = res.quiz.quiz_id;
-          state.quizAnswers = {};
-          await refreshCourses(state.activeId, res.snapshot);
-        } catch (err) {
-          state.busyQuiz = false;
-          renderWorkbench();
-          const st = document.getElementById("sw-quiz-status");
-          if (st) { st.className = "sw-status err"; st.textContent = err.message; }
-        }
-      },
+      onclick: () => runQuizGen(false),
+    });
+    const drillMistakesBtn = el("button", {
+      class: "sw-btn", type: "button", id: "sw-quiz-mistakes-gen",
+      disabled: state.busyQuiz,
+      text: "🎯 专攻错题出变式卷",
+      onclick: () => runQuizGen(true),
     });
 
     body.append(
       el("p", { class: "sw-card-sub", style: "margin-bottom:0.6rem;", text: "基于你上传的课程资料 + 个人薄弱点定向出题；交卷批改后，错题会自动记入错题档案、存档为学习反馈资料，并实时更新个人学习档案！" }),
-      el("div", { class: "sw-note-toolbar" }, focusIn, countSel, diffSel, genBtn),
+      el("div", { class: "sw-note-toolbar" }, focusIn, countSel, diffSel, genBtn, drillMistakesBtn),
       statusLine,
     );
 
@@ -3590,13 +3902,30 @@
   function renderWorkbench() {
     if (state.viewMode !== "study") return;
     if (!state.snapshot) {
+      const presets = (state.edition && state.edition.id === "cn" && Array.isArray(state.edition.sample_presets))
+        ? state.edition.sample_presets
+        : null;
+      const sampleButtons = presets
+        ? presets.map(p => el("button", {
+            class: "sw-btn", type: "button", text: p.label,
+            onclick: () => handleSeedSample(p.id),
+          }))
+        : [el("button", { class: "sw-btn", type: "button", id: "sw-empty-sample-btn", text: T("sampleCourse"), onclick: () => handleSeedSample() })];
+
+      const highlights = (state.edition && state.edition.domestic_highlights && state.edition.domestic_highlights.length)
+        ? el("ul", { style: "text-align:left;max-width:660px;margin:0.8rem auto;font-size:0.84rem;color:var(--ink-muted);line-height:1.65;" },
+            ...state.edition.domestic_highlights.map(h => el("li", { text: h })),
+          )
+        : null;
+
       workbenchMount.replaceChildren(el("div", { class: "sw-card" },
         el("div", { class: "sw-empty" },
           el("h3", { text: "🎓 " + T("emptyCourseTitle") }),
           el("p", { text: T("emptyCourseBody") }),
+          highlights,
           el("div", { style: "display:flex;flex-wrap:wrap;justify-content:center;gap:0.65rem;" },
             el("button", { class: "sw-btn primary", type: "button", text: T("newCourse"), onclick: openNewCourseDialog }),
-            el("button", { class: "sw-btn", type: "button", id: "sw-empty-sample-btn", text: T("sampleCourse"), onclick: handleSeedSample }),
+            ...sampleButtons,
           ),
         ),
       ));
@@ -3637,8 +3966,10 @@
       if (st && st.configured && st.model) state.serverModel = st.model;
       if (prov && Array.isArray(prov.providers)) {
         state.providers = prov.providers;
+        if (prov.edition) state.edition = prov.edition;
         if (prov.max_upload_mb) state.maxUploadMb = prov.max_upload_mb;
         if (prov.local_latex) state.localLatex = prov.local_latex;
+        applyEditionBranding();
       }
     } catch { /* ignore */ }
     try {

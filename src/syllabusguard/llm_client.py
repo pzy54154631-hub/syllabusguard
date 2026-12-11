@@ -128,6 +128,7 @@ class LLMMessage:
     tool_calls: list = field(default_factory=list)
     model: str = ""
     usage: dict = field(default_factory=dict)
+    reasoning: str = ""
 
 
 class OpenAICompatibleClient:
@@ -220,6 +221,7 @@ class OpenAICompatibleClient:
             data = anyio.run(self._request, body, deadline)
             message = data["choices"][0]["message"]
             content, calls = message.get("content") or "", message.get("tool_calls") or []
+            reasoning = message.get("reasoning_content") or ""
             if isinstance(content, list):
                 content = "".join(
                     part.get("text", "") for part in content
@@ -227,6 +229,8 @@ class OpenAICompatibleClient:
                 )
             if not isinstance(content, str) or not isinstance(calls, list):
                 raise ValueError
+            if not isinstance(reasoning, str):
+                reasoning = ""
             model = data.get("model", self.model)
             if (not isinstance(model, str) or not MODEL_ID.fullmatch(model)
                     or self.api_key and self.api_key in model):
@@ -234,7 +238,7 @@ class OpenAICompatibleClient:
             usage = data.get("usage") or {}
             if not isinstance(usage, dict):
                 raise ValueError
-            return LLMMessage(content, calls, model, usage)
+            return LLMMessage(content, calls, model, usage, reasoning)
         except ProviderError:
             raise
         except (httpx.HTTPError, OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
@@ -261,6 +265,8 @@ PROVIDER_CATALOG = (
         "models": ["gemini-3.5-flash-lite", "gemini-3.8-flash"],
         "supports_vision": True,
         "local": False,
+        "region": "global",
+        "hint_zh": "海外直连 · 多模态识图与长上下文快",
     },
     {
         "id": "openai",
@@ -271,26 +277,56 @@ PROVIDER_CATALOG = (
         "models": ["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "gpt-4o"],
         "supports_vision": True,
         "local": False,
+        "region": "global",
+        "hint_zh": "海外直连 · 通用推理与视觉稳定",
     },
     {
         "id": "deepseek",
-        "label": "DeepSeek",
+        "label": "DeepSeek 深度求索",
         "base_url": "https://api.deepseek.com/v1",
         "env_keys": ("DEEPSEEK_API_KEY",),
         "default_model": "deepseek-chat",
         "models": ["deepseek-chat", "deepseek-reasoner"],
         "supports_vision": False,
         "local": False,
+        "region": "cn",
+        "hint_zh": "国内直连 · 数学/408 推理极强（R1 思维链，配合拍照自动先转 LaTeX）",
     },
     {
         "id": "qwen",
-        "label": "Qwen / 通义千问",
+        "label": "通义千问 Qwen (阿里云百炼)",
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
         "env_keys": ("DASHSCOPE_API_KEY", "QWEN_API_KEY"),
         "default_model": "qwen-plus",
-        "models": ["qwen-plus", "qwen-max", "qwen-vl-max"],
+        "models": ["qwen-plus", "qwen-max", "qwen-vl-plus", "qwen-vl-max"],
         "supports_vision": True,
         "local": False,
+        "region": "cn",
+        "hint_zh": "国内直连 · 中文教材理解 + Qwen-VL 高精度识图一站式",
+    },
+    {
+        "id": "zhipu",
+        "label": "智谱 GLM (BigModel)",
+        "base_url": "https://open.bigmodel.cn/api/paas/v4",
+        "env_keys": ("ZHIPU_API_KEY", "GLM_API_KEY"),
+        "default_model": "glm-4-flash",
+        "models": ["glm-4-flash", "glm-4v-flash", "glm-4-plus", "glm-4v-plus"],
+        "supports_vision": True,
+        "local": False,
+        "region": "cn",
+        "hint_zh": "国内直连 · glm-4-flash / glm-4v-flash 免费额度极适合学生党",
+    },
+    {
+        "id": "doubao",
+        "label": "豆包 / 火山方舟 (Volcengine Ark)",
+        "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+        "env_keys": ("ARK_API_KEY", "DOUBAO_API_KEY"),
+        "default_model": "doubao-1-5-pro-32k-250115",
+        "models": ["doubao-1-5-pro-32k-250115", "doubao-1-5-vision-pro-32k-250115", "deepseek-r1-250120"],
+        "supports_vision": True,
+        "local": False,
+        "region": "cn",
+        "hint_zh": "国内直连 · 火山方舟低延迟，支持豆包视觉与托管 DeepSeek-R1",
     },
     {
         "id": "kimi",
@@ -301,16 +337,20 @@ PROVIDER_CATALOG = (
         "models": ["moonshot-v1-8k", "moonshot-v1-32k", "moonshot-v1-128k"],
         "supports_vision": False,
         "local": False,
+        "region": "cn",
+        "hint_zh": "国内直连 · 超长教材与讲义阅读（128K 上下文）",
     },
     {
-        "id": "zhipu",
-        "label": "Zhipu GLM / 智谱",
-        "base_url": "https://open.bigmodel.cn/api/paas/v4",
-        "env_keys": ("ZHIPU_API_KEY", "GLM_API_KEY"),
-        "default_model": "glm-4-plus",
-        "models": ["glm-4-plus", "glm-4v-plus", "glm-4-flash"],
+        "id": "siliconflow",
+        "label": "硅基流动 SiliconFlow",
+        "base_url": "https://api.siliconflow.cn/v1",
+        "env_keys": ("SILICONFLOW_API_KEY",),
+        "default_model": "deepseek-ai/DeepSeek-V3",
+        "models": ["deepseek-ai/DeepSeek-V3", "deepseek-ai/DeepSeek-R1", "Qwen/Qwen2.5-72B-Instruct", "Qwen/Qwen2.5-VL-72B-Instruct"],
         "supports_vision": True,
         "local": False,
+        "region": "cn",
+        "hint_zh": "国内直连聚合 · 一把 Key 调满血 DeepSeek-R1/V3 + Qwen-VL",
     },
     {
         "id": "openrouter",
@@ -321,26 +361,20 @@ PROVIDER_CATALOG = (
         "models": ["anthropic/claude-3.7-sonnet", "openai/gpt-4.1-mini", "google/gemini-2.5-pro", "deepseek/deepseek-chat"],
         "supports_vision": True,
         "local": False,
-    },
-    {
-        "id": "siliconflow",
-        "label": "SiliconFlow / 硅基流动",
-        "base_url": "https://api.siliconflow.cn/v1",
-        "env_keys": ("SILICONFLOW_API_KEY",),
-        "default_model": "Qwen/Qwen2.5-72B-Instruct",
-        "models": ["Qwen/Qwen2.5-72B-Instruct", "deepseek-ai/DeepSeek-V3", "Qwen/Qwen2.5-VL-72B-Instruct"],
-        "supports_vision": True,
-        "local": False,
+        "region": "global",
+        "hint_zh": "国际聚合 · Claude / GPT / Gemini 统一接口",
     },
     {
         "id": "ollama",
-        "label": "Ollama (本机模型)",
+        "label": "Ollama (本机开源模型)",
         "base_url": "http://localhost:11434/v1",
         "env_keys": (),
         "default_model": "qwen2.5",
-        "models": ["qwen2.5", "llama3.2", "llava"],
+        "models": ["qwen2.5", "deepseek-r1:7b", "llama3.2", "llava"],
         "supports_vision": True,
         "local": True,
+        "region": "local",
+        "hint_zh": "100% 本机离线运行 · 零费用零隐私外传",
     },
 )
 _CATALOG_BY_ID = {p["id"]: p for p in PROVIDER_CATALOG}
@@ -359,10 +393,15 @@ def _env_key_for_provider(spec: dict) -> str | None:
     return None
 
 
-def list_provider_catalog() -> list[dict]:
-    """Return safe public metadata for all supported providers (never exposes API keys)."""
+def list_provider_catalog(*, edition: str | None = None) -> list[dict]:
+    """Return safe public metadata for all supported providers ordered for the active edition (never exposes keys)."""
+    from . import editions
+
+    order = editions.edition_config(edition)["provider_order"]
+    rank = {pid: idx for idx, pid in enumerate(order)}
+    ordered_specs = sorted(PROVIDER_CATALOG, key=lambda s: rank.get(s["id"], 99))
     rows = []
-    for spec in PROVIDER_CATALOG:
+    for spec in ordered_specs:
         key = _env_key_for_provider(spec)
         rows.append({
             "id": spec["id"],
@@ -372,6 +411,8 @@ def list_provider_catalog() -> list[dict]:
             "models": list(spec["models"]),
             "supports_vision": spec["supports_vision"],
             "local": spec["local"],
+            "region": spec.get("region", "global"),
+            "hint_zh": spec.get("hint_zh", ""),
             "server_configured": bool(key),
         })
     return rows
@@ -429,12 +470,14 @@ def resolve_study_client(headers=None, *, provider_id: str | None = None, model:
 
 
 def is_vision_capable_client(client: OpenAICompatibleClient | None) -> bool:
-    """Return False for known text-only providers/models (e.g. DeepSeek, Kimi) so photo OCR skips them cleanly."""
+    """Return False for known text-only providers/models (e.g. DeepSeek-R1/V3, Kimi, Qwen text) so photo OCR skips them cleanly."""
     if client is None:
         return False
     base = (client.base_url or "").rstrip("/").lower()
     model = (client.model or "").lower()
-    if any(tok in model for tok in ("deepseek-chat", "deepseek-reasoner", "moonshot-v1")):
+    if any(tok in model for tok in ("deepseek-chat", "deepseek-reasoner", "deepseek-r1", "deepseek-v3", "moonshot-v1")):
+        return False
+    if any(tok in model for tok in ("qwen-plus", "qwen-max", "qwen2.5-72b-instruct", "glm-4-plus", "glm-4-flash")) and "vl" not in model and "4v" not in model:
         return False
     for spec in PROVIDER_CATALOG:
         if spec["base_url"].rstrip("/").lower() == base:

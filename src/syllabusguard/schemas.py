@@ -378,6 +378,7 @@ class StudyQuizGenerateRequest(Record):
     count: Annotated[StrictInt, Field(ge=2, le=10)] = 5
     focus: Annotated[str, Field(max_length=200)] | None = None
     difficulty: Literal["easy", "medium", "hard"] = "medium"
+    mistakes_only: StrictBool = False
     ui_language: StudyUILanguage = "zh-CN"
     provider_id: Annotated[str, Field(max_length=40)] | None = None
     model: Annotated[str, Field(max_length=160)] | None = None
@@ -419,3 +420,27 @@ class HandwritingLatexRequest(Record):
 
 class CompileLatexRequest(Record):
     latex: Annotated[str, Field(min_length=10, max_length=200_000)]
+
+
+class RecordReviewRequest(Record):
+    remembered: StrictBool = True
+
+
+class MaterialOcrPagesRequest(Record):
+    pages: Annotated[str, Field(max_length=60)] = ""
+    ocr_mode: Literal["auto", "local", "cloud"] = "auto"
+    ui_language: StudyUILanguage = "zh-CN"
+
+
+class ExamSprintPlanRequest(Record):
+    exam_name: Annotated[str, Field(min_length=1, max_length=80)] = "期末考试"
+    days_left: Annotated[StrictInt, Field(ge=1, le=60)] = 7
+    daily_hours: Annotated[StrictInt, Field(ge=1, le=14)] = 3
+    ui_language: StudyUILanguage = "zh-CN"
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
+
+
+class ExportMarkdownPdfRequest(Record):
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    markdown: Annotated[str, Field(min_length=1, max_length=250_000)]

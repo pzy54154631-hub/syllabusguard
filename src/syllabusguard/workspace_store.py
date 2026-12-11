@@ -1,6 +1,6 @@
 """Local SQLite storage for course workspaces and reviewed learning activity."""
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sqlite3
@@ -112,11 +112,19 @@ class WorkspaceStore:
                 submitted_at TEXT);
             CREATE INDEX IF NOT EXISTS quizzes_by_workspace ON mock_quizzes(workspace_id, created_at);
         """)
-        # Forward-compatible migration for existing SQLite files created before PDF caching columns.
+        # Forward-compatible migration for existing SQLite files created before PDF caching & Ebbinghaus columns.
         existing_cols = {row[1] for row in self._db.execute("PRAGMA table_info(course_materials)")}
         for col_name, col_def in (("source_pdf_path", "TEXT"), ("page_start", "INTEGER"), ("page_end", "INTEGER")):
             if col_name not in existing_cols:
                 self._db.execute(f"ALTER TABLE course_materials ADD COLUMN {col_name} {col_def}")
+        rec_cols = {row[1] for row in self._db.execute("PRAGMA table_info(assessment_records)")}
+        for col_name, col_def in (
+            ("review_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("next_review_at", "TEXT"),
+            ("last_reviewed_at", "TEXT"),
+        ):
+            if col_name not in rec_cols:
+                self._db.execute(f"ALTER TABLE assessment_records ADD COLUMN {col_name} {col_def}")
 
     @contextmanager
     def transaction(self):
@@ -336,31 +344,109 @@ class WorkspaceStore:
             db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
         return self.get_material(material_id)
 
+    def update_material_content(self, workspace_id, material_id, *, content_text, topics=None):
+        now = _now()
+        with self.transaction() as db:
+            if topics is not None:
+                changed = db.execute(
+                    "UPDATE course_materials SET content_text=?, char_count=?, topics_json=? WHERE workspace_id=? AND material_id=?",
+                    (content_text, len(content_text), json.dumps(list(topics), ensure_ascii=False), workspace_id, material_id),
+                ).rowcount
+            else:
+                changed = db.execute(
+                    "UPDATE course_materials SET content_text=?, char_count=? WHERE workspace_id=? AND material_id=?",
+                    (content_text, len(content_text), workspace_id, material_id),
+                ).rowcount
+            if not changed:
+                return None
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_material(material_id)
+
+    def upsert_material_by_title(self, workspace_id, *, kind, title, content_text, filename=None,
+                                 topics=None, page_count=1, source_pdf_path=None, page_start=None, page_end=None):
+        """Update existing material with the exact same title instead of creating duplicate LaTeX copies."""
+        with self.lock:
+            row = self._db.execute(
+                "SELECT material_id FROM course_materials WHERE workspace_id=? AND title=? ORDER BY created_at DESC LIMIT 1",
+                (workspace_id, title),
+            ).fetchone()
+        if row:
+            return self.update_material_content(workspace_id, row["material_id"], content_text=content_text, topics=topics)
+        return self.add_material(
+            workspace_id, kind=kind, title=title, content_text=content_text, filename=filename,
+            topics=topics, page_count=page_count, source_pdf_path=source_pdf_path,
+            page_start=page_start, page_end=page_end,
+        )
+
+    @staticmethod
+    def _decorate_record(row):
+        d = dict(row)
+        now = _now()
+        rc = int(d.get("review_count") or 0)
+        d["review_count"] = rc
+        next_at = d.get("next_review_at")
+        status = d.get("status") or "open"
+        d["is_due"] = bool(status != "mastered" and (not next_at or next_at <= now))
+        stage_names = ("新错题 · 今日必复盘", "艾宾浩斯第 1 轮 (1天)", "艾宾浩斯第 2 轮 (3天)",
+                       "艾宾浩斯第 3 轮 (7天)", "艾宾浩斯第 4 轮 (14天)")
+        d["ebbinghaus_stage"] = "已巩固掌握" if status == "mastered" else stage_names[min(rc, len(stage_names) - 1)]
+        return d
+
     def add_assessment_record(self, workspace_id, *, kind, title, topic, mistake_summary,
                               date_label=None, score_text=None, problem_ref=None,
                               root_cause=None, correction_note=None, status="open"):
         rid, now = uuid4().hex, _now()
+        next_rev = None if status == "mastered" else now
         with self.transaction() as db:
             db.execute("""INSERT INTO assessment_records
                 (record_id,workspace_id,kind,title,date_label,score_text,problem_ref,topic,
-                 mistake_summary,root_cause,correction_note,status,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                 mistake_summary,root_cause,correction_note,status,created_at,updated_at,
+                 review_count,next_review_at,last_reviewed_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (rid, workspace_id, kind, title, date_label, score_text, problem_ref, topic,
-                 mistake_summary, root_cause, correction_note, status, now, now))
+                 mistake_summary, root_cause, correction_note, status, now, now, 0, next_rev, None))
             db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
         return self.get_assessment_record(rid)
 
     def get_assessment_record(self, record_id):
         with self.lock:
             row = self._db.execute("SELECT * FROM assessment_records WHERE record_id=?", (record_id,)).fetchone()
-            return dict(row) if row else None
+            return self._decorate_record(row) if row else None
 
     def list_assessment_records(self, workspace_id):
         with self.lock:
             rows = self._db.execute("""SELECT * FROM assessment_records WHERE workspace_id=?
                 ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'reviewing' THEN 1 ELSE 2 END,
                          updated_at DESC""", (workspace_id,))
-            return [dict(row) for row in rows]
+            return [self._decorate_record(row) for row in rows]
+
+    def mark_record_reviewed(self, workspace_id, record_id, *, remembered: bool = True):
+        """Advance or reset an assessment mistake on the Ebbinghaus spaced-repetition curve (1/3/7/14 days)."""
+        rec = self.get_assessment_record(record_id)
+        if not rec or rec["workspace_id"] != workspace_id:
+            return None
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        intervals_days = (1, 3, 7, 14)
+        if remembered:
+            next_rc = int(rec.get("review_count") or 0) + 1
+            if next_rc >= len(intervals_days):
+                new_status = "mastered"
+                next_at = None
+            else:
+                new_status = "reviewing"
+                next_at = (now_dt + timedelta(days=intervals_days[next_rc - 1])).isoformat()
+        else:
+            next_rc = 0
+            new_status = "open"
+            next_at = now
+        with self.transaction() as db:
+            db.execute("""UPDATE assessment_records
+                SET review_count=?, status=?, next_review_at=?, last_reviewed_at=?, updated_at=?
+                WHERE workspace_id=? AND record_id=?""",
+                (next_rc, new_status, next_at, now, now, workspace_id, record_id))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_assessment_record(record_id)
 
     def update_assessment_record(self, workspace_id, record_id, **fields):
         allowed = {"kind", "title", "date_label", "score_text", "problem_ref", "topic",

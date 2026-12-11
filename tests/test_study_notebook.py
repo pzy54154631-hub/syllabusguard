@@ -686,6 +686,155 @@ def test_photo_upload_and_photo_to_latex_chat_pipeline(monkeypatch):
         assert len(ds_seen_messages) == 1
 
 
+def _make_docx(paragraphs: list[tuple[str, str]], table_rows: list[list[str]] | None = None) -> bytes:
+    """Build a minimal valid Word/WPS (.docx) archive with headings, paragraphs, and an optional table."""
+    from xml.sax.saxutils import escape
+    body_xml = []
+    for style, text in paragraphs:
+        ppr = f'<w:pPr><w:pStyle w:val="{style}"/></w:pPr>' if style else ""
+        body_xml.append(f"<w:p>{ppr}<w:r><w:t>{escape(text)}</w:t></w:r></w:p>")
+    if table_rows:
+        trs = []
+        for row in table_rows:
+            tcs = "".join(f"<w:tc><w:p><w:r><w:t>{escape(c)}</w:t></w:r></w:p></w:tc>" for c in row)
+            trs.append(f"<w:tr>{tcs}</w:tr>")
+        body_xml.append("<w:tbl>" + "".join(trs) + "</w:tbl>")
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body>{''.join(body_xml)}</w:body></w:document>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", doc_xml)
+    return buf.getvalue()
+
+
+def test_cn_edition_and_pain_point_upgrades(tmp_path):
+    import pymupdf
+    from syllabusguard import llm_client, local_latex, study_advanced
+
+    # 1. Verify DeepSeek-R1 <think> tag stripping before JSON parse
+    parsed = study_advanced._extract_json_block('<think>Step 1: analyze $\\sup A$</think>\n{"title": "ok", "score": 2}')
+    assert parsed == {"title": "ok", "score": 2}
+
+    # 2. Verify Global vs CN Edition separation & domestic zero-wall provider ordering
+    with TestClient(create_app(db_path=":memory:", edition="global")) as g_client:
+        assert g_client.get("/api/health").json()["edition"] == "global"
+        g_prov = g_client.get("/api/study/providers").json()
+        assert g_prov["edition"]["id"] == "global"
+        assert g_prov["edition"]["hide_legacy_policy_ui"] is False
+        assert g_prov["providers"][0]["id"] == "gemini"
+
+    with TestClient(create_app(db_path=tmp_path / "cn_test.sqlite3", edition="cn")) as client:
+        assert client.get("/api/health").json()["edition"] == "cn"
+        prov = client.get("/api/study/providers").json()
+        assert prov["edition"]["id"] == "cn"
+        assert prov["edition"]["hide_legacy_policy_ui"] is True
+        ids = [p["id"] for p in prov["providers"]]
+        assert ids[:6] == ["deepseek", "qwen", "zhipu", "doubao", "kimi", "siliconflow"]
+
+        # 3. Seed realistic CN 408 sample course
+        seeded = client.post("/api/study/courses/sample?preset=cs_408").json()
+        wid = seeded["course"]["workspace_id"]
+        assert "408" in seeded["course"]["title"]
+        assert seeded["summary"]["mistakes_due"] >= 1
+
+        # 4. Upload a real Word/WPS (.docx) document with headings & table
+        docx_bytes = _make_docx(
+            [("Heading1", "期末复习提纲：操作系统死锁"), ("", "银行家算法必须检查 Need[i] <= Work 安全性。")],
+            table_rows=[["算法", "最坏复杂度"], ["快速排序", "O(n^2)"], ["归并排序", "O(n log n)"]],
+        )
+        up_docx = client.post(
+            f"/api/study/courses/{wid}/materials/upload-raw",
+            content=docx_bytes,
+            headers={"Content-Type": "application/octet-stream", "X-Filename": "OS_Final_Review.docx"},
+        )
+        assert up_docx.status_code == 200, up_docx.text
+        docx_mid = up_docx.json()["imported"][0]["material_id"]
+        docx_full = client.get(f"/api/study/courses/{wid}/materials/{docx_mid}").json()["material"]["content_text"]
+        assert "# 期末复习提纲：操作系统死锁" in docx_full and "| 快速排序 | O(n^2) |" in docx_full
+
+        # 5. Scanned PDF chapter on-demand page OCR hydration (permanently enriches SQLite chapter!)
+        with pymupdf.open() as pdoc:
+            pdoc.new_page()
+            p2 = pdoc.new_page(width=600, height=220)
+            p2.insert_text((36, 80), "Theorem 1.2: sup(A + B) = sup A + sup B", fontsize=16)
+            pix = p2.get_pixmap(dpi=130, alpha=False)
+            # Rebuild pure scanned image-only PDF with bookmarks (zero text layer!)
+            with pymupdf.open() as scan_pdf:
+                scan_pdf.new_page()
+                sp2 = scan_pdf.new_page(width=600, height=220)
+                sp2.insert_image(sp2.rect, stream=pix.tobytes("png"))
+                scan_pdf.new_page()
+                scan_pdf.set_toc([[1, "第一章 实数集与函数", 2], [1, "第二章 数列极限", 3]])
+                scan_bytes = scan_pdf.tobytes()
+
+        up_scan = client.post(
+            f"/api/study/courses/{wid}/materials/upload-raw",
+            content=scan_bytes,
+            headers={"Content-Type": "application/octet-stream", "X-Filename": "MathBook_Vol1.pdf"},
+        )
+        assert up_scan.status_code == 200, up_scan.text
+        ch1_id = up_scan.json()["imported"][0]["material_id"]
+        ocr_res = client.post(
+            f"/api/study/courses/{wid}/materials/{ch1_id}/ocr-pages",
+            json={"pages": "2", "ocr_mode": "local", "ui_language": "zh-CN"},
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert ocr_res.status_code == 200, ocr_res.text
+        assert ocr_res.json()["pages_extracted"] == [2]
+        hydrated = client.get(f"/api/study/courses/{wid}/materials/{ch1_id}").json()["material"]["content_text"]
+        assert "正文 OCR 提取" in hydrated
+
+        # 6. Ebbinghaus Spaced Repetition review advancement & reset + Targeted Mistake Variant Quiz
+        rid = seeded["records"][0]["record_id"]
+        rev1 = client.post(f"/api/study/courses/{wid}/records/{rid}/review", json={"remembered": True})
+        assert rev1.status_code == 200
+        assert rev1.json()["record"]["review_count"] == 1
+        assert rev1.json()["record"]["is_due"] is False
+        assert rev1.json()["record"]["status"] == "reviewing"
+
+        rev_reset = client.post(f"/api/study/courses/{wid}/records/{rid}/review", json={"remembered": False})
+        assert rev_reset.status_code == 200
+        assert rev_reset.json()["record"]["review_count"] == 0
+        assert rev_reset.json()["record"]["is_due"] is True
+
+        drill = client.post(
+            f"/api/study/courses/{wid}/quizzes/generate",
+            json={"count": 3, "mistakes_only": True, "ui_language": "zh-CN"},
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert drill.status_code == 200, drill.text
+        assert "错题变式" in drill.json()["quiz"]["title"]
+
+        # 7. Exam Countdown Sprint Planner + Printable A4 Chinese+Math PDF export!
+        sprint = client.post(
+            f"/api/study/courses/{wid}/sprint-plan",
+            json={"exam_name": "数据结构与OS期末考", "days_left": 5, "daily_hours": 4, "ui_language": "zh-CN"},
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert sprint.status_code == 200, sprint.text
+        sprint_note = sprint.json()["note"]
+        assert "Day 1" in sprint_note["markdown"] and "速背卡" in sprint_note["title"]
+
+        caps = local_latex.detect_local_latex_capabilities()
+        if caps["tex_compiler_available"]:
+            pdf_exp = client.post(
+                f"/api/study/courses/{wid}/export/pdf",
+                json={"title": sprint_note["title"], "markdown": sprint_note["markdown"] + "\n\n核心公式：$\\sup(A+B) = \\sup A + \\sup B$"},
+            )
+            assert pdf_exp.status_code == 200, pdf_exp.text
+            pdata = pdf_exp.json()
+            assert pdata["ok"] is True and pdata["pdf_bytes_len"] > 1000
+
+        # 8. Upsert deduplication check (no duplicate LaTeX copies on repeated title!)
+        app_store = client.app.state.sessions.workspaces
+        m1 = app_store.upsert_material_by_title(wid, kind="teacher_notes", title="笔记 (LaTeX 校对版 p.6-7)", content_text="v1")
+        m2 = app_store.upsert_material_by_title(wid, kind="teacher_notes", title="笔记 (LaTeX 校对版 p.6-7)", content_text="v2")
+        assert m1["material_id"] == m2["material_id"] and m2["content_text"] == "v2"
+
+
 def test_workbench_static_assets_and_js_syntax():
     with TestClient(create_app(db_path=":memory:")) as client:
         for path in (
