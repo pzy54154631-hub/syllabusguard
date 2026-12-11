@@ -1039,12 +1039,23 @@
   font-size: 0.86rem;
 }
 
+.sw-msg.user .sw-math-block {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: currentColor;
+  color: var(--accent-ink);
+}
+
 .sw-msg.user .sw-md blockquote {
   margin: 0.45rem 0;
   padding: 0.35rem 0.65rem;
-  border-left: 3px solid var(--accent);
-  background: var(--surface-sunken);
+  border-left: 3px solid var(--accent-ink);
+  background: rgba(255, 255, 255, 0.18);
   border-radius: 4px;
   font-size: 0.8rem;
-  color: var(--ink-muted);
+  color: var(--accent-ink);
+}
+
+.sw-msg.user .sw-md code {
+  background: rgba(255, 255, 255, 0.22);
+  color: var(--accent-ink);
 }
