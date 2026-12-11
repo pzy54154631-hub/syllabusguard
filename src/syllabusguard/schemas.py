@@ -318,12 +318,29 @@ class StudyRecordUpdateRequest(Record):
     status: RecordStatus | None = None
 
 
+class ChatPhotoInput(Record):
+    filename: Annotated[str, Field(min_length=1, max_length=260)]
+    content_base64: Annotated[str, Field(min_length=16, max_length=28_000_000)]
+
+
+class PhotoToLatexRequest(Record):
+    photos: Annotated[list[ChatPhotoInput], Field(min_length=1, max_length=3)]
+    ocr_mode: Literal["auto", "local", "cloud"] = "auto"
+    ui_language: StudyUILanguage = "zh-CN"
+    ocr_provider_id: Annotated[str, Field(max_length=40)] | None = None
+    ocr_model: Annotated[str, Field(max_length=160)] | None = None
+
+
 class StudyChatRequest(Record):
-    message: Annotated[str, Field(min_length=1, max_length=8000)]
+    message: Annotated[str, Field(max_length=16000)] = ""
     ui_language: StudyUILanguage = "zh-CN"
     focus_record_id: Annotated[str, Field(max_length=80)] | None = None
     provider_id: Annotated[str, Field(max_length=40)] | None = None
     model: Annotated[str, Field(max_length=160)] | None = None
+    photos: Annotated[list[ChatPhotoInput], Field(max_length=3)] | None = None
+    photo_ocr_mode: Literal["auto", "local", "cloud"] = "auto"
+    ocr_provider_id: Annotated[str, Field(max_length=40)] | None = None
+    ocr_model: Annotated[str, Field(max_length=160)] | None = None
 
 
 class StudyNoteGenerateRequest(Record):

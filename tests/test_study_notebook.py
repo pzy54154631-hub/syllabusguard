@@ -566,6 +566,126 @@ def test_local_latex_pipeline_long_page_range_and_safe_compiler(tmp_path):
             assert snippet_comp.json()["ok"] is True and snippet_comp.json()["pdf_bytes_len"] > 1000
 
 
+def test_photo_upload_and_photo_to_latex_chat_pipeline(monkeypatch):
+    import pymupdf
+    from syllabusguard import llm_client
+
+    # Render a clean crisp PNG photo containing a real Mathematical Analysis formula
+    with pymupdf.open() as doc:
+        p = doc.new_page(width=640, height=220)
+        p.insert_text((36, 68), "Problem 1: Let A, B be bounded nonempty sets.", fontsize=16)
+        p.insert_text((36, 125), "Prove: sup(A + B) = sup A + sup B", fontsize=18)
+        png_bytes = p.get_pixmap(dpi=150, alpha=False).tobytes("png")
+    png_b64 = base64.b64encode(png_bytes).decode("ascii")
+
+    # Verify non-vision providers (DeepSeek, Kimi) are cleanly skipped for Stage 1 Photo -> LaTeX
+    ds = llm_client.OpenAICompatibleClient(base_url="https://api.deepseek.com/v1", model="deepseek-reasoner", api_key="test-placeholder-token-1234", use_env=False)
+    gp = llm_client.OpenAICompatibleClient(base_url="https://api.openai.com/v1", model="gpt-4.1-mini", api_key="test-placeholder-token-1234", use_env=False)
+    assert llm_client.is_vision_capable_client(ds) is False
+    assert llm_client.is_vision_capable_client(gp) is True
+
+    with TestClient(create_app(db_path=":memory:")) as client:
+        wid = client.post("/api/study/courses", json={"title": "数学分析"}).json()["course"]["workspace_id"]
+
+        # 1. Uploading a photo straight into the sidebar Course Materials vault works & auto-runs local OCR -> LaTeX!
+        up = client.post(
+            f"/api/study/courses/{wid}/materials/upload-raw",
+            content=png_bytes,
+            headers={
+                "Content-Type": "application/octet-stream",
+                "X-Filename": "blackboard_sup_proof.png",
+                "X-Auto-Classify": "true",
+                "X-Auto-Split": "true",
+            },
+        )
+        assert up.status_code == 200, up.text
+        up_data = up.json()
+        assert up_data["created_count"] == 1
+        # RapidOCR accurately reads "Problem 1: ... Prove: sup(A+B)..." from the photo -> classifies as homework/teacher_notes!
+        assert up_data["imported"][0]["kind"] in ("homework", "teacher_notes")
+
+        # 2. Standalone /photo/to-latex endpoint in 100% local CPU mode
+        p2l = client.post(
+            f"/api/study/courses/{wid}/photo/to-latex",
+            json={
+                "photos": [{"filename": "hw_q1.png", "content_base64": png_b64}],
+                "ocr_mode": "local",
+                "ui_language": "zh-CN",
+            },
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert p2l.status_code == 200, p2l.text
+        p2l_data = p2l.json()
+        assert p2l_data["photo_count"] == 1 and p2l_data["mode_used"] == "local"
+        assert p2l_data["latex_markdown"].strip()
+
+        # 3. Two-stage Chat with photo + empty text message in Offline mode (no vision API needed!)
+        chat_off = client.post(
+            f"/api/study/courses/{wid}/chat",
+            json={
+                "message": "",
+                "photos": [{"filename": "hw_q1.png", "content_base64": png_b64}],
+                "photo_ocr_mode": "local",
+                "ui_language": "zh-CN",
+            },
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert chat_off.status_code == 200, chat_off.text
+        coff = chat_off.json()
+        assert coff["photo_transcription"] is not None
+        assert coff["photo_transcription"]["mode_used"] == "local"
+        assert "已将上传照片转为标准 LaTeX" in coff["user_turn"]["content"]
+        assert coff["assistant_turn"]["content"]
+
+        # 4. Two-stage Chat targeting a text-only DeepSeek model: Stage 1 uses Vision client -> LaTeX,
+        #    Stage 2 sends pure text + clean LaTeX to DeepSeek (zero image payload sent to DeepSeek!)
+        ds_seen_messages = []
+
+        class _FakeReply:
+            def __init__(self, content, model):
+                self.content = content
+                self.model = model
+
+        class _FakeVision:
+            model = "gemini-3.5-flash-lite"
+            base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+            def chat(self, messages, **_):
+                # Must receive multimodal image_url payload
+                assert isinstance(messages[-1]["content"], list)
+                return _FakeReply(r"设 $A, B \subseteq \mathbb{R}$ 非空有上界，证明：$$\sup(A+B) = \sup A + \sup B$$", self.model)
+
+        class _FakeDeepSeekTextOnly:
+            model = "deepseek-reasoner"
+            api_key = None
+            def chat(self, messages, **_):
+                ds_seen_messages.append(messages[-1]["content"])
+                # Text-only model receives pure string with transcribed LaTeX — never raw image arrays!
+                assert isinstance(messages[-1]["content"], str)
+                assert r"\sup(A+B)" in messages[-1]["content"]
+                return _FakeReply(r"很好的题目！我们先分两步：第一步先证明 $\sup A + \sup B$ 是 $A+B$ 的上界，你试试写出任意 $x \in A, y \in B$ 的不等式？", self.model)
+
+        monkeypatch.setattr(llm_client, "resolve_study_client", lambda *a, **kw: _FakeDeepSeekTextOnly())
+        monkeypatch.setattr(llm_client, "list_vision_clients", lambda *a, **kw: [("Vision", _FakeVision())])
+
+        chat_ds = client.post(
+            f"/api/study/courses/{wid}/chat",
+            json={
+                "message": "请帮我引导这道证明题",
+                "photos": [{"filename": "sup_prob.png", "content_base64": png_b64}],
+                "photo_ocr_mode": "auto",
+                "provider_id": "deepseek",
+                "model": "deepseek-reasoner",
+                "ui_language": "zh-CN",
+            },
+        )
+        assert chat_ds.status_code == 200, chat_ds.text
+        cds = chat_ds.json()
+        assert cds["photo_transcription"]["mode_used"] in ("vision", "vision+local")
+        assert r"\sup(A+B)" in cds["user_turn"]["content"]
+        assert cds["assistant_turn"]["model"] == "deepseek-reasoner"
+        assert len(ds_seen_messages) == 1
+
+
 def test_workbench_static_assets_and_js_syntax():
     with TestClient(create_app(db_path=":memory:")) as client:
         for path in (

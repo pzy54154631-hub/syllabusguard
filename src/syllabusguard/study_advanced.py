@@ -18,7 +18,9 @@ from .llm_client import ProviderError
 MAX_HANDWRITING_PAGES = 120
 MAX_LOCAL_HANDWRITING_PAGES = 200
 CLOUD_VISION_BATCH_PAGES = 4
-SUPPORTED_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+SUPPORTED_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+MAX_CHAT_PHOTOS = 3
+MAX_CHAT_PHOTO_BYTES = 20 * 1024 * 1024
 
 
 def _extract_json_block(text: str) -> dict | None:
@@ -580,8 +582,9 @@ def _render_handwriting_images(filename: str, raw_bytes: bytes, pages_spec: str,
         raise ValueError(f"File exceeds the {study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024)} MB size limit.")
 
     if lower.endswith(SUPPORTED_IMAGE_EXTS):
-        mime = "image/png" if lower.endswith(".png") else ("image/webp" if lower.endswith(".webp") else "image/jpeg")
-        b64 = base64.b64encode(raw_bytes).decode("ascii")
+        from . import local_latex
+        norm_bytes, mime = local_latex.normalize_photo_bytes(raw_bytes, filename)
+        b64 = base64.b64encode(norm_bytes).decode("ascii")
         return [{"page": 1, "data_url": f"data:{mime};base64,{b64}"}], ""
 
     if lower.endswith(".pdf"):
@@ -1019,4 +1022,144 @@ def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw
         "latex": final_latex,
         "latency_ms": round(1000 * (monotonic() - started)),
         "saved_material_id": saved_material["material_id"] if saved_material else None,
+    }
+
+
+# =========================================================================
+# 4. Chat Photo -> Clean LaTeX Pre-Processor (Enables Any Text-Only Model!)
+# =========================================================================
+
+def transcribe_chat_photos_to_latex(
+    store,
+    workspace_id: str,
+    photos: list[dict],
+    *,
+    ocr_mode: str = "auto",
+    vision_clients: list[tuple[str, object]] | None = None,
+    ui_language: str = "zh-CN",
+) -> dict:
+    """Convert 1-3 uploaded problem/note photos into clean Markdown+LaTeX BEFORE asking any tutor LLM.
+
+    This guarantees text-only models (DeepSeek, Qwen-text, Ollama text, Offline) can tutor accurately on
+    photo questions, and speeds up / improves math recognition for all models.
+    """
+    from . import local_latex
+
+    course = store.get_workspace(workspace_id)
+    if course is None:
+        raise LookupError("Course workspace not found.")
+    if not photos:
+        raise ValueError("Attach at least one photo.")
+    if len(photos) > MAX_CHAT_PHOTOS:
+        raise ValueError(f"Attach at most {MAX_CHAT_PHOTOS} photos per question.")
+
+    started = monotonic()
+    norm_images: list[dict] = []
+    local_parts: list[str] = []
+    local_engines: list[str] = []
+    filenames: list[str] = []
+
+    materials = store.list_materials(workspace_id, include_text=True)
+    course_terms = [t for m in materials for t in (m.get("topics") or [])][:25]
+
+    for idx, item in enumerate(photos, start=1):
+        fname = (item.get("filename") or f"photo_{idx}.png").strip()
+        raw = item.get("raw_bytes")
+        if not isinstance(raw, (bytes, bytearray)):
+            raw = study_notebook.decode_base64_file(item.get("content_base64") or "")
+        raw = bytes(raw)
+        if not raw or len(raw) > MAX_CHAT_PHOTO_BYTES:
+            raise ValueError(f"Photo '{fname}' must be non-empty and under {MAX_CHAT_PHOTO_BYTES // (1024 * 1024)} MB.")
+
+        norm_bytes, mime = local_latex.normalize_photo_bytes(raw, fname)
+        b64 = base64.b64encode(norm_bytes).decode("ascii")
+        norm_images.append({"page": idx, "filename": fname, "data_url": f"data:{mime};base64,{b64}"})
+        filenames.append(fname)
+
+        # Always run fast local CPU RapidOCR when in local or auto mode (serves both as zero-API fallback & cross-check hint!)
+        if ocr_mode in ("local", "auto"):
+            loc = local_latex.ocr_photo_to_markdown_latex(norm_bytes, fname, course_terms=course_terms)
+            if loc["engine"] not in local_engines:
+                local_engines.append(loc["engine"])
+            prefix = f"**图 {idx}（{fname}）**\n" if len(photos) > 1 else ""
+            local_parts.append(f"{prefix}{loc['latex_markdown']}")
+
+    local_markdown = "\n\n".join(local_parts).strip()
+
+    # Ground symbols against uploaded course textbook / notes
+    ref_query = f"{course['title']} {local_markdown[:400]}"
+    ref_chunks = study_notebook.retrieve_material_context(materials, ref_query, top_k=3)
+    ref_sources = [f"{c['title']} ({c.get('location') or c['kind']})" for c in ref_chunks]
+    ref_ctx = "\n".join(f"- [{c['title']}] {c['excerpt'][:350]}" for c in ref_chunks)
+
+    clients = list(vision_clients or [])
+    if ocr_mode != "local" and clients:
+        zh = ui_language == "zh-CN"
+        label, client = clients[0]
+        sys_prompt = (
+            "You are a fast, ultra-accurate academic math & STEM OCR-to-LaTeX transcriber.\n"
+            "The student uploaded photo(s) of a textbook problem, homework exercise, blackboard derivation, or handwritten attempt.\n"
+            "Your ONLY job is to transcribe the photo(s) into crisp Markdown + standard LaTeX so a downstream Socratic tutor model "
+            "(which may be text-only) can read every equation, given condition, sub-question, and handwritten step with 100% accuracy.\n"
+            "Rules:\n"
+            "1. Wrap inline math in `$...$` and display equations in `$$...$$`.\n"
+            "2. Preserve all Chinese/English text, problem numbers, conditions, and the student's existing steps verbatim.\n"
+            "3. Do NOT solve the problem or give hints yet — ONLY output the clean transcribed Markdown+LaTeX.\n"
+            "4. If any handwritten character is ambiguous, write `[?]` next to your best reading."
+        )
+        user_prompt = (
+            f"Course: {course['title']}\n"
+            f"Uploaded photo(s): {', '.join(filenames)}\n"
+            + (f"\nCourse notation reference:\n{ref_ctx[:1200]}\n" if ref_ctx else "")
+            + (f"\nLocal CPU OCR pre-read hint (verify against the actual image, fix any misread math symbols):\n{local_markdown[:1500]}\n" if local_markdown else "")
+            + ("\n请输出规范的中文/英文 Markdown + LaTeX 题目与步骤转写：" if zh else "\nOutput the clean Markdown + LaTeX transcription:")
+        )
+        try:
+            reply = client.chat([
+                {"role": "system", "content": sys_prompt},
+                _build_vision_message(user_prompt, norm_images),
+            ], max_tokens=1800)
+            cleaned = (reply.content or "").strip()
+            # Strip wrapping markdown fence if model wrapped entire output
+            m_fence = re.match(r"^```(?:markdown|md|latex|tex)?\s*\n([\s\S]*?)\n?```$", cleaned, re.IGNORECASE)
+            if m_fence:
+                cleaned = m_fence.group(1).strip()
+            if cleaned:
+                used_model = reply.model or client.model
+                engine_label = f"{used_model} + {local_engines[0]}" if local_engines else used_model
+                return {
+                    "latex_markdown": cleaned,
+                    "engine": engine_label,
+                    "mode_used": "vision+local" if local_engines else "vision",
+                    "photo_count": len(norm_images),
+                    "filenames": filenames,
+                    "latency_ms": round(1000 * (monotonic() - started)),
+                    "course_references": ref_sources,
+                }
+        except Exception:
+            # Graceful fallback to local CPU OCR -> LaTeX so the user's question never fails!
+            pass
+
+    if not local_markdown:
+        # Cloud-only mode failed or had no vision key -> run local CPU OCR fallback right now
+        for idx, item in enumerate(photos, start=1):
+            fname = filenames[idx - 1]
+            raw = item.get("raw_bytes")
+            if not isinstance(raw, (bytes, bytearray)):
+                raw = study_notebook.decode_base64_file(item.get("content_base64") or "")
+            loc = local_latex.ocr_photo_to_markdown_latex(bytes(raw), fname, course_terms=course_terms)
+            if loc["engine"] not in local_engines:
+                local_engines.append(loc["engine"])
+            prefix = f"**图 {idx}（{fname}）**\n" if len(photos) > 1 else ""
+            local_parts.append(f"{prefix}{loc['latex_markdown']}")
+        local_markdown = "\n\n".join(local_parts).strip()
+
+    return {
+        "latex_markdown": local_markdown,
+        "engine": " + ".join(local_engines) or "local-ocr",
+        "mode_used": "local",
+        "photo_count": len(norm_images),
+        "filenames": filenames,
+        "latency_ms": round(1000 * (monotonic() - started)),
+        "course_references": ref_sources,
     }

@@ -7,11 +7,12 @@ name = "syllabusguard"
 version = "0.1.0"
 requires-python = ">=3.11"
 description = "Evidence-grounded academic policy monitoring and classroom diagnostics"
-dependencies = ["pydantic>=2.12,<3", "numpy", "scipy", "PyMuPDF", "httpx", "rfc3339-validator",
+dependencies = ["pydantic>=2.12,<3", "numpy", "scipy", "PyMuPDF", "Pillow", "httpx", "rfc3339-validator",
                 "fastapi", "uvicorn", "typer", "jsonschema", "anyio>=4.1"]
 
 [project.optional-dependencies]
 eval = ["pytest", "jsonschema", "matplotlib"]
+ocr = ["rapidocr-onnxruntime>=1.4"]
 
 [project.scripts]
 syllabusguard = "syllabusguard.cli:app"
@@ -23,7 +24,9 @@ where = ["src"]
 "share/syllabusguard/community/glossaries" = ["community/glossaries/*.json"]
 "share/syllabusguard/community/school_packs" = ["community/school_packs/*.json"]
 "share/syllabusguard/schemas" = ["schemas/*.json"]
-"share/syllabusguard/web" = ["web/*"]
+"share/syllabusguard/web" = ["web/app.js", "web/index.html", "web/styles.css", "web/study_workbench.css", "web/study_workbench.js"]
+"share/syllabusguard/web/vendor/katex" = ["web/vendor/katex/katex.min.js", "web/vendor/katex/katex.min.css", "web/vendor/katex/auto-render.min.js", "web/vendor/katex/LICENSE"]
+"share/syllabusguard/web/vendor/katex/fonts" = ["web/vendor/katex/fonts/*.woff2"]
 "share/syllabusguard/eval/datasets" = ["eval/datasets/synthetic_learner_logs.json"]
 "share/syllabusguard/eval/datasets/policy_excerpts" = ["eval/datasets/policy_excerpts/*.json"]
 

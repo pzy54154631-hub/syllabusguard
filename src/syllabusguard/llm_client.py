@@ -428,14 +428,34 @@ def resolve_study_client(headers=None, *, provider_id: str | None = None, model:
     return None
 
 
+def is_vision_capable_client(client: OpenAICompatibleClient | None) -> bool:
+    """Return False for known text-only providers/models (e.g. DeepSeek, Kimi) so photo OCR skips them cleanly."""
+    if client is None:
+        return False
+    base = (client.base_url or "").rstrip("/").lower()
+    model = (client.model or "").lower()
+    if any(tok in model for tok in ("deepseek-chat", "deepseek-reasoner", "moonshot-v1")):
+        return False
+    for spec in PROVIDER_CATALOG:
+        if spec["base_url"].rstrip("/").lower() == base:
+            return bool(spec["supports_vision"])
+    return True
+
+
 def list_vision_clients(headers=None, *, primary_provider: str | None = None, primary_model: str | None = None,
-                        secondary_provider: str | None = None, secondary_model: str | None = None) -> list[tuple[str, OpenAICompatibleClient]]:
-    """Build 1 or 2 distinct vision-capable clients for multi-party handwritten notes cross-checking."""
+                        secondary_provider: str | None = None, secondary_model: str | None = None,
+                        strict_vision_only: bool = False) -> list[tuple[str, OpenAICompatibleClient]]:
+    """Build 1 or 2 distinct vision-capable clients for handwritten notes / photo -> LaTeX."""
+    headers = headers or {}
+    if strict_vision_only and (headers.get("x-llm-mode") == "offline" or primary_provider == "offline"):
+        return []
     clients: list[tuple[str, OpenAICompatibleClient]] = []
     seen_keys: set[tuple[str, str]] = set()
 
     def _try_add(label: str, client: OpenAICompatibleClient | None):
         if client is None:
+            return
+        if strict_vision_only and not is_vision_capable_client(client):
             return
         sig = (client.base_url.rstrip("/"), client.model)
         if sig in seen_keys:

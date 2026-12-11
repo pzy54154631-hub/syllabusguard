@@ -34,8 +34,8 @@
       kindHomework: "作业/实验",
       kindExam: "考试/真题",
       autoSplitLabel: "自动拆分大文档 / 作业合集（如 HW1-2 拆开、长教材按章拆分）",
-      dropTitle: "拖入一大堆文件 / 文件夹 / ZIP（最大 250 MB）",
-      dropHint: "支持 .pdf (1200页/含扫描版书签教材按章拆分) / .pptx / .md / .txt / .zip，自动拆分并识别分类",
+      dropTitle: "拖入一大堆文件 / 照片 / 文件夹 / ZIP（最大 250 MB）",
+      dropHint: "支持 .pdf (1200页/扫描版书签按章拆) / .pptx / .md / .txt / .zip / 照片(.png/.jpg/.webp 自动 OCR 转 LaTeX)",
       pasteToggle: "或直接粘贴讲义 / 大纲文字",
       pasteTitlePh: "资料标题（如：第3周老师讲义）",
       pasteBodyPh: "粘贴大纲、教材段落或老师笔记内容…",
@@ -69,7 +69,7 @@
       offlineBadge: "本地模式",
       chatWelcomeTitle: "开始针对这门课的苏格拉底式学习",
       chatWelcomeBody: "直接问任何概念、PPT 某一页、作业思路或考试错题。助教会结合你上传的资料和过往错题，一步步引导你自己想通，而不是干巴巴背答案。",
-      chatPlaceholder: "输入你的问题（Enter 发送，Shift+Enter 换行）…",
+      chatPlaceholder: "输入问题，或点左侧 📷 传题图 / 直接 Ctrl+V 粘贴截图（自动先转 LaTeX 再发给所选模型）…",
       chatSend: "发送",
       chatSending: "思考中…",
       citedLabel: "引用资料",
@@ -145,8 +145,8 @@
       kindHomework: "Homework / Lab",
       kindExam: "Exam / Quiz",
       autoSplitLabel: "Auto-split multi-chapter docs & combined HW packs (e.g., HW1–2)",
-      dropTitle: "Drop multiple files / folder / .zip (up to 250 MB)",
-      dropHint: "Supports .pdf (1200p incl. bookmarked scanned textbooks) / .pptx / .md / .txt / .zip — auto-splits & classifies",
+      dropTitle: "Drop files / photos / folder / .zip (up to 250 MB)",
+      dropHint: "Supports .pdf (1200p incl. bookmarked scans) / .pptx / .md / .txt / .zip / photos (.png/.jpg/.webp auto-OCR to LaTeX)",
       pasteToggle: "Or paste lecture notes / syllabus text",
       pasteTitlePh: "Material title (e.g., Week 3 Lecture Notes)",
       pasteBodyPh: "Paste syllabus, textbook excerpt, or teacher notes…",
@@ -180,7 +180,7 @@
       offlineBadge: "Local Mode",
       chatWelcomeTitle: "Ask anything about your course",
       chatWelcomeBody: "Ask about a textbook concept, a specific slide, a homework step, or an exam mistake. The tutor grounds hints in your uploaded files and remembers past mistakes without dumping answers.",
-      chatPlaceholder: "Ask your Socratic tutor (Enter to send, Shift+Enter for newline)…",
+      chatPlaceholder: "Ask your tutor, or click 📷 / Ctrl+V paste a problem photo (auto-converted to LaTeX first)…",
       chatSend: "Send",
       chatSending: "Thinking…",
       citedLabel: "Sources",
@@ -288,6 +288,11 @@
     maxUploadMb: 250,
     serverModel: null,
     busyChat: false,
+    busyPhotoOcr: false,
+    chatPhotos: [], // [{ id, filename, size, dataUrl, base64 }]
+    chatPhotoOcrMode: "auto", // "auto" | "local" | "cloud"
+    chatDraft: "",
+    chatLatexPreview: null,
     busyNote: false,
     busyUpload: false,
   };
@@ -1440,6 +1445,9 @@
     state.hwMaterialId = "";
     state.hwInspect = null;
     setCompiledPdfResult(null);
+    state.chatPhotos = [];
+    state.chatDraft = "";
+    state.chatLatexPreview = null;
     state.editingProfileDoc = false;
     try { localStorage.setItem(ACTIVE_COURSE_KEY, workspaceId); } catch { /* ignore */ }
     state.snapshot = await api(`/api/study/courses/${workspaceId}`);
@@ -1497,7 +1505,7 @@
       type: "file",
       id: "sw-file-input",
       multiple: true,
-      accept: ".pdf,.pptx,.md,.markdown,.txt,.zip",
+      accept: ".pdf,.pptx,.md,.markdown,.txt,.zip,.png,.jpg,.jpeg,.webp,.bmp",
       style: "display:none",
       onchange: async (e) => {
         const files = e.target.files ? Array.from(e.target.files) : [];
@@ -1860,11 +1868,99 @@
     renderWorkbench();
   }
 
+  async function addChatPhotos(files) {
+    const picked = Array.from(files || []).filter(f => (f.type && f.type.startsWith("image/")) || /\.(png|jpe?g|webp|bmp)$/i.test(f.name || ""));
+    if (!picked.length) return;
+    const room = Math.max(0, 3 - state.chatPhotos.length);
+    if (!room) {
+      const st = document.getElementById("sw-chat-status");
+      if (st) { st.className = "sw-status err"; st.textContent = "单次提问最多附带 3 张照片。"; }
+      return;
+    }
+    for (const f of picked.slice(0, room)) {
+      if (f.size > 20 * 1024 * 1024) continue;
+      const buf = await f.arrayBuffer();
+      const b64 = arrayBufferToBase64(buf);
+      const mime = f.type || (/\.png$/i.test(f.name) ? "image/png" : (/\.webp$/i.test(f.name) ? "image/webp" : "image/jpeg"));
+      state.chatPhotos.push({
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        filename: f.name || `screenshot_${state.chatPhotos.length + 1}.png`,
+        size: f.size,
+        dataUrl: `data:${mime};base64,${b64}`,
+        base64: b64,
+      });
+    }
+    state.chatLatexPreview = null;
+    renderWorkbench();
+    const st = document.getElementById("sw-chat-status");
+    if (st) {
+      st.className = "sw-status ok";
+      st.textContent = state.lang === "zh-CN"
+        ? `📷 已附带 ${state.chatPhotos.length} 张题图：点击「发送」会自动先转标准 LaTeX 再交由所选模型解答，也可先点「✨ 先转 LaTeX 预览/修改」。`
+        : `📷 Attached ${state.chatPhotos.length} photo(s): Send will auto-convert to LaTeX first so any model can read it accurately.`;
+    }
+  }
+
+  async function previewChatPhotosToLatex() {
+    if (!state.chatPhotos.length || state.busyPhotoOcr || state.busyChat || !state.activeId) return;
+    state.busyPhotoOcr = true;
+    renderWorkbench();
+    const st = document.getElementById("sw-chat-status");
+    if (st) { st.className = "sw-status"; st.textContent = "📷 正在将照片转为标准 LaTeX，请稍候…"; }
+    try {
+      const res = await api(`/api/study/courses/${state.activeId}/photo/to-latex`, {
+        body: {
+          photos: state.chatPhotos.map(p => ({ filename: p.filename, content_base64: p.base64 })),
+          ocr_mode: state.chatPhotoOcrMode,
+          ui_language: state.lang,
+        },
+      });
+      state.busyPhotoOcr = false;
+      state.chatLatexPreview = res;
+      const prefix = state.chatDraft.trim();
+      const block = `> 📷 照片转 LaTeX（${(res.filenames || []).join("、")} · ${res.engine}）\n\n${res.latex_markdown}`;
+      state.chatDraft = prefix ? `${prefix}\n\n${block}` : `请结合下面照片转成的 LaTeX 题目/步骤，一步步引导我：\n\n${block}`;
+      state.chatPhotos = [];
+      renderWorkbench();
+      const box = document.getElementById("sw-chat-input");
+      if (box) { box.value = state.chatDraft; box.focus(); }
+      const st2 = document.getElementById("sw-chat-status");
+      if (st2) {
+        st2.className = "sw-status ok";
+        st2.textContent = `✅ 照片已转为 LaTeX（${res.engine} · ${(res.latency_ms / 1000).toFixed(1)}s），已填入输入框，检查无误后可直接发给任意模型！`;
+      }
+    } catch (err) {
+      state.busyPhotoOcr = false;
+      renderWorkbench();
+      const st2 = document.getElementById("sw-chat-status");
+      if (st2) { st2.className = "sw-status err"; st2.textContent = err.message; }
+    }
+  }
+
   function buildChatTab() {
     const snap = state.snapshot;
     const summary = snap.summary;
     const modelName = activeModelLabel();
-    const container = el("div");
+    const container = el("div", {
+      ondragover: (e) => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+          e.preventDefault();
+          container.classList.add("sw-chat-drop-active");
+        }
+      },
+      ondragleave: () => container.classList.remove("sw-chat-drop-active"),
+      ondrop: async (e) => {
+        container.classList.remove("sw-chat-drop-active");
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files.length) {
+          const imgs = Array.from(files).filter(f => (f.type && f.type.startsWith("image/")) || /\.(png|jpe?g|webp|bmp)$/i.test(f.name || ""));
+          if (imgs.length) {
+            e.preventDefault();
+            await addChatPhotos(imgs);
+          }
+        }
+      },
+    });
 
     const memStrip = el("div", { class: "sw-memory-strip" },
       el("span", { class: "sw-tag", text: `📚 ${summary.materials_count} ${T("memMaterials")}` }),
@@ -1904,7 +2000,7 @@
           metaRight ? el("span", { text: metaRight }) : null,
         ));
         if (isUser) {
-          msg.append(el("div", {}, renderInline(turn.content)));
+          msg.append(renderMarkdown(turn.content));
         } else {
           msg.append(renderMarkdown(turn.content));
           const refs = el("div", { class: "sw-msg-refs" });
@@ -1935,6 +2031,7 @@
         type: "button",
         text: T(qk),
         onclick: () => {
+          state.chatDraft = T(qk);
           const box = document.getElementById("sw-chat-input");
           if (box) { box.value = T(qk); box.focus(); }
         },
@@ -1943,11 +2040,100 @@
     container.append(quickRow);
 
     const statusLine = el("p", { class: "sw-status", id: "sw-chat-status", style: "padding:0 1.15rem;" });
+    container.append(statusLine);
+
+    // Live Photo Tray (shows attached thumbnails + "先转 LaTeX 再问" mode & preview button)
+    if (state.chatPhotos.length) {
+      const thumbs = el("div", { class: "sw-photo-thumbs" });
+      for (const ph of state.chatPhotos) {
+        thumbs.append(el("div", { class: "sw-photo-chip" },
+          el("img", { class: "sw-photo-thumb", src: ph.dataUrl, alt: ph.filename }),
+          el("span", { text: `${ph.filename.slice(0, 22)} (${(ph.size / 1024).toFixed(0)} KB)` }),
+          el("button", {
+            type: "button", class: "sw-btn danger", text: "✕",
+            onclick: () => {
+              state.chatPhotos = state.chatPhotos.filter(x => x.id !== ph.id);
+              renderWorkbench();
+            },
+          }),
+        ));
+      }
+      const ocrModeSel = el("select", {
+        class: "sw-select", id: "sw-chat-ocr-mode", style: "width:auto;padding:0.28rem 0.5rem;font-size:0.78rem;",
+        onchange: (e) => { state.chatPhotoOcrMode = e.target.value; },
+      },
+        el("option", { value: "auto", text: "⚡ 自动转 LaTeX（视觉+本地OCR）", selected: state.chatPhotoOcrMode === "auto" }),
+        el("option", { value: "local", text: "🖥️ 仅本地 CPU OCR 转 LaTeX（零API/离线）", selected: state.chatPhotoOcrMode === "local" }),
+        el("option", { value: "cloud", text: "☁️ 仅云端视觉高精度转 LaTeX", selected: state.chatPhotoOcrMode === "cloud" }),
+      );
+      const previewBtn = el("button", {
+        type: "button", class: "sw-btn small", id: "sw-chat-photo-to-latex",
+        disabled: state.busyPhotoOcr || state.busyChat,
+        text: state.busyPhotoOcr ? "正在转 LaTeX…" : "✨ 先转 LaTeX 预览/修改",
+        onclick: previewChatPhotosToLatex,
+      });
+      container.append(el("div", { class: "sw-photo-tray", id: "sw-chat-photo-tray" },
+        thumbs,
+        el("div", { class: "sw-photo-bar" },
+          el("span", { text: "🔁 自动「先转标准 LaTeX → 再交给所选模型」（DeepSeek 等不支持识图模型也能精准读题）" }),
+          ocrModeSel,
+          previewBtn,
+        ),
+      ));
+    }
+
+    // Live KaTeX Preview card when user clicked "✨ 先转 LaTeX 预览/修改"
+    if (state.chatLatexPreview) {
+      const lp = state.chatLatexPreview;
+      container.append(el("div", { class: "sw-chat-latex-preview", id: "sw-chat-latex-preview" },
+        el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:0.4rem;margin-bottom:0.35rem;" },
+          el("strong", { style: "font-size:0.82rem;color:var(--accent);", text: `📷 照片已转 LaTeX 预览（${lp.engine} · ${(lp.latency_ms / 1000).toFixed(1)}s）— 下方输入框可自由修改后发送` }),
+          el("button", {
+            type: "button", class: "sw-btn small ghost", text: "收起预览",
+            onclick: () => { state.chatLatexPreview = null; renderWorkbench(); },
+          }),
+        ),
+        renderMarkdown(lp.latex_markdown),
+      ));
+    }
+
+    const photoInput = el("input", {
+      type: "file",
+      id: "sw-chat-photo-input",
+      accept: "image/*",
+      multiple: true,
+      style: "display:none",
+      onchange: async (e) => {
+        if (e.target.files && e.target.files.length) {
+          await addChatPhotos(e.target.files);
+          photoInput.value = "";
+        }
+      },
+    });
+    const photoBtn = el("button", {
+      class: "sw-btn",
+      type: "button",
+      id: "sw-chat-photo-btn",
+      title: "拍照或上传题目/板书/手写草稿照片（也支持直接拖入或 Ctrl+V 粘贴截图），自动先转 LaTeX 再提问",
+      disabled: state.busyChat || state.busyPhotoOcr,
+      text: state.chatPhotos.length ? `📷 题图 (${state.chatPhotos.length})` : "📷 传题图",
+      onclick: () => photoInput.click(),
+    });
+
     const textarea = el("textarea", {
       class: "sw-textarea",
       id: "sw-chat-input",
       placeholder: T("chatPlaceholder"),
       rows: "2",
+      oninput: (e) => { state.chatDraft = e.target.value; },
+      onpaste: async (e) => {
+        const items = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
+        const imgFiles = items.filter(it => it.type && it.type.startsWith("image/")).map(it => it.getAsFile()).filter(Boolean);
+        if (imgFiles.length) {
+          e.preventDefault();
+          await addChatPhotos(imgFiles);
+        }
+      },
       onkeydown: (e) => {
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
@@ -1955,16 +2141,21 @@
         }
       },
     });
+    textarea.value = state.chatDraft || "";
+
+    const hasPhotos = state.chatPhotos.length > 0;
     const sendBtn = el("button", {
       class: "sw-btn primary",
       type: "button",
       id: "sw-chat-send",
-      disabled: state.busyChat,
-      text: state.busyChat ? T("chatSending") : T("chatSend"),
+      disabled: state.busyChat || state.busyPhotoOcr,
+      text: state.busyChat
+        ? (hasPhotos ? "📷 转 LaTeX 并思考中…" : T("chatSending"))
+        : (hasPhotos ? "📷 转 LaTeX 并发送" : T("chatSend")),
       onclick: () => sendMessage(textarea, statusLine),
     });
 
-    container.append(statusLine, el("div", { class: "sw-composer" }, textarea, sendBtn));
+    container.append(photoInput, el("div", { class: "sw-composer" }, photoBtn, textarea, sendBtn));
 
     setTimeout(() => {
       const box = document.getElementById("sw-chat-log");
@@ -1974,32 +2165,52 @@
   }
 
   async function sendMessage(textarea, statusLine) {
-    if (state.busyChat || !state.activeId) return;
+    if (state.busyChat || state.busyPhotoOcr || !state.activeId) return;
     const msg = textarea.value.trim();
-    if (!msg) return;
+    const attachedPhotos = state.chatPhotos.slice();
+    if (!msg && !attachedPhotos.length) return;
     state.busyChat = true;
-    textarea.value = ""; // Auto-clear immediately on send
+    state.chatDraft = "";
+    state.chatLatexPreview = null;
+    textarea.value = "";
     renderWorkbench();
     const st = document.getElementById("sw-chat-status");
-    if (st) { st.className = "sw-status"; st.textContent = T("chatSending"); }
+    if (st) {
+      st.className = "sw-status";
+      st.textContent = attachedPhotos.length
+        ? "📷 第 1 步：正在将照片转为标准 LaTeX → 第 2 步：发送给当前模型苏格拉底解答…"
+        : T("chatSending");
+    }
     try {
-      const res = await api(`/api/study/courses/${state.activeId}/chat`, {
-        body: {
-          message: msg,
-          ui_language: state.lang,
-          focus_record_id: state.focusRecord ? state.focusRecord.record_id : undefined,
-          ...selectedModelFields(),
-        },
-      });
+      const payload = {
+        message: msg,
+        ui_language: state.lang,
+        focus_record_id: state.focusRecord ? state.focusRecord.record_id : undefined,
+        ...selectedModelFields(),
+      };
+      if (attachedPhotos.length) {
+        payload.photos = attachedPhotos.map(p => ({ filename: p.filename, content_base64: p.base64 }));
+        payload.photo_ocr_mode = state.chatPhotoOcrMode;
+      }
+      const res = await api(`/api/study/courses/${state.activeId}/chat`, { body: payload });
       state.busyChat = false;
+      state.chatPhotos = [];
       state.focusRecord = null;
       await refreshCourses(state.activeId, res.snapshot);
       if (res.fallback_reason) {
         const st2 = document.getElementById("sw-chat-status");
         if (st2) { st2.className = "sw-status err"; st2.textContent = res.fallback_reason; }
+      } else if (res.photo_transcription) {
+        const pt = res.photo_transcription;
+        const st2 = document.getElementById("sw-chat-status");
+        if (st2) {
+          st2.className = "sw-status ok";
+          st2.textContent = `✅ 照片已先转标准 LaTeX（${pt.engine} · ${(pt.latency_ms / 1000).toFixed(1)}s），并已交给当前模型解答！`;
+        }
       }
     } catch (err) {
       state.busyChat = false;
+      state.chatDraft = msg;
       renderWorkbench();
       const st2 = document.getElementById("sw-chat-status");
       if (st2) { st2.className = "sw-status err"; st2.textContent = err.message; }

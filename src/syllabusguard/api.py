@@ -24,12 +24,12 @@ from . import study_advanced
 from . import study_notebook
 from .llm_client import ProviderError, ProviderResponseTooLarge
 from .schemas import (AgentTurnRequest, BilingualParityRequest, CompileLatexRequest, HandwritingInspectRequest,
-                      HandwritingLatexRequest, Language, ProviderSettings, RedTeamRequest, SlideDeckGenerateRequest,
-                      SlideDeckRefineRequest, StudyChatRequest, StudyCourseCreateRequest, StudyMaterialBatchRequest,
-                      StudyMaterialCreateRequest, StudyMaterialUpdateRequest, StudyNoteGenerateRequest,
-                      StudyNoteUpdateRequest, StudyPlanRequest, StudyProfileUpdateRequest, StudyQuizGenerateRequest,
-                      StudyQuizSubmitRequest, StudyRecordCreateRequest, StudyRecordUpdateRequest,
-                      WorkspaceCreateRequest)
+                      HandwritingLatexRequest, Language, PhotoToLatexRequest, ProviderSettings, RedTeamRequest,
+                      SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyChatRequest, StudyCourseCreateRequest,
+                      StudyMaterialBatchRequest, StudyMaterialCreateRequest, StudyMaterialUpdateRequest,
+                      StudyNoteGenerateRequest, StudyNoteUpdateRequest, StudyPlanRequest, StudyProfileUpdateRequest,
+                      StudyQuizGenerateRequest, StudyQuizSubmitRequest, StudyRecordCreateRequest,
+                      StudyRecordUpdateRequest, WorkspaceCreateRequest)
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
                       InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
                       SessionRequest, SessionStore, TurnRequest, UploadOptions)
@@ -602,21 +602,100 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         return {"deleted": record_id, "snapshot": _course_snapshot(workspace_id)}
 
+    @app.post("/api/study/courses/{workspace_id}/photo/to-latex")
+    async def study_photo_to_latex(workspace_id: str, request: Request, body: PhotoToLatexRequest):
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        ocr_headers = dict(request.headers)
+        if body.ocr_mode == "cloud":
+            ocr_headers.pop("x-llm-mode", None)
+        vision_clients = [] if body.ocr_mode == "local" else llm_client.list_vision_clients(
+            ocr_headers,
+            primary_provider=body.ocr_provider_id,
+            primary_model=body.ocr_model,
+            strict_vision_only=True,
+        )
+        try:
+            return await run_in_threadpool(
+                study_advanced.transcribe_chat_photos_to_latex,
+                store.workspaces,
+                workspace_id,
+                [p.model_dump() for p in body.photos],
+                ocr_mode=body.ocr_mode,
+                vision_clients=vision_clients,
+                ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+
     @app.post("/api/study/courses/{workspace_id}/chat")
     async def study_chat(workspace_id: str, request: Request, body: StudyChatRequest):
         client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
-        if client and client.api_key and client.api_key in body.message:
+        if client and client.api_key and body.message and client.api_key in body.message:
             raise InvalidRequest("Credentials cannot be included in chat content.")
+
+        user_text = (body.message or "").strip()
+        photo_transcription = None
+        if body.photos:
+            # Two-stage pipeline: FIRST transcribe photo(s) -> clean LaTeX (via vision-capable model or local CPU OCR),
+            # THEN pass clean LaTeX text to ANY chosen tutoring model (even text-only DeepSeek / Qwen / Offline!).
+            ocr_headers = dict(request.headers)
+            if body.photo_ocr_mode == "cloud":
+                ocr_headers.pop("x-llm-mode", None)
+            if body.ocr_provider_id:
+                ocr_headers.pop("x-llm-base-url", None)
+                ocr_headers.pop("x-llm-model", None)
+                ocr_headers.pop("x-llm-api-key", None)
+            vision_clients = [] if body.photo_ocr_mode == "local" else llm_client.list_vision_clients(
+                ocr_headers,
+                primary_provider=body.ocr_provider_id or (body.provider_id if body.provider_id not in ("deepseek", "kimi", "offline") else None),
+                primary_model=body.ocr_model or (body.model if body.provider_id not in ("deepseek", "kimi", "offline") else None),
+                strict_vision_only=True,
+            )
+            try:
+                photo_transcription = await run_in_threadpool(
+                    study_advanced.transcribe_chat_photos_to_latex,
+                    store.workspaces,
+                    workspace_id,
+                    [p.model_dump() for p in body.photos],
+                    ocr_mode=body.photo_ocr_mode,
+                    vision_clients=vision_clients,
+                    ui_language=body.ui_language,
+                )
+            except LookupError:
+                raise service.NotFound("Unknown course workspace.") from None
+            except ValueError as exc:
+                raise InvalidRequest(str(exc)) from None
+
+            sec = photo_transcription["latency_ms"] / 1000.0
+            fnames = "、".join(photo_transcription["filenames"])
+            header_line = (
+                f"> 📷 **已将上传照片转为标准 LaTeX**（{fnames} · 引擎：`{photo_transcription['engine']}` · {sec:.1f}s）"
+                if body.ui_language == "zh-CN"
+                else f"> 📷 **Uploaded photo converted to LaTeX** ({fnames} · engine: `{photo_transcription['engine']}` · {sec:.1f}s)"
+            )
+            default_ask = (
+                "请结合上面从照片转出的题目与公式，一步步用苏格拉底方式引导我思考，先别直接给最终答案。"
+                if body.ui_language == "zh-CN"
+                else "Please guide me Socratically through the transcribed problem and formulas above without giving away the final answer."
+            )
+            ask_line = user_text or default_ask
+            user_text = f"{ask_line}\n\n{header_line}\n\n{photo_transcription['latex_markdown']}"
+
+        if not user_text:
+            raise InvalidRequest("Please enter a question or attach a photo.")
         try:
             turn = await run_in_threadpool(
-                study_notebook.run_study_chat, store.workspaces, workspace_id, body.message,
+                study_notebook.run_study_chat, store.workspaces, workspace_id, user_text,
                 client=client, ui_language=body.ui_language, focus_record_id=body.focus_record_id,
             )
         except LookupError:
             raise service.NotFound("Unknown course workspace.") from None
         except ValueError as exc:
             raise InvalidRequest(str(exc)) from None
-        return {**turn, "snapshot": _course_snapshot(workspace_id)}
+        return {**turn, "photo_transcription": photo_transcription, "snapshot": _course_snapshot(workspace_id)}
 
     @app.post("/api/study/courses/{workspace_id}/notes/generate")
     async def study_generate_note(workspace_id: str, request: Request, body: StudyNoteGenerateRequest):

@@ -9,9 +9,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     CUDA_VISIBLE_DEVICES="" \
+    OMP_NUM_THREADS=2 \
+    OPENBLAS_NUM_THREADS=2 \
     PORT=8000 \
     SYLLABUSGUARD_LEDGER_PATH=/data/ledger.sqlite3 \
     SYLLABUSGUARD_DB_PATH=/data/workspaces.sqlite3
+
+# Minimal CPU runtime libraries for Pillow + RapidOCR ONNX photo-to-LaTeX (zero GPU required).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
 COPY pyproject.toml README.md LICENSE ./
@@ -21,9 +28,8 @@ COPY schemas ./schemas
 COPY web ./web
 COPY eval/datasets ./eval/datasets
 
-# A regular (non-editable) install places the web app, glossaries, schemas and seed
-# syllabi under <prefix>/share/syllabusguard, where the service looks for them.
-RUN pip install . \
+# Install package + local CPU OCR extra so photo upload -> LaTeX works out of the box in Docker.
+RUN pip install ".[ocr]" \
     && useradd --create-home --uid 10001 syllabusguard \
     && mkdir -p /data && chown syllabusguard /data
 

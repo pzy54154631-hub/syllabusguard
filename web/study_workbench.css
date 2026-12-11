@@ -465,8 +465,14 @@
 
 .sw-composer textarea {
   flex: 1;
+  min-width: 0;
   min-height: 52px;
   max-height: 150px;
+}
+
+.sw-composer .sw-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* Mistake records tab */
@@ -967,4 +973,78 @@
   height: 580px;
   border: 0;
   background: #fff;
+}
+
+/* Chat Photo Upload & Photo -> LaTeX Pre-Processor Tray */
+.sw-chat-drop-active {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+  background: var(--accent-soft);
+}
+
+.sw-photo-tray {
+  margin: 0 1.15rem 0.5rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--rule-strong);
+  background: var(--surface-sunken);
+  display: grid;
+  gap: 0.5rem;
+}
+
+.sw-photo-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.sw-photo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.28rem 0.45rem 0.28rem 0.28rem;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  font-size: 0.78rem;
+}
+
+.sw-photo-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 5px;
+  object-fit: cover;
+  border: 1px solid var(--rule);
+  background: #fff;
+}
+
+.sw-photo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+
+.sw-chat-latex-preview {
+  margin: 0 1.15rem 0.55rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--accent);
+  background: var(--surface-raised);
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: 0.86rem;
+}
+
+.sw-msg.user .sw-md blockquote {
+  margin: 0.45rem 0;
+  padding: 0.35rem 0.65rem;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-sunken);
+  border-radius: 4px;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
 }

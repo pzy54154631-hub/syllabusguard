@@ -299,8 +299,23 @@ def _extract_pdf(raw_bytes: bytes) -> tuple[str, int]:
     return info["text"], info["page_count"]
 
 
+SUPPORTED_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+
+
+def _extract_image_material(filename: str, raw_bytes: bytes) -> tuple[str, int]:
+    """Transcribe an uploaded photo (blackboard / handwritten notes / problem snapshot) locally into Markdown+LaTeX."""
+    from . import local_latex
+
+    res = local_latex.ocr_photo_to_markdown_latex(raw_bytes, filename)
+    body = (
+        f"[Photo Material · {res['engine']}]\n\n"
+        f"{res['latex_markdown']}"
+    ).strip()
+    return body[:MAX_MATERIAL_CHARS], 1
+
+
 def extract_material_text(filename: str, raw_bytes: bytes) -> tuple[str, int]:
-    """Extract clean text and page/slide count from .pdf, .pptx, .md, or .txt."""
+    """Extract clean text and page/slide count from .pdf, .pptx, .md, .txt, or photo images."""
     if not raw_bytes:
         raise ValueError("Uploaded file is empty.")
     if len(raw_bytes) > MAX_MATERIAL_BYTES:
@@ -310,6 +325,8 @@ def extract_material_text(filename: str, raw_bytes: bytes) -> tuple[str, int]:
         return _extract_pptx(raw_bytes)
     if lower.endswith(".pdf"):
         return _extract_pdf(raw_bytes)
+    if lower.endswith(SUPPORTED_IMAGE_EXTS):
+        return _extract_image_material(filename, raw_bytes)
     if lower.endswith((".md", ".markdown", ".txt")):
         try:
             text = raw_bytes.decode("utf-8-sig").strip()
@@ -323,7 +340,7 @@ def extract_material_text(filename: str, raw_bytes: bytes) -> tuple[str, int]:
         text = text[:MAX_MATERIAL_CHARS]
         pages = max(1, (len(text) + 2999) // 3000)
         return text, pages
-    raise ValueError("Supported file types: .pdf, .pptx, .md, .txt.")
+    raise ValueError("Supported file types: .pdf, .pptx, .md, .txt, .png, .jpg, .jpeg, .webp.")
 
 
 def decode_base64_file(encoded: str) -> bytes:
@@ -364,8 +381,10 @@ def classify_material(filename: str, content_text: str, page_count: int = 1) -> 
         bump("textbook", 5.5, "文件名含教材/上下册/版本标识")
     if "[scanned textbook" in head:
         bump("textbook", 4.5, "扫描版书签教材")
-    if re.search(r"handout|note|summary|cheat[_\s-]?sheet|guide|review|课堂笔记|手写笔记|讲义|笔记|专题|要点", name):
-        bump("teacher_notes", 5.0, "文件名含课堂笔记/讲义标识")
+    if re.search(r"handout|note|summary|cheat[_\s-]?sheet|guide|review|课堂笔记|手写笔记|讲义|笔记|专题|要点|板书|黑板|拍照|照片|screenshot|photo|img[_-]?\d", name):
+        bump("teacher_notes", 5.0, "文件名含课堂笔记/照片/板书标识")
+    if "[photo material" in head:
+        bump("teacher_notes", 2.0, "照片自动 OCR 转 LaTeX")
 
     # Content cues (top 3000 chars)
     if sum(1 for kw in ("grading", "office hours", "course policy", "academic integrity",
@@ -542,7 +561,7 @@ def expand_zip_archive(filename: str, raw_bytes: bytes) -> list[tuple[str, bytes
             if norm.startswith("__MACOSX/") or "/__MACOSX/" in norm or Path(norm).name.startswith("."):
                 continue
             lower = norm.lower()
-            if not lower.endswith((".pdf", ".pptx", ".md", ".markdown", ".txt")):
+            if not lower.endswith((".pdf", ".pptx", ".md", ".markdown", ".txt", ".png", ".jpg", ".jpeg", ".webp", ".bmp")):
                 continue
             if info.file_size > MAX_MATERIAL_BYTES:
                 continue
@@ -587,7 +606,9 @@ def ingest_batch_files(store, workspace_id: str, file_items: list[dict], *,
 
     for fname, raw, origin in expanded_inputs:
         pdf_chapters: list[dict] = []
-        is_pdf = fname.lower().endswith(".pdf")
+        lower_f = fname.lower()
+        is_pdf = lower_f.endswith(".pdf")
+        is_image = lower_f.endswith(SUPPORTED_IMAGE_EXTS)
         try:
             if is_pdf:
                 pdf_info = _extract_pdf_rich(raw)
@@ -598,8 +619,8 @@ def ingest_batch_files(store, workspace_id: str, file_items: list[dict], *,
             skipped.append({"filename": fname, "reason": str(exc)})
             continue
 
-        # Cache original PDF on disk alongside SQLite so large textbooks/notes never need re-uploading!
-        cached_pdf_path = store.save_pdf_blob(workspace_id, fname, raw) if is_pdf else None
+        # Cache original PDF or photo on disk alongside SQLite so large textbooks/notes/photos never need re-uploading!
+        cached_pdf_path = store.save_pdf_blob(workspace_id, fname, raw) if (is_pdf or is_image) else None
 
         # Shorten messy z-lib filenames neatly for display
         raw_stem = Path(fname).stem.replace("_", " ").strip() or fname

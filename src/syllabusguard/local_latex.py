@@ -417,6 +417,94 @@ def _default_cjk_font() -> str:
     return "Noto Serif CJK SC"
 
 
+def normalize_photo_bytes(raw_bytes: bytes, filename: str = "photo.png", *, max_edge: int = 2200) -> tuple[bytes, str]:
+    """EXIF-orient, flatten alpha onto white, and downscale oversized phone photos for fast OCR/Vision."""
+    lower = (filename or "").lower()
+    fallback_mime = "image/png" if lower.endswith(".png") else ("image/webp" if lower.endswith(".webp") else "image/jpeg")
+    if not raw_bytes:
+        raise ValueError("Uploaded photo is empty.")
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(io.BytesIO(raw_bytes)) as im:
+            im = ImageOps.exif_transpose(im)
+            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                bg = Image.new("RGB", im.size, (255, 255, 255))
+                alpha_im = im.convert("RGBA")
+                bg.paste(alpha_im, mask=alpha_im.split()[-1])
+                im = bg
+            elif im.mode != "RGB":
+                im = im.convert("RGB")
+            w, h = im.size
+            if max(w, h) > max_edge:
+                scale = max_edge / float(max(w, h))
+                im = im.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, format="PNG", optimize=True)
+            out = buf.getvalue()
+            if len(out) > 2_600_000:
+                buf = io.BytesIO()
+                im.save(buf, format="JPEG", quality=88, optimize=True)
+                return buf.getvalue(), "image/jpeg"
+            return out, "image/png"
+    except Exception:
+        return raw_bytes, fallback_mime
+
+
+def ocr_photo_to_markdown_latex(raw_bytes: bytes, filename: str = "photo.png", *,
+                                course_terms: list[str] | None = None) -> dict:
+    """100% local CPU photo -> clean Markdown + LaTeX transcription (deployment-friendly, zero GPU/API)."""
+    norm_bytes, _ = normalize_photo_bytes(raw_bytes, filename)
+    rapid_lines, rapid_text = _ocr_rapidocr(norm_bytes)
+    win_lines = _ocr_windows_native(norm_bytes) if (not rapid_lines or len(rapid_lines) <= 25) else []
+    merged, notes = _reconcile_local_ocr_lines(rapid_lines, win_lines, [], course_terms or [])
+
+    engines: list[str] = []
+    if rapid_lines:
+        engines.append("rapidocr-onnxruntime")
+    if win_lines:
+        engines.append("Windows.Media.Ocr")
+    if not engines:
+        engines.append("local-fallback")
+
+    md_lines: list[str] = []
+    eq_buf: list[str] = []
+
+    def flush_eq():
+        if not eq_buf:
+            return
+        if len(eq_buf) == 1:
+            md_lines.append(f"$$\n{eq_buf[0]}\n$$")
+        else:
+            joined = " \\\\\n".join(eq_buf)
+            md_lines.append(f"$$\n\\begin{{aligned}}\n{joined}\n\\end{{aligned}}\n$$")
+        eq_buf.clear()
+
+    for raw in merged:
+        cleaned_raw = re.sub(r"\s*%\s*\[low-confidence[^\]]*\]", "", raw).strip()
+        if not cleaned_raw:
+            continue
+        converted, is_eq = _convert_line_to_latex(cleaned_raw)
+        if not converted:
+            continue
+        if is_eq:
+            eq_buf.append(converted)
+        else:
+            flush_eq()
+            md_lines.append(cleaned_raw)
+    flush_eq()
+
+    latex_md = "\n\n".join(md_lines).strip()
+    if not latex_md:
+        latex_md = rapid_text.strip() or f"（照片 `{filename}` 未检出清晰文字，建议换更清晰的拍照或开启云端视觉转 LaTeX）"
+    return {
+        "latex_markdown": latex_md,
+        "raw_text": "\n".join(merged).strip() or rapid_text.strip(),
+        "engine": " + ".join(engines),
+        "lines_count": len(merged),
+        "notes": notes,
+    }
+
+
 def _assemble_latex_document(title: str, page_blocks: list[tuple[int, list[str]]], *,
                              has_cjk: bool = False) -> tuple[str, str]:
     """Assemble clean, compilable LaTeX (.tex) + concise Markdown summary from reconciled lines."""
@@ -461,7 +549,7 @@ def _assemble_latex_document(title: str, page_blocks: list[tuple[int, list[str]]
                 continue
             if is_eq:
                 eq_buf.append(converted)
-                summary_lines.append(f"- `${converted}$`")
+                summary_lines.append(f"- ${converted}$")
             else:
                 flush_eq()
                 if re.match(r"^(?:Theorem|Lemma|Proposition|Definition|Corollary|Proof|定理|引理|定义|证明)\b", raw.strip(), re.IGNORECASE):
