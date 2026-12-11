@@ -47,6 +47,42 @@ class WorkspaceStore:
                 workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE, record_json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS learned_workflows (
                 workflow_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT);
+            CREATE TABLE IF NOT EXISTS course_materials (
+                material_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+                kind TEXT NOT NULL, title TEXT NOT NULL, filename TEXT,
+                content_text TEXT NOT NULL, topics_json TEXT NOT NULL,
+                char_count INTEGER NOT NULL DEFAULT 0, page_count INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS materials_by_workspace ON course_materials(workspace_id, created_at);
+            CREATE TABLE IF NOT EXISTS assessment_records (
+                record_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+                kind TEXT NOT NULL, title TEXT NOT NULL, date_label TEXT,
+                score_text TEXT, problem_ref TEXT, topic TEXT NOT NULL,
+                mistake_summary TEXT NOT NULL, root_cause TEXT, correction_note TEXT,
+                status TEXT NOT NULL DEFAULT 'open',
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS records_by_workspace ON assessment_records(workspace_id, updated_at);
+            CREATE TABLE IF NOT EXISTS study_qa_turns (
+                qa_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+                role TEXT NOT NULL, content TEXT NOT NULL, mode TEXT, model TEXT,
+                cited_sources_json TEXT NOT NULL DEFAULT '[]',
+                recalled_mistakes_json TEXT NOT NULL DEFAULT '[]',
+                key_takeaway TEXT, latency_ms INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS qa_by_workspace ON study_qa_turns(workspace_id, qa_id);
+            CREATE TABLE IF NOT EXISTS course_notes (
+                note_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+                title TEXT NOT NULL, focus TEXT, markdown TEXT NOT NULL,
+                sources_count INTEGER NOT NULL DEFAULT 0,
+                mistakes_count INTEGER NOT NULL DEFAULT 0,
+                questions_count INTEGER NOT NULL DEFAULT 0,
+                generated_by TEXT NOT NULL DEFAULT 'offline',
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS notes_by_workspace ON course_notes(workspace_id, updated_at);
         """)
 
     @contextmanager
@@ -170,6 +206,195 @@ class WorkspaceStore:
     def load_workflows(self) -> list[dict]:
         with self.lock:
             return [json.loads(row[0]) for row in self._db.execute("SELECT payload_json FROM learned_workflows")]
+
+    # --------------------------------------------------------- course study memory
+
+    def list_study_courses(self, limit=50):
+        with self.lock:
+            rows = self._db.execute("""SELECT w.*,
+                (SELECT COUNT(*) FROM course_materials m WHERE m.workspace_id = w.workspace_id) AS materials_count,
+                (SELECT COUNT(*) FROM assessment_records r WHERE r.workspace_id = w.workspace_id) AS mistakes_total_count,
+                (SELECT COUNT(*) FROM assessment_records r WHERE r.workspace_id = w.workspace_id AND r.status != 'mastered') AS mistakes_open_count,
+                (SELECT COUNT(*) FROM study_qa_turns q WHERE q.workspace_id = w.workspace_id AND q.role = 'user') AS questions_count,
+                (SELECT COUNT(*) FROM course_notes n WHERE n.workspace_id = w.workspace_id) AS notes_count
+                FROM workspaces w ORDER BY updated_at DESC, workspace_id LIMIT ?""", (max(0, limit),))
+            return [dict(row, source_confirmed=bool(row["source_confirmed"])) for row in rows]
+
+    def add_material(self, workspace_id, *, kind, title, content_text, filename=None, topics=None, page_count=1):
+        mid, now = uuid4().hex, _now()
+        topics_list = list(topics or [])
+        with self.transaction() as db:
+            db.execute("""INSERT INTO course_materials
+                (material_id,workspace_id,kind,title,filename,content_text,topics_json,char_count,page_count,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (mid, workspace_id, kind, title, filename, content_text,
+                 json.dumps(topics_list, ensure_ascii=False), len(content_text), max(1, int(page_count)), now))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_material(mid)
+
+    def get_material(self, material_id):
+        with self.lock:
+            row = self._db.execute("SELECT * FROM course_materials WHERE material_id=?", (material_id,)).fetchone()
+            if not row:
+                return None
+            out = dict(row)
+            out["topics"] = json.loads(out.pop("topics_json"))
+            return out
+
+    def list_materials(self, workspace_id, *, include_text=False):
+        cols = ("material_id,workspace_id,kind,title,filename,content_text,topics_json,char_count,page_count,created_at"
+                if include_text else
+                "material_id,workspace_id,kind,title,filename,topics_json,char_count,page_count,created_at")
+        with self.lock:
+            rows = self._db.execute(f"SELECT {cols} FROM course_materials WHERE workspace_id=? ORDER BY created_at DESC",
+                                    (workspace_id,))
+            items = []
+            for row in rows:
+                d = dict(row)
+                d["topics"] = json.loads(d.pop("topics_json"))
+                items.append(d)
+            return items
+
+    def delete_material(self, workspace_id, material_id):
+        with self.transaction() as db:
+            ok = bool(db.execute("DELETE FROM course_materials WHERE workspace_id=? AND material_id=?",
+                                 (workspace_id, material_id)).rowcount)
+            if ok:
+                db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
+            return ok
+
+    def add_assessment_record(self, workspace_id, *, kind, title, topic, mistake_summary,
+                              date_label=None, score_text=None, problem_ref=None,
+                              root_cause=None, correction_note=None, status="open"):
+        rid, now = uuid4().hex, _now()
+        with self.transaction() as db:
+            db.execute("""INSERT INTO assessment_records
+                (record_id,workspace_id,kind,title,date_label,score_text,problem_ref,topic,
+                 mistake_summary,root_cause,correction_note,status,created_at,updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (rid, workspace_id, kind, title, date_label, score_text, problem_ref, topic,
+                 mistake_summary, root_cause, correction_note, status, now, now))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_assessment_record(rid)
+
+    def get_assessment_record(self, record_id):
+        with self.lock:
+            row = self._db.execute("SELECT * FROM assessment_records WHERE record_id=?", (record_id,)).fetchone()
+            return dict(row) if row else None
+
+    def list_assessment_records(self, workspace_id):
+        with self.lock:
+            rows = self._db.execute("""SELECT * FROM assessment_records WHERE workspace_id=?
+                ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'reviewing' THEN 1 ELSE 2 END,
+                         updated_at DESC""", (workspace_id,))
+            return [dict(row) for row in rows]
+
+    def update_assessment_record(self, workspace_id, record_id, **fields):
+        allowed = {"kind", "title", "date_label", "score_text", "problem_ref", "topic",
+                   "mistake_summary", "root_cause", "correction_note", "status"}
+        updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
+        if not updates:
+            return self.get_assessment_record(record_id)
+        now = _now()
+        updates["updated_at"] = now
+        clauses = ", ".join(f"{k}=?" for k in updates)
+        values = list(updates.values()) + [workspace_id, record_id]
+        with self.transaction() as db:
+            changed = db.execute(f"UPDATE assessment_records SET {clauses} WHERE workspace_id=? AND record_id=?",
+                                 values).rowcount
+            if not changed:
+                return None
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_assessment_record(record_id)
+
+    def delete_assessment_record(self, workspace_id, record_id):
+        with self.transaction() as db:
+            ok = bool(db.execute("DELETE FROM assessment_records WHERE workspace_id=? AND record_id=?",
+                                 (workspace_id, record_id)).rowcount)
+            if ok:
+                db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
+            return ok
+
+    def append_study_qa(self, workspace_id, role, content, *, mode=None, model=None,
+                        cited_sources=None, recalled_mistakes=None, key_takeaway=None, latency_ms=0):
+        now = _now()
+        with self.transaction() as db:
+            cursor = db.execute("""INSERT INTO study_qa_turns
+                (workspace_id,role,content,mode,model,cited_sources_json,recalled_mistakes_json,
+                 key_takeaway,latency_ms,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (workspace_id, role, content, mode, model,
+                 json.dumps(list(cited_sources or []), ensure_ascii=False),
+                 json.dumps(list(recalled_mistakes or []), ensure_ascii=False),
+                 key_takeaway, int(latency_ms or 0), now))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+            qa_id = cursor.lastrowid
+        with self.lock:
+            row = self._db.execute("SELECT * FROM study_qa_turns WHERE qa_id=?", (qa_id,)).fetchone()
+            return self._decode_qa(row)
+
+    @staticmethod
+    def _decode_qa(row):
+        d = dict(row)
+        d["cited_sources"] = json.loads(d.pop("cited_sources_json"))
+        d["recalled_mistakes"] = json.loads(d.pop("recalled_mistakes_json"))
+        return d
+
+    def list_study_qa(self, workspace_id, limit=120):
+        with self.lock:
+            rows = self._db.execute("""SELECT * FROM study_qa_turns WHERE workspace_id=?
+                ORDER BY qa_id DESC LIMIT ?""", (workspace_id, -1 if limit is None else max(0, limit)))
+            return [self._decode_qa(row) for row in rows][::-1]
+
+    def save_course_note(self, workspace_id, *, title, markdown, focus=None,
+                         sources_count=0, mistakes_count=0, questions_count=0, generated_by="offline"):
+        nid, now = uuid4().hex, _now()
+        with self.transaction() as db:
+            db.execute("""INSERT INTO course_notes
+                (note_id,workspace_id,title,focus,markdown,sources_count,mistakes_count,
+                 questions_count,generated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (nid, workspace_id, title, focus, markdown,
+                 int(sources_count), int(mistakes_count), int(questions_count), generated_by, now, now))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_course_note(nid)
+
+    def get_course_note(self, note_id):
+        with self.lock:
+            row = self._db.execute("SELECT * FROM course_notes WHERE note_id=?", (note_id,)).fetchone()
+            return dict(row) if row else None
+
+    def list_course_notes(self, workspace_id):
+        with self.lock:
+            rows = self._db.execute("SELECT * FROM course_notes WHERE workspace_id=? ORDER BY updated_at DESC",
+                                    (workspace_id,))
+            return [dict(row) for row in rows]
+
+    def update_course_note(self, workspace_id, note_id, *, title=None, markdown=None):
+        updates = {}
+        if title is not None:
+            updates["title"] = title
+        if markdown is not None:
+            updates["markdown"] = markdown
+        if not updates:
+            return self.get_course_note(note_id)
+        now = _now()
+        updates["updated_at"] = now
+        clauses = ", ".join(f"{k}=?" for k in updates)
+        values = list(updates.values()) + [workspace_id, note_id]
+        with self.transaction() as db:
+            changed = db.execute(f"UPDATE course_notes SET {clauses} WHERE workspace_id=? AND note_id=?",
+                                 values).rowcount
+            if not changed:
+                return None
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_course_note(note_id)
+
+    def delete_course_note(self, workspace_id, note_id):
+        with self.transaction() as db:
+            ok = bool(db.execute("DELETE FROM course_notes WHERE workspace_id=? AND note_id=?",
+                                 (workspace_id, note_id)).rowcount)
+            if ok:
+                db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
+            return ok
 
     def close(self):
         with self.lock:

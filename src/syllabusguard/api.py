@@ -18,9 +18,12 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import service
+from . import study_notebook
 from .llm_client import ProviderError, ProviderResponseTooLarge
 from .schemas import (AgentTurnRequest, BilingualParityRequest, Language, ProviderSettings, RedTeamRequest,
-                      SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyPlanRequest, WorkspaceCreateRequest)
+                      SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyChatRequest, StudyCourseCreateRequest,
+                      StudyMaterialCreateRequest, StudyNoteGenerateRequest, StudyNoteUpdateRequest, StudyPlanRequest,
+                      StudyRecordCreateRequest, StudyRecordUpdateRequest, WorkspaceCreateRequest)
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
                       InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
                       SessionRequest, SessionStore, TurnRequest, UploadOptions)
@@ -356,6 +359,192 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
     @app.post("/api/lab/bilingual-parity-check")
     def lab_bilingual_parity_check(request: BilingualParityRequest):
         return service.bilingual_parity_check(request)
+
+    # ------------------------------------------------- Smart Course Study Workbench
+
+    def _course_snapshot(workspace_id: str) -> dict:
+        course = store.workspaces.get_workspace(workspace_id)
+        if course is None:
+            raise service.NotFound("Unknown course workspace.")
+        materials = store.workspaces.list_materials(workspace_id, include_text=False)
+        records = store.workspaces.list_assessment_records(workspace_id)
+        chat_history = store.workspaces.list_study_qa(workspace_id, limit=120)
+        notes = store.workspaces.list_course_notes(workspace_id)
+        return {
+            "course": course,
+            "materials": materials,
+            "records": records,
+            "weak_topics": study_notebook.compute_weak_topics(records),
+            "chat_history": chat_history,
+            "notes": notes,
+            "summary": {
+                "materials_count": len(materials),
+                "mistakes_total": len(records),
+                "mistakes_open": sum(1 for r in records if r["status"] != "mastered"),
+                "mistakes_mastered": sum(1 for r in records if r["status"] == "mastered"),
+                "questions_count": sum(1 for t in chat_history if t["role"] == "user"),
+                "notes_count": len(notes),
+            },
+        }
+
+    @app.get("/api/study/courses")
+    def study_list_courses(limit: int = Query(50, ge=1, le=500)):
+        return {"courses": store.workspaces.list_study_courses(limit)}
+
+    @app.post("/api/study/courses")
+    def study_create_course(body: StudyCourseCreateRequest):
+        title = body.title.strip()
+        if not title:
+            raise InvalidRequest("Course title cannot be empty.")
+        course = store.workspaces.create_workspace(
+            title=title,
+            course_id=(body.course_id or title[:40]).strip(),
+            discipline=body.discipline,
+            assessment_id="course",
+            assessment_type="homework",
+            syllabus_text=body.syllabus_text.strip(),
+            source_confirmed=True,
+            language_mode="bilingual_bridge",
+            ui_language=body.ui_language,
+        )
+        if body.syllabus_text.strip():
+            store.workspaces.add_material(
+                course["workspace_id"], kind="syllabus", title=f"{title} 课程大纲",
+                filename="syllabus.md", content_text=body.syllabus_text.strip(),
+                topics=study_notebook.extract_topics(body.syllabus_text, title=title), page_count=1,
+            )
+        return _course_snapshot(course["workspace_id"])
+
+    @app.post("/api/study/courses/sample")
+    def study_seed_sample_course(ui_language: str = Query("zh-CN")):
+        lang = "zh-CN" if ui_language == "zh-CN" else "en-US"
+        course = study_notebook.seed_sample_course(store.workspaces, ui_language=lang)
+        return _course_snapshot(course["workspace_id"])
+
+    @app.get("/api/study/courses/{workspace_id}")
+    def study_get_course(workspace_id: str):
+        return _course_snapshot(workspace_id)
+
+    @app.delete("/api/study/courses/{workspace_id}")
+    def study_delete_course(workspace_id: str):
+        return store.delete_workspace(workspace_id)
+
+    @app.post("/api/study/courses/{workspace_id}/materials")
+    async def study_add_material(workspace_id: str, body: StudyMaterialCreateRequest):
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+
+        def _ingest():
+            if body.content_base64:
+                fname = (body.filename or "material.txt").strip()
+                raw = study_notebook.decode_base64_file(body.content_base64)
+                content_text, page_count = study_notebook.extract_material_text(fname, raw)
+                title = (body.title or Path(fname).stem or fname).strip()
+            elif body.text and body.text.strip():
+                content_text = body.text.strip()[:study_notebook.MAX_MATERIAL_CHARS]
+                fname = (body.filename or f"{body.kind}.md").strip()
+                title = (body.title or study_notebook.MATERIAL_KIND_LABELS[body.kind][1]).strip()
+                page_count = max(1, (len(content_text) + 2999) // 3000)
+            else:
+                raise ValueError("Provide either an uploaded file or pasted text.")
+            topics = study_notebook.extract_topics(content_text, title=title)
+            return store.workspaces.add_material(
+                workspace_id, kind=body.kind, title=title, filename=fname,
+                content_text=content_text, topics=topics, page_count=page_count,
+            )
+
+        try:
+            material = await run_in_threadpool(_ingest)
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        material_summary = {k: v for k, v in material.items() if k != "content_text"}
+        return {"material": material_summary, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.get("/api/study/courses/{workspace_id}/materials/{material_id}")
+    def study_get_material(workspace_id: str, material_id: str):
+        mat = store.workspaces.get_material(material_id)
+        if not mat or mat["workspace_id"] != workspace_id:
+            raise service.NotFound("Material not found.")
+        return {"material": mat}
+
+    @app.delete("/api/study/courses/{workspace_id}/materials/{material_id}")
+    def study_delete_material(workspace_id: str, material_id: str):
+        if not store.workspaces.delete_material(workspace_id, material_id):
+            raise service.NotFound("Material not found.")
+        return {"deleted": material_id, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/records")
+    def study_add_record(workspace_id: str, body: StudyRecordCreateRequest):
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        record = store.workspaces.add_assessment_record(
+            workspace_id, kind=body.kind, title=body.title.strip(),
+            date_label=(body.date_label or "").strip() or None,
+            score_text=(body.score_text or "").strip() or None,
+            problem_ref=(body.problem_ref or "").strip() or None,
+            topic=body.topic.strip(),
+            mistake_summary=body.mistake_summary.strip(),
+            root_cause=(body.root_cause or "").strip() or None,
+            correction_note=(body.correction_note or "").strip() or None,
+            status=body.status,
+        )
+        return {"record": record, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.patch("/api/study/courses/{workspace_id}/records/{record_id}")
+    def study_update_record(workspace_id: str, record_id: str, body: StudyRecordUpdateRequest):
+        updated = store.workspaces.update_assessment_record(
+            workspace_id, record_id, **body.model_dump(exclude_none=True))
+        if updated is None:
+            raise service.NotFound("Assessment record not found.")
+        return {"record": updated, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.delete("/api/study/courses/{workspace_id}/records/{record_id}")
+    def study_delete_record(workspace_id: str, record_id: str):
+        if not store.workspaces.delete_assessment_record(workspace_id, record_id):
+            raise service.NotFound("Assessment record not found.")
+        return {"deleted": record_id, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/chat")
+    async def study_chat(workspace_id: str, request: Request, body: StudyChatRequest):
+        client = service.provider_client(request.headers)
+        if client and client.api_key and client.api_key in body.message:
+            raise InvalidRequest("Credentials cannot be included in chat content.")
+        try:
+            turn = await run_in_threadpool(
+                study_notebook.run_study_chat, store.workspaces, workspace_id, body.message,
+                client=client, ui_language=body.ui_language, focus_record_id=body.focus_record_id,
+            )
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        return {**turn, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/notes/generate")
+    async def study_generate_note(workspace_id: str, request: Request, body: StudyNoteGenerateRequest):
+        client = service.provider_client(request.headers)
+        try:
+            note = await run_in_threadpool(
+                study_notebook.generate_smart_note, store.workspaces, workspace_id,
+                client=client, title=body.title, focus=body.focus, ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        return {"note": note, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.put("/api/study/courses/{workspace_id}/notes/{note_id}")
+    def study_update_note(workspace_id: str, note_id: str, body: StudyNoteUpdateRequest):
+        updated = store.workspaces.update_course_note(
+            workspace_id, note_id, title=body.title, markdown=body.markdown)
+        if updated is None:
+            raise service.NotFound("Study note not found.")
+        return {"note": updated, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.delete("/api/study/courses/{workspace_id}/notes/{note_id}")
+    def study_delete_note(workspace_id: str, note_id: str):
+        if not store.workspaces.delete_course_note(workspace_id, note_id):
+            raise service.NotFound("Study note not found.")
+        return {"deleted": note_id, "snapshot": _course_snapshot(workspace_id)}
 
     if WEB.is_dir():
         app.mount("/static", StaticFiles(directory=WEB), name="static")

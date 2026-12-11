@@ -251,3 +251,68 @@ class PublicConceptHandoff(Preferences):
     target_roles: list[Literal["data_scientist", "ml_engineer", "quant_analyst", "software_engineer",
                                "research_assistant", "undecided"]] | MISSING = MISSING
     international_overlay_enabled: StrictBool | MISSING = MISSING
+
+
+MaterialKind = Literal["syllabus", "textbook", "teacher_notes", "slides"]
+RecordKind = Literal["homework", "exam", "quiz", "lab"]
+RecordStatus = Literal["open", "reviewing", "mastered"]
+StudyUILanguage = Literal["en-US", "zh-CN"]
+
+
+class StudyCourseCreateRequest(Record):
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    course_id: Annotated[str, Field(max_length=120)] | None = None
+    discipline: Annotated[str, Field(max_length=64)] | None = None
+    syllabus_text: Annotated[str, Field(max_length=180_000)] = ""
+    ui_language: StudyUILanguage = "zh-CN"
+
+
+class StudyMaterialCreateRequest(Record):
+    kind: MaterialKind = "teacher_notes"
+    title: Annotated[str, Field(max_length=200)] | None = None
+    filename: Annotated[str, Field(max_length=240)] | None = None
+    text: Annotated[str, Field(max_length=180_000)] | None = None
+    content_base64: Annotated[str, Field(max_length=18_000_000)] | None = None
+
+
+class StudyRecordCreateRequest(Record):
+    kind: RecordKind = "homework"
+    title: Annotated[str, Field(min_length=1, max_length=160)]
+    date_label: Annotated[str, Field(max_length=64)] | None = None
+    score_text: Annotated[str, Field(max_length=64)] | None = None
+    problem_ref: Annotated[str, Field(max_length=120)] | None = None
+    topic: Annotated[str, Field(min_length=1, max_length=160)]
+    mistake_summary: Annotated[str, Field(min_length=1, max_length=4000)]
+    root_cause: Annotated[str, Field(max_length=500)] | None = None
+    correction_note: Annotated[str, Field(max_length=4000)] | None = None
+    status: RecordStatus = "open"
+
+
+class StudyRecordUpdateRequest(Record):
+    kind: RecordKind | None = None
+    title: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+    date_label: Annotated[str, Field(max_length=64)] | None = None
+    score_text: Annotated[str, Field(max_length=64)] | None = None
+    problem_ref: Annotated[str, Field(max_length=120)] | None = None
+    topic: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+    mistake_summary: Annotated[str, Field(min_length=1, max_length=4000)] | None = None
+    root_cause: Annotated[str, Field(max_length=500)] | None = None
+    correction_note: Annotated[str, Field(max_length=4000)] | None = None
+    status: RecordStatus | None = None
+
+
+class StudyChatRequest(Record):
+    message: Annotated[str, Field(min_length=1, max_length=8000)]
+    ui_language: StudyUILanguage = "zh-CN"
+    focus_record_id: Annotated[str, Field(max_length=80)] | None = None
+
+
+class StudyNoteGenerateRequest(Record):
+    title: Annotated[str, Field(max_length=200)] | None = None
+    focus: Annotated[str, Field(max_length=200)] | None = None
+    ui_language: StudyUILanguage = "zh-CN"
+
+
+class StudyNoteUpdateRequest(Record):
+    title: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    markdown: Annotated[str, Field(min_length=1, max_length=240_000)] | None = None
