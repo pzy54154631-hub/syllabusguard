@@ -377,7 +377,8 @@ class StudyQuizSubmitRequest(Record):
 class HandwritingLatexRequest(Record):
     filename: Annotated[str, Field(min_length=1, max_length=260)]
     content_base64: Annotated[str, Field(min_length=1, max_length=70_000_000)]
-    pages: Annotated[str, Field(max_length=40)] = "1-3"
+    pages: Annotated[str, Field(max_length=80)] = "1-10"
+    mode: Literal["local", "cloud", "hybrid"] = "cloud"
     title: Annotated[str, Field(max_length=200)] | None = None
     save_to_materials: StrictBool = False
     ui_language: StudyUILanguage = "zh-CN"
@@ -385,3 +386,7 @@ class HandwritingLatexRequest(Record):
     model: Annotated[str, Field(max_length=160)] | None = None
     secondary_provider_id: Annotated[str, Field(max_length=40)] | None = None
     secondary_model: Annotated[str, Field(max_length=160)] | None = None
+
+
+class CompileLatexRequest(Record):
+    latex: Annotated[str, Field(min_length=10, max_length=200_000)]

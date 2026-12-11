@@ -15,7 +15,9 @@ from uuid import uuid4
 from . import study_notebook
 from .llm_client import ProviderError
 
-MAX_HANDWRITING_PAGES = 5
+MAX_HANDWRITING_PAGES = 30
+MAX_LOCAL_HANDWRITING_PAGES = 50
+CLOUD_VISION_BATCH_PAGES = 4
 SUPPORTED_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 
@@ -543,10 +545,10 @@ def submit_mock_quiz(store, workspace_id: str, quiz_id: str, answers: dict[str, 
 # 3. Multi-Party Handwritten Notes Cross-Check -> Clean LaTeX Converter
 # =========================================================================
 
-def _parse_page_indices(pages_spec: str, total_pages: int) -> list[int]:
-    spec = (pages_spec or "1-3").strip().lower()
+def _parse_page_indices(pages_spec: str, total_pages: int, *, max_pages: int = MAX_HANDWRITING_PAGES) -> list[int]:
+    spec = (pages_spec or "1-10").strip().lower()
     if spec in ("all", "*"):
-        return list(range(min(total_pages, MAX_HANDWRITING_PAGES)))
+        return list(range(min(total_pages, max_pages)))
     indices: list[int] = []
     for part in spec.split(","):
         part = part.strip()
@@ -564,11 +566,12 @@ def _parse_page_indices(pages_spec: str, total_pages: int) -> list[int]:
             if 1 <= p <= total_pages and (p - 1) not in indices:
                 indices.append(p - 1)
     if not indices:
-        indices = list(range(min(total_pages, 3)))
-    return indices[:MAX_HANDWRITING_PAGES]
+        indices = list(range(min(total_pages, min(10, max_pages))))
+    return indices[:max_pages]
 
 
-def _render_handwriting_images(filename: str, raw_bytes: bytes, pages_spec: str) -> tuple[list[dict], str]:
+def _render_handwriting_images(filename: str, raw_bytes: bytes, pages_spec: str, *,
+                               max_pages: int = MAX_HANDWRITING_PAGES) -> tuple[list[dict], str]:
     """Convert uploaded handwritten PDF pages or image photo into base64 PNG data URLs."""
     lower = (filename or "").lower()
     if not raw_bytes:
@@ -590,12 +593,13 @@ def _render_handwriting_images(filename: str, raw_bytes: bytes, pages_spec: str)
         with doc:
             if doc.needs_pass:
                 raise ValueError("Password-protected PDF files are not supported.")
-            picks = _parse_page_indices(pages_spec, doc.page_count)
+            picks = _parse_page_indices(pages_spec, doc.page_count, max_pages=max_pages)
+            dpi = 135 if len(picks) > 10 else 150
             images = []
             text_hints = []
             for p_idx in picks:
                 page = doc[p_idx]
-                pix = page.get_pixmap(dpi=150, alpha=False)
+                pix = page.get_pixmap(dpi=dpi, alpha=False)
                 png_bytes = pix.tobytes("png")
                 b64 = base64.b64encode(png_bytes).decode("ascii")
                 images.append({"page": p_idx + 1, "data_url": f"data:image/png;base64,{b64}"})
@@ -615,10 +619,19 @@ def _build_vision_message(prompt_text: str, images: list[dict]) -> dict:
 
 
 def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw_bytes: bytes,
-                                 pages_spec: str = "1-3", vision_clients: list[tuple[str, object]] | None = None,
+                                 pages_spec: str = "1-3", mode: str = "local",
+                                 vision_clients: list[tuple[str, object]] | None = None,
                                  save_to_materials: bool = False, title: str | None = None,
                                  ui_language: str = "zh-CN") -> dict:
-    """Transcribe handwritten instructor notes using multi-model + course-textbook cross-checking -> LaTeX."""
+    """Transcribe handwritten instructor notes via 100% local OCR, cloud multi-model vision, or hybrid cross-check."""
+    from . import local_latex
+
+    if mode == "local":
+        return local_latex.run_local_handwriting_to_latex(
+            store, workspace_id, filename=filename, raw_bytes=raw_bytes,
+            pages_spec=pages_spec, save_to_materials=save_to_materials, title=title,
+        )
+
     course = store.get_workspace(workspace_id)
     if course is None:
         raise LookupError("Course workspace not found.")
@@ -626,6 +639,17 @@ def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw
     started = monotonic()
     images, embedded_text = _render_handwriting_images(filename, raw_bytes, pages_spec)
     page_nums = [img["page"] for img in images]
+
+    # Hybrid mode: also run local RapidOCR on CPU as an independent local reference party!
+    local_ocr_preview = ""
+    if mode == "hybrid":
+        local_chunks = []
+        for img in images:
+            png_bytes = base64.b64decode(img["data_url"].split(",", 1)[1])
+            _, txt = local_latex._ocr_rapidocr(png_bytes)
+            if txt:
+                local_chunks.append(f"[Local RapidOCR p.{img['page']}]\n{txt[:1400]}")
+        local_ocr_preview = "\n\n".join(local_chunks)
 
     # Party C: Pull notation & theorem grounding from already uploaded course materials (TypedNotes/Textbook/Handouts)
     materials = store.list_materials(workspace_id, include_text=True)
@@ -653,19 +677,38 @@ def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw
         + (f"\n\nPDF embedded text hints (if any):\n{embedded_text[:1500]}" if embedded_text else "")
     )
 
-    # Multi-Party Pass 1: Independent visual transcriptions from each available vision model (e.g. Gemini + GPT!)
+    # Multi-Party Pass 1: Independent visual transcriptions (auto-batched every 4 pages so 10-30 page decks never overflow!)
+    if local_ocr_preview:
+        party_drafts.append({
+            "party": "本地引擎 (RapidOCR ONNX CPU)",
+            "model": "rapidocr-onnxruntime",
+            "draft_preview": local_ocr_preview[:1200],
+            "full_draft": local_ocr_preview,
+        })
     for label, client in clients[:2]:
         try:
-            reply = client.chat([
-                {"role": "system", "content": "You are a precise mathematical LaTeX transcriber of handwritten university notes."},
-                _build_vision_message(transcribe_prompt, images),
-            ], max_tokens=2400)
-            if reply.content and reply.content.strip():
+            batch_texts: list[str] = []
+            used_model = client.model
+            for b_start in range(0, len(images), CLOUD_VISION_BATCH_PAGES):
+                batch_imgs = images[b_start:b_start + CLOUD_VISION_BATCH_PAGES]
+                batch_pages = [im["page"] for im in batch_imgs]
+                batch_prompt = transcribe_prompt if len(images) <= CLOUD_VISION_BATCH_PAGES else (
+                    f"{transcribe_prompt}\n\n(Currently transcribing batch pages {batch_pages} of {page_nums}. Output LaTeX sections for these exact pages.)"
+                )
+                reply = client.chat([
+                    {"role": "system", "content": "You are a precise mathematical LaTeX transcriber of handwritten university notes."},
+                    _build_vision_message(batch_prompt, batch_imgs),
+                ], max_tokens=2600)
+                if reply.content and reply.content.strip():
+                    batch_texts.append(reply.content.strip())
+                    used_model = reply.model or used_model
+            combined = "\n\n".join(batch_texts).strip()
+            if combined:
                 party_drafts.append({
                     "party": label,
-                    "model": reply.model or client.model,
-                    "draft_preview": reply.content.strip()[:1200],
-                    "full_draft": reply.content.strip(),
+                    "model": used_model,
+                    "draft_preview": combined[:1200],
+                    "full_draft": combined,
                 })
         except ProviderError as exc:
             comparison_notes.append(f"{label} 调用失败，已跳过：{exc}")
@@ -673,18 +716,18 @@ def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw
             comparison_notes.append(f"{label} 暂时不可用，已自动降级。")
 
     # Multi-Party Reconciliation & Course-Textbook Cross-Check -> Publication-grade LaTeX!
-    if party_drafts:
+    if party_drafts and clients:
         reconcile_client = clients[0][1]
         zh = ui_language == "zh-CN"
         if len(party_drafts) >= 2:
             mode_desc = f"双模型交叉比对（{party_drafts[0]['model']} vs {party_drafts[1]['model']}）+ 课程资料对照"
             drafts_block = "\n\n".join(
-                f"=== {d['party']} ({d['model']}) ===\n{d['full_draft'][:3500]}"
+                f"=== {d['party']} ({d['model']}) ===\n{d['full_draft'][:9000]}"
                 for d in party_drafts
             )
         else:
             mode_desc = f"单模型二次符号校验（{party_drafts[0]['model']}）+ 课程资料对照"
-            drafts_block = f"=== Pass 1 Draft ({party_drafts[0]['model']}) ===\n{party_drafts[0]['full_draft'][:4000]}"
+            drafts_block = f"=== Pass 1 Draft ({party_drafts[0]['model']}) ===\n{party_drafts[0]['full_draft'][:12000]}"
 
         reconcile_prompt = (
             "You are a senior mathematical editor reconciling handwritten lecture transcriptions into a clean, compilable LaTeX document.\n"
@@ -722,17 +765,11 @@ def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw
             readable_summary = ""
             reconciled_by = party_drafts[0]["model"]
     else:
-        readable_summary = ""
-        body_text = embedded_text or "% Connect a vision-capable model (Gemini / GPT-4.1 / Qwen-VL / GLM-4V / OpenRouter) to transcribe handwritten images."
-        final_latex = (
-            "\\documentclass[11pt]{article}\n"
-            "\\usepackage{amsmath, amssymb, amsthm}\n"
-            f"\\title{{{stem_title}}}\n"
-            "\\begin{document}\n\\maketitle\n\n"
-            f"{body_text}\n\n"
-            "\\end{document}\n"
+        # No cloud vision client available — fall back seamlessly to 100% local engine!
+        return local_latex.run_local_handwriting_to_latex(
+            store, workspace_id, filename=filename, raw_bytes=raw_bytes,
+            pages_spec=pages_spec, save_to_materials=save_to_materials, title=title,
         )
-        comparison_notes.append("当前为离线模式（未连接支持视觉的模型），仅保留 PDF 内嵌文本模板；连接 Gemini / GPT-4.1 等多模态模型后可自动双模型交叉识图并校对公式。")
 
     saved_material = None
     if save_to_materials and final_latex.strip():

@@ -18,16 +18,18 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import llm_client
+from . import local_latex
 from . import service
 from . import study_advanced
 from . import study_notebook
 from .llm_client import ProviderError, ProviderResponseTooLarge
-from .schemas import (AgentTurnRequest, BilingualParityRequest, HandwritingLatexRequest, Language, ProviderSettings,
-                      RedTeamRequest, SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyChatRequest,
-                      StudyCourseCreateRequest, StudyMaterialBatchRequest, StudyMaterialCreateRequest,
-                      StudyMaterialUpdateRequest, StudyNoteGenerateRequest, StudyNoteUpdateRequest, StudyPlanRequest,
-                      StudyProfileUpdateRequest, StudyQuizGenerateRequest, StudyQuizSubmitRequest,
-                      StudyRecordCreateRequest, StudyRecordUpdateRequest, WorkspaceCreateRequest)
+from .schemas import (AgentTurnRequest, BilingualParityRequest, CompileLatexRequest, HandwritingLatexRequest, Language,
+                      ProviderSettings, RedTeamRequest, SlideDeckGenerateRequest, SlideDeckRefineRequest,
+                      StudyChatRequest, StudyCourseCreateRequest, StudyMaterialBatchRequest,
+                      StudyMaterialCreateRequest, StudyMaterialUpdateRequest, StudyNoteGenerateRequest,
+                      StudyNoteUpdateRequest, StudyPlanRequest, StudyProfileUpdateRequest, StudyQuizGenerateRequest,
+                      StudyQuizSubmitRequest, StudyRecordCreateRequest, StudyRecordUpdateRequest,
+                      WorkspaceCreateRequest)
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
                       InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
                       SessionRequest, SessionStore, TurnRequest, UploadOptions)
@@ -413,7 +415,12 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             "providers": llm_client.list_provider_catalog(),
             "max_upload_mb": study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024),
             "max_pdf_pages": study_notebook.MAX_PDF_PAGES,
+            "local_latex": local_latex.detect_local_latex_capabilities(),
         }
+
+    @app.get("/api/study/local-latex-status")
+    def study_local_latex_status():
+        return local_latex.detect_local_latex_capabilities()
 
     @app.get("/api/study/courses")
     def study_list_courses(limit: int = Query(50, ge=1, le=500)):
@@ -709,7 +716,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             raw = study_notebook.decode_base64_file(body.content_base64)
         except ValueError as exc:
             raise InvalidRequest(str(exc)) from None
-        vision_clients = llm_client.list_vision_clients(
+        vision_clients = [] if body.mode == "local" else llm_client.list_vision_clients(
             request.headers,
             primary_provider=body.provider_id, primary_model=body.model,
             secondary_provider=body.secondary_provider_id, secondary_model=body.secondary_model,
@@ -718,7 +725,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             result = await run_in_threadpool(
                 study_advanced.convert_handwriting_to_latex,
                 store.workspaces, workspace_id,
-                filename=body.filename, raw_bytes=raw, pages_spec=body.pages,
+                filename=body.filename, raw_bytes=raw, pages_spec=body.pages, mode=body.mode,
                 vision_clients=vision_clients, save_to_materials=body.save_to_materials,
                 title=body.title, ui_language=body.ui_language,
             )
@@ -727,6 +734,17 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         except LookupError:
             raise service.NotFound("Unknown course workspace.") from None
         return {**result, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/handwriting/compile-pdf")
+    async def study_compile_latex_pdf(workspace_id: str, body: CompileLatexRequest):
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        try:
+            return await run_in_threadpool(local_latex.compile_latex_locally, body.latex)
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        except RuntimeError as exc:
+            raise ServiceError(str(exc), status=501) from None
 
     if WEB.is_dir():
         app.mount("/static", StaticFiles(directory=WEB), name="static")

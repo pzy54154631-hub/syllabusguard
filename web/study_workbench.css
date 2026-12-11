@@ -74,7 +74,10 @@
 }
 
 .sw-btn.primary:hover:not(:disabled) {
-  filter: brightness(1.08);
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  filter: brightness(1.1);
 }
 
 .sw-btn.ghost {

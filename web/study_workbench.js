@@ -261,9 +261,17 @@
     editingProfileDoc: false,
     hwResult: null,
     hwFile: null,
+    hwMode: "local", // "local" | "hybrid" | "cloud"
+    hwPriVendor: "",
+    hwPriModel: "",
+    hwSecVendor: "",
+    hwSecModel: "",
+    hwCompiledPdf: null,
+    busyCompile: false,
     busyQuiz: false,
     busyHw: false,
     providers: [],
+    localLatex: null,
     customVault: {}, // provider_id -> { base_url, model, api_key }
     selectedModelKey: "", // "provider_id::model" or "offline"
     maxUploadMb: 50,
@@ -619,31 +627,88 @@
     if (studyOn) {
       const choices = getModelChoices();
       const activeChoice = currentModelChoice();
+      const allVendors = [
+        ...state.providers,
+        { id: "custom", label: "Custom 自定义接口", models: [], default_model: "", server_configured: false, local: false },
+      ];
+      const activeVendorId = state.selectedModelKey === "offline"
+        ? "offline"
+        : (activeChoice ? activeChoice.provider_id : (allVendors.find(v => v.server_configured)?.id || "offline"));
+
+      // Step 1: Vendor Selector (先选厂商)
+      const vendorSel = el("select", {
+        class: "sw-model-select",
+        id: "sw-vendor-select",
+        style: "max-width:175px;",
+        "aria-label": "Step 1: Select AI Provider",
+        onchange: (e) => {
+          const vid = e.target.value;
+          if (vid === "offline") {
+            state.selectedModelKey = "offline";
+            try { sessionStorage.setItem(SELECTED_MODEL_KEY, "offline"); } catch { /* ignore */ }
+            renderAll();
+            return;
+          }
+          const vendorChoices = choices.filter(c => c.provider_id === vid);
+          if (vendorChoices.length) {
+            state.selectedModelKey = vendorChoices[0].key;
+            try { sessionStorage.setItem(SELECTED_MODEL_KEY, state.selectedModelKey); } catch { /* ignore */ }
+            renderAll();
+          } else {
+            // Vendor not configured yet -> open 2-step API config wizard directly on this vendor!
+            openApiHubDialog(vid);
+          }
+        },
+      });
+      for (const v of allVendors) {
+        const ready = choices.some(c => c.provider_id === v.id);
+        vendorSel.append(el("option", {
+          value: v.id,
+          text: `${ready ? "✓ " : "○ "}${v.label}`,
+          selected: activeVendorId === v.id,
+        }));
+      }
+      vendorSel.append(el("option", {
+        value: "offline",
+        text: T("modelOffline"),
+        selected: activeVendorId === "offline",
+      }));
+
+      // Step 2: Model Selector for the chosen vendor (再选该厂商模型)
+      const vendorModels = choices.filter(c => c.provider_id === activeVendorId);
       const modelSel = el("select", {
         class: "sw-model-select",
         id: "sw-model-select",
-        "aria-label": "Select AI Model",
+        style: "max-width:195px;",
+        "aria-label": "Step 2: Select Model",
+        disabled: activeVendorId === "offline" || !vendorModels.length,
         onchange: (e) => {
+          if (e.target.value === "__configure__") {
+            openApiHubDialog(activeVendorId);
+            return;
+          }
           state.selectedModelKey = e.target.value;
           try { sessionStorage.setItem(SELECTED_MODEL_KEY, state.selectedModelKey); } catch { /* ignore */ }
           renderAll();
         },
       });
-      for (const c of choices) {
-        modelSel.append(el("option", {
-          value: c.key,
-          text: `⚡ ${c.label}`,
-          selected: activeChoice && activeChoice.key === c.key,
-        }));
+      if (activeVendorId === "offline" || !vendorModels.length) {
+        modelSel.append(el("option", { value: "offline", text: activeVendorId === "offline" ? "离线" : "请先配置 Key" }));
+      } else {
+        for (const c of vendorModels) {
+          modelSel.append(el("option", {
+            value: c.key,
+            text: c.model,
+            selected: activeChoice && activeChoice.key === c.key,
+          }));
+        }
+        modelSel.append(el("option", { value: "__configure__", text: "+ 自定义该厂商模型…" }));
       }
-      modelSel.append(el("option", {
-        value: "offline",
-        text: T("modelOffline"),
-        selected: state.selectedModelKey === "offline" || (!choices.length && !state.serverModel),
-      }));
+
       rightControls.append(
+        vendorSel,
         modelSel,
-        el("button", { class: "sw-btn small", type: "button", id: "sw-api-hub-btn", text: T("apiHubBtn"), onclick: openApiHubDialog }),
+        el("button", { class: "sw-btn small", type: "button", id: "sw-api-hub-btn", text: T("apiHubBtn"), onclick: () => openApiHubDialog(activeVendorId === "offline" ? undefined : activeVendorId) }),
       );
     }
 
@@ -664,12 +729,8 @@
   }
 
   let apiHubDialog = null;
-  function openApiHubDialog() {
+  function openApiHubDialog(initialVendorId) {
     if (apiHubDialog) apiHubDialog.remove();
-    const grid = el("div", { class: "sw-provider-grid" });
-    const statusLine = el("p", { class: "sw-status" });
-    const inputsById = {};
-
     const catalog = [
       ...state.providers,
       {
@@ -678,100 +739,168 @@
         supports_vision: true, local: false, server_configured: false,
       },
     ];
+    let pickedId = (initialVendorId && catalog.some(p => p.id === initialVendorId))
+      ? initialVendorId
+      : (currentModelChoice()?.provider_id || (catalog[0] && catalog[0].id) || "gemini");
 
-    for (const p of catalog) {
+    const statusLine = el("p", { class: "sw-status", id: "sw-hub-status" });
+    const pillRow = el("div", { class: "sw-kind-pills", style: "margin:0.5rem 0 0.75rem;" });
+    const vendorSel = el("select", { class: "sw-select", id: "sw-hub-vendor" });
+    const modelSel = el("select", { class: "sw-select", id: "sw-hub-model" });
+    const customModelIn = el("input", { class: "sw-input", id: "sw-hub-custom-model", placeholder: "输入任意自定义模型名（如 gpt-4.1 / deepseek-reasoner）" });
+    const urlIn = el("input", { class: "sw-input", id: "sw-hub-url", type: "url", placeholder: "https://api.example.com/v1" });
+    const keyIn = el("input", { class: "sw-input", id: "sw-hub-key", type: "password", autocomplete: "off" });
+    const vendorBadge = el("span", { class: "sw-tag" });
+
+    function loadVendor(vid) {
+      pickedId = vid;
+      const p = catalog.find(x => x.id === vid) || catalog[0];
       const saved = state.customVault[p.id] || {};
-      const urlIn = el("input", {
-        class: "sw-input", type: "url",
-        placeholder: p.base_url || "https://your-api-endpoint/v1",
-        value: saved.base_url || p.base_url || "",
-      });
-      const modelIn = el("input", {
-        class: "sw-input", type: "text",
-        placeholder: p.default_model || "model-name",
-        value: saved.model || p.default_model || "",
-      });
-      const keyIn = el("input", {
-        class: "sw-input", type: "password", autocomplete: "off",
-        placeholder: p.server_configured
-          ? (state.lang === "zh-CN" ? "服务端已配置（留空直接用服务端 Key，或填入个人 Key 覆盖）" : "Ready on server (leave blank or override)")
-          : (p.local ? "Ollama 本地免 Key" : "API Key (仅存当前标签页内存)"),
-        value: saved.api_key || "",
-      });
-      inputsById[p.id] = { p, urlIn, modelIn, keyIn };
+      vendorSel.value = p.id;
+      for (const btn of pillRow.querySelectorAll("button")) {
+        btn.classList.toggle("active", btn.dataset.vid === p.id);
+      }
 
-      const badge = p.server_configured
-        ? el("span", { class: "sw-tag mastered", text: "✓ 服务端已就绪" })
-        : (saved.api_key ? el("span", { class: "sw-tag", text: "✓ 已填入" }) : el("span", { class: "sw-tag muted", text: p.supports_vision ? "支持识图" : "纯文本" }));
+      // Populate Step 2 models strictly for this vendor
+      const presetModels = Array.from(new Set([...(p.models || []), ...(saved.model ? [saved.model] : [])]));
+      modelSel.replaceChildren();
+      for (const m of presetModels) {
+        modelSel.append(el("option", { value: m, text: m }));
+      }
+      modelSel.append(el("option", { value: "__custom__", text: "✏️ 手动输入其他模型名…" }));
+      const preferredModel = saved.model || p.default_model || presetModels[0] || "__custom__";
+      if (presetModels.includes(preferredModel)) {
+        modelSel.value = preferredModel;
+        customModelIn.hidden = true;
+        customModelIn.value = "";
+      } else {
+        modelSel.value = "__custom__";
+        customModelIn.hidden = false;
+        customModelIn.value = saved.model || "";
+      }
 
-      const testBtn = el("button", {
-        class: "sw-btn small", type: "button", text: "测试连通",
-        onclick: async () => {
-          statusLine.className = "sw-status";
-          statusLine.textContent = `正在测试 ${p.label}…`;
-          try {
-            const url = urlIn.value.trim();
-            const model = modelIn.value.trim();
-            const key = keyIn.value.trim();
-            const hdrs = key ? { "X-LLM-Base-URL": url, "X-LLM-Model": model, "X-LLM-API-Key": key } : {};
-            const r = await fetch("/api/agent/test-connection", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", ...hdrs },
-              body: key ? JSON.stringify({ base_url: url, model, api_key: key }) : JSON.stringify({}),
-            });
-            const d = await r.json().catch(() => ({}));
-            if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
-            statusLine.className = "sw-status ok";
-            statusLine.textContent = `✅ ${p.label} (${d.model || model}) 连通成功 · ${d.latency_ms || 0} ms`;
-          } catch (err) {
-            statusLine.className = "sw-status err";
-            statusLine.textContent = `❌ ${p.label}: ${err.message}`;
-          }
-        },
-      });
-
-      grid.append(el("div", { class: "sw-provider-card" },
-        el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:0.4rem;" },
-          el("strong", { style: "font-size:0.86rem;", text: p.label }),
-          badge,
-        ),
-        urlIn,
-        el("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:0.35rem;" }, modelIn, keyIn),
-        el("div", { style: "display:flex;justify-content:flex-end;" }, testBtn),
-      ));
+      urlIn.value = saved.base_url || p.base_url || "";
+      keyIn.value = saved.api_key || "";
+      keyIn.placeholder = p.server_configured
+        ? "服务端已配置默认 Key（留空直接使用，或填入个人 Key 覆盖）"
+        : (p.local ? "Ollama 本机免 API Key" : `填入 ${p.label} API Key（仅存当前标签页内存）`);
+      vendorBadge.className = p.server_configured ? "sw-tag mastered" : (saved.api_key ? "sw-tag" : "sw-tag muted");
+      vendorBadge.textContent = p.server_configured
+        ? `✓ 服务端已就绪 · ${p.supports_vision ? "支持识图" : "纯文本"}`
+        : (saved.api_key ? "✓ 已配置个人 Key" : (p.local ? "本机运行" : "需填 API Key"));
+      statusLine.textContent = "";
     }
 
-    apiHubDialog = el("dialog", { class: "modal", style: "max-width:860px;width:94vw;" },
+    for (const p of catalog) {
+      const ready = p.server_configured || Boolean(state.customVault[p.id] && state.customVault[p.id].api_key);
+      vendorSel.append(el("option", { value: p.id, text: `${ready ? "✓ " : "○ "}${p.label}` }));
+      const pill = el("button", {
+        type: "button",
+        class: "sw-pill",
+        text: `${ready ? "✓ " : ""}${p.label}`,
+        onclick: () => loadVendor(p.id),
+      });
+      pill.dataset.vid = p.id;
+      pillRow.append(pill);
+    }
+    vendorSel.addEventListener("change", () => loadVendor(vendorSel.value));
+    modelSel.addEventListener("change", () => {
+      customModelIn.hidden = modelSel.value !== "__custom__";
+      if (!customModelIn.hidden) customModelIn.focus();
+    });
+
+    function resolvedHubModel() {
+      return modelSel.value === "__custom__" ? customModelIn.value.trim() : modelSel.value;
+    }
+
+    const testBtn = el("button", {
+      class: "sw-btn", type: "button", id: "sw-hub-test", text: "测试连通",
+      onclick: async () => {
+        const p = catalog.find(x => x.id === pickedId);
+        const url = urlIn.value.trim();
+        const model = resolvedHubModel();
+        const key = keyIn.value.trim();
+        statusLine.className = "sw-status";
+        statusLine.textContent = `正在测试 ${p.label} · ${model}…`;
+        try {
+          if (!key && p.server_configured) {
+            statusLine.className = "sw-status ok";
+            statusLine.textContent = `✅ ${p.label} 服务端密钥已就绪，可直接切换到模型 ${model} 使用！`;
+            return;
+          }
+          const r = await fetch("/api/agent/test-connection", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-LLM-Base-URL": url, "X-LLM-Model": model, "X-LLM-API-Key": key,
+            },
+            body: JSON.stringify({ base_url: url, model, api_key: key }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+          statusLine.className = "sw-status ok";
+          statusLine.textContent = `✅ ${p.label} (${d.model || model}) 连通成功 · ${d.latency_ms || 0} ms`;
+        } catch (err) {
+          statusLine.className = "sw-status err";
+          statusLine.textContent = `❌ ${err.message}`;
+        }
+      },
+    });
+
+    const saveBtn = el("button", {
+      class: "sw-btn primary", type: "button", id: "sw-hub-save", text: "保存并切换到该模型",
+      onclick: () => {
+        const p = catalog.find(x => x.id === pickedId);
+        const url = urlIn.value.trim();
+        const model = resolvedHubModel();
+        const key = keyIn.value.trim();
+        if (!model) {
+          statusLine.className = "sw-status err";
+          statusLine.textContent = "请先选择或输入模型名称。";
+          return;
+        }
+        if (key || p.local || p.id === "custom" || (model && !(p.models || []).includes(model))) {
+          state.customVault[p.id] = { base_url: url || p.base_url, model, api_key: key };
+          try { sessionStorage.setItem(MULTI_API_KEY, JSON.stringify(state.customVault)); } catch { /* ignore */ }
+        }
+        if (p.server_configured || key || p.local) {
+          state.selectedModelKey = `${p.id}::${model}`;
+          try { sessionStorage.setItem(SELECTED_MODEL_KEY, state.selectedModelKey); } catch { /* ignore */ }
+        }
+        apiHubDialog.close();
+        renderAll();
+      },
+    });
+
+    apiHubDialog = el("dialog", { class: "modal", style: "max-width:720px;width:94vw;" },
       el("div", { class: "modal-head" },
-        el("h2", { text: "🔑 多模型与 API 接口管理（支持 Gemini / GPT / DeepSeek / 通义 / Kimi / 智谱 / OpenRouter / 硅基流动 / Ollama / 自定义）" }),
+        el("h2", { text: "🔑 配置模型与 API 接口（先选厂商 → 再选模型）" }),
         el("button", { class: "sw-btn small", type: "button", text: "✕", onclick: () => apiHubDialog.close() }),
       ),
-      el("p", { class: "sw-card-sub", text: "配置多个 API 后，可在顶部和聊天框随时自由切换回答模型；手写笔记转 LaTeX 还会自动调用两个视觉模型交叉校对。所有 Key 仅保存在当前标签页 sessionStorage，不写磁盘。" }),
-      grid,
-      statusLine,
-      el("div", { style: "display:flex;justify-content:flex-end;gap:0.5rem;margin-top:0.5rem;" },
-        el("button", { class: "sw-btn", type: "button", text: T("modalCancel"), onclick: () => apiHubDialog.close() }),
-        el("button", {
-          class: "sw-btn primary", type: "button", text: "保存并启用",
-          onclick: () => {
-            const nextVault = {};
-            for (const [id, refs] of Object.entries(inputsById)) {
-              const url = refs.urlIn.value.trim();
-              const model = refs.modelIn.value.trim();
-              const key = refs.keyIn.value.trim();
-              if (key || (id === "ollama" && url && model) || (id === "custom" && url && model)) {
-                nextVault[id] = { base_url: url, model, api_key: key };
-              }
-            }
-            state.customVault = nextVault;
-            try { sessionStorage.setItem(MULTI_API_KEY, JSON.stringify(nextVault)); } catch { /* ignore */ }
-            apiHubDialog.close();
-            renderAll();
-          },
-        }),
+      el("p", { class: "sw-card-sub", text: "第 1 步选择厂商，第 2 步选择该厂商的模型并填入 API Key（仅存当前标签页 sessionStorage，不写磁盘）。" }),
+      pillRow,
+      el("div", { class: "sw-dialog-form" },
+        el("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:0.65rem;" },
+          el("div", { class: "sw-field" }, el("label", { text: "第 1 步 · 选择厂商" }), vendorSel),
+          el("div", { class: "sw-field" }, el("label", { text: "第 2 步 · 选择该厂商模型" }), modelSel),
+        ),
+        customModelIn,
+        el("div", { style: "display:flex;align-items:center;justify-content:space-between;" },
+          el("label", { style: "font-size:0.78rem;font-weight:600;color:var(--ink-muted);", text: "接口地址 (Base URL) 与 API Key" }),
+          vendorBadge,
+        ),
+        urlIn,
+        keyIn,
+        statusLine,
+        el("div", { style: "display:flex;justify-content:flex-end;gap:0.5rem;" },
+          testBtn,
+          el("button", { class: "sw-btn", type: "button", text: T("modalCancel"), onclick: () => apiHubDialog.close() }),
+          saveBtn,
+        ),
       ),
     );
     document.body.append(apiHubDialog);
+    loadVendor(pickedId);
     apiHubDialog.showModal();
   }
 
@@ -2114,13 +2243,45 @@
   }
 
   // =========================================================================
-  // Tab: Multi-Party Handwritten Notes Cross-Check -> Clean LaTeX
+  // Tab: Local / Hybrid / Cloud Multi-Party Handwritten Notes -> LaTeX
   // =========================================================================
 
   function buildHandwritingTab() {
     const body = el("div", { class: "sw-card-body" });
     const statusLine = el("p", { class: "sw-status", id: "sw-hw-status" });
+    const caps = state.localLatex || {};
     const visionChoices = getModelChoices().filter(c => c.supports_vision);
+    const visionVendorIds = Array.from(new Set(visionChoices.map(c => c.provider_id)));
+
+    // Local capabilities strip
+    const capStrip = el("div", {
+      style: "display:flex;flex-wrap:wrap;align-items:center;gap:0.35rem;margin-bottom:0.7rem;padding:0.55rem 0.75rem;border-radius:8px;background:var(--surface-sunken);border:1px solid var(--rule);font-size:0.78rem;",
+    },
+      el("strong", { style: "color:var(--ink);", text: "🖥️ 本机就绪引擎：" }),
+      el("span", { class: "sw-tag " + (caps.rapidocr ? "mastered" : "muted"), text: (caps.rapidocr ? "✓ " : "○ ") + "RapidOCR (CPU)" }),
+      el("span", { class: "sw-tag " + (caps.windows_ocr ? "mastered" : "muted"), text: (caps.windows_ocr ? "✓ " : "○ ") + "Windows 原生 OCR" }),
+      el("span", { class: "sw-tag mastered", text: "✓ PyMuPDF 数学符号解析" }),
+      el("span", { class: "sw-tag " + (caps.tex_compiler_available ? "mastered" : "muted"), text: caps.tex_compiler_available ? `✓ 本地 ${caps.tex_compiler} 编译器` : "○ 本地 TeX 未安装" }),
+      caps.ollama_running ? el("span", { class: "sw-tag mastered", text: `✓ Ollama (${(caps.ollama_vision_models || []).length} 视觉模型)` }) : null,
+    );
+    body.append(capStrip);
+
+    // 3 conversion mode pills: Local (100% offline CPU) / Hybrid (Local + Cloud) / Cloud Multi-Model
+    const modePills = el("div", { class: "sw-kind-pills", id: "sw-hw-mode-pills", style: "margin-bottom:0.7rem;" });
+    for (const [m, label] of [
+      ["local", "🖥️ 100% 本地离线转 LaTeX（零 API · RapidOCR + WinOCR + PyMuPDF）"],
+      ["hybrid", "⚡ 混合三方比对（本地 OCR + 云端视觉 + 教材）"],
+      ["cloud", "☁️ 云端双模型交叉比对"],
+    ]) {
+      modePills.append(el("button", {
+        type: "button",
+        id: `sw-hw-mode-${m}`,
+        class: "sw-pill" + (state.hwMode === m ? " active" : ""),
+        text: label,
+        onclick: () => { state.hwMode = m; renderWorkbench(); },
+      }));
+    }
+    body.append(modePills);
 
     const fileIn = el("input", {
       type: "file", id: "sw-hw-file",
@@ -2128,7 +2289,7 @@
       style: "display:none",
       onchange: (e) => {
         const f = e.target.files && e.target.files[0];
-        if (f) { state.hwFile = f; renderWorkbench(); }
+        if (f) { state.hwFile = f; state.hwCompiledPdf = null; renderWorkbench(); }
       },
     });
     const dropBox = el("div", {
@@ -2141,38 +2302,102 @@
         e.preventDefault();
         dropBox.classList.remove("dragging");
         const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (f) { state.hwFile = f; renderWorkbench(); }
+        if (f) { state.hwFile = f; state.hwCompiledPdf = null; renderWorkbench(); }
       },
     },
-      el("strong", { text: state.hwFile ? `✅ 已选择：${state.hwFile.name} (${(state.hwFile.size / 1024 / 1024).toFixed(2)} MB)` : "✍️ 拖入老师手写笔记 PDF 或课堂黑板照片 (.pdf / .png / .jpg / .webp)" }),
-      el("span", { text: "系统会自动调用多模态视觉模型（支持双模型如 Gemini + GPT 交叉识图）+ 对照课程已上传教材/讲义符号，校对并转为可编译 LaTeX" }),
+      el("strong", { text: state.hwFile ? `✅ 已选择：${state.hwFile.name} (${(state.hwFile.size / 1024 / 1024).toFixed(2)} MB)` : "✍️ 拖入老师手写笔记 PDF 或课堂黑板照片 (.pdf / .png / .jpg / .webp，最大 50 MB)" }),
+      el("span", {
+        text: state.hwMode === "local"
+          ? "纯本机 CPU 运行：RapidOCR 神经网络 + Windows 原生 OCR + PyMuPDF 数学符号层多方校对转 LaTeX，无需消耗任何云端 API 额度"
+          : "多方交叉比对：结合所选视觉模型与已上传课程资料校对模糊手写符号，生成完整可编译 LaTeX",
+      }),
     );
 
-    const pagesIn = el("input", { class: "sw-input", id: "sw-hw-pages", style: "width:110px;", value: "1-2", placeholder: "页码如 1-2" });
-    const priSel = el("select", { class: "sw-select", id: "sw-hw-primary", style: "width:auto;" });
-    const secSel = el("select", { class: "sw-select", id: "sw-hw-secondary", style: "width:auto;" },
-      el("option", { value: "", text: "自动选第二个视觉模型交叉对比" }),
+    const pagesIn = el("input", {
+      class: "sw-input", id: "sw-hw-pages", style: "width:140px;",
+      value: state.hwPages || "1-10", placeholder: "如 1-20 或 all",
+      oninput: (e) => { state.hwPages = e.target.value; },
+    });
+    const pageQuickChips = el("div", { style: "display:inline-flex;gap:0.25rem;" },
+      ...[["1-10", "1-10页"], ["1-25", "1-25页"], ["all", "全部(all)"]].map(([val, lbl]) => el("button", {
+        type: "button", class: "sw-pill", text: lbl,
+        onclick: () => { state.hwPages = val; pagesIn.value = val; },
+      })),
     );
-    const activeChoice = currentModelChoice();
-    for (const c of visionChoices) {
-      priSel.append(el("option", { value: c.key, text: `主识图：${c.label}`, selected: activeChoice && activeChoice.key === c.key }));
-      secSel.append(el("option", { value: c.key, text: `交叉对比：${c.label}` }));
-    }
-    if (!visionChoices.length) {
-      priSel.append(el("option", { value: "", text: "离线模式（请先配置支持视觉的 API）" }));
-    }
-    // Pre-pick a distinct second provider if available (e.g. Gemini + OpenAI!)
-    if (visionChoices.length >= 2) {
-      const priProv = (activeChoice && activeChoice.provider_id) || visionChoices[0].provider_id;
-      const other = visionChoices.find(c => c.provider_id !== priProv);
-      if (other) secSel.value = other.key;
+
+    // Cascading Vendor -> Model pickers for Cloud / Hybrid modes
+    let cloudPickerRow = null;
+    if (state.hwMode !== "local") {
+      const activeChoice = currentModelChoice();
+      if (!state.hwPriVendor || !visionVendorIds.includes(state.hwPriVendor)) {
+        state.hwPriVendor = (activeChoice && visionVendorIds.includes(activeChoice.provider_id))
+          ? activeChoice.provider_id : (visionVendorIds[0] || "");
+      }
+      const priModels = visionChoices.filter(c => c.provider_id === state.hwPriVendor);
+      if (!priModels.some(c => c.model === state.hwPriModel)) {
+        state.hwPriModel = priModels[0] ? priModels[0].model : "";
+      }
+
+      if (state.hwSecVendor && !visionVendorIds.includes(state.hwSecVendor)) {
+        state.hwSecVendor = "";
+      }
+      if (!state.hwSecVendor && visionVendorIds.length >= 2) {
+        const other = visionVendorIds.find(v => v !== state.hwPriVendor);
+        if (other) state.hwSecVendor = other;
+      }
+      const secModels = visionChoices.filter(c => c.provider_id === state.hwSecVendor);
+      if (!secModels.some(c => c.model === state.hwSecModel)) {
+        state.hwSecModel = secModels[0] ? secModels[0].model : "";
+      }
+
+      const vendorLabel = (vid) => (state.providers.find(p => p.id === vid)?.label || vid);
+      const priVenSel = el("select", {
+        class: "sw-select", id: "sw-hw-pri-vendor", style: "width:auto;",
+        onchange: (e) => { state.hwPriVendor = e.target.value; state.hwPriModel = ""; renderWorkbench(); },
+      });
+      const priModSel = el("select", {
+        class: "sw-select", id: "sw-hw-pri-model", style: "width:auto;",
+        onchange: (e) => { state.hwPriModel = e.target.value; },
+      });
+      for (const vid of visionVendorIds) {
+        priVenSel.append(el("option", { value: vid, text: `主厂商：${vendorLabel(vid)}`, selected: vid === state.hwPriVendor }));
+      }
+      for (const c of priModels) {
+        priModSel.append(el("option", { value: c.model, text: c.model, selected: c.model === state.hwPriModel }));
+      }
+
+      const secVenSel = el("select", {
+        class: "sw-select", id: "sw-hw-sec-vendor", style: "width:auto;",
+        onchange: (e) => { state.hwSecVendor = e.target.value; state.hwSecModel = ""; renderWorkbench(); },
+      }, el("option", { value: "", text: "对比厂商：自动/不启用" }));
+      const secModSel = el("select", {
+        class: "sw-select", id: "sw-hw-sec-model", style: "width:auto;",
+        disabled: !state.hwSecVendor,
+        onchange: (e) => { state.hwSecModel = e.target.value; },
+      });
+      for (const vid of visionVendorIds) {
+        secVenSel.append(el("option", { value: vid, text: `对比厂商：${vendorLabel(vid)}`, selected: vid === state.hwSecVendor }));
+      }
+      if (state.hwSecVendor) {
+        for (const c of secModels) {
+          secModSel.append(el("option", { value: c.model, text: c.model, selected: c.model === state.hwSecModel }));
+        }
+      } else {
+        secModSel.append(el("option", { value: "", text: "自动选择" }));
+      }
+
+      cloudPickerRow = el("div", { class: "sw-note-toolbar", style: "margin-top:0.55rem;" },
+        priVenSel, priModSel, secVenSel, secModSel,
+      );
     }
 
     const saveCb = el("input", { type: "checkbox", id: "sw-hw-save-mat", checked: true });
     const runBtn = el("button", {
       class: "sw-btn primary", type: "button", id: "sw-hw-run",
       disabled: state.busyHw || !state.hwFile,
-      text: state.busyHw ? "正在多方识图比对并生成 LaTeX…" : "✨ 多方交叉比对并转为 LaTeX",
+      text: state.busyHw
+        ? (state.hwMode === "local" ? "正在本机 CPU 识图并生成 LaTeX…" : "正在多方识图比对并生成 LaTeX…")
+        : (state.hwMode === "local" ? "🖥️ 100% 本地离线转 LaTeX" : "✨ 多方交叉比对并转为 LaTeX"),
       onclick: async () => {
         if (!state.hwFile || state.busyHw) return;
         if (state.hwFile.size > state.maxUploadMb * 1024 * 1024) {
@@ -2181,21 +2406,23 @@
           return;
         }
         state.busyHw = true;
+        state.hwCompiledPdf = null;
         renderWorkbench();
         try {
           const buf = await state.hwFile.arrayBuffer();
           const b64 = arrayBufferToBase64(buf);
-          const priChoice = visionChoices.find(c => c.key === priSel.value) || currentModelChoice();
-          const secChoice = visionChoices.find(c => c.key === secSel.value) || null;
-          const headers = priChoice ? llmHeadersForChoice(priChoice) : llmHeaders();
+          const priChoice = visionChoices.find(c => c.provider_id === state.hwPriVendor && c.model === state.hwPriModel) || currentModelChoice();
+          const secChoice = visionChoices.find(c => c.provider_id === state.hwSecVendor && c.model === state.hwSecModel) || null;
+          const headers = state.hwMode === "local" ? { "X-LLM-Mode": "offline" } : (priChoice ? llmHeadersForChoice(priChoice) : llmHeaders());
           const bodyPayload = {
             filename: state.hwFile.name,
             content_base64: b64,
             pages: pagesIn.value.trim() || "1-2",
+            mode: state.hwMode,
             save_to_materials: Boolean(saveCb.checked),
             ui_language: state.lang,
-            ...(priChoice && priChoice.source === "server" ? { provider_id: priChoice.provider_id, model: priChoice.model } : (priChoice ? { model: priChoice.model } : {})),
-            ...(secChoice && secChoice.source === "server" ? { secondary_provider_id: secChoice.provider_id, secondary_model: secChoice.model } : {}),
+            ...(state.hwMode !== "local" && priChoice && priChoice.source === "server" ? { provider_id: priChoice.provider_id, model: priChoice.model } : (state.hwMode !== "local" && priChoice ? { model: priChoice.model } : {})),
+            ...(state.hwMode !== "local" && secChoice && secChoice.source === "server" ? { secondary_provider_id: secChoice.provider_id, secondary_model: secChoice.model } : {}),
           };
           const res = await api(`/api/study/courses/${state.activeId}/handwriting/to-latex`, {
             headers,
@@ -2215,14 +2442,13 @@
 
     body.append(
       fileIn, dropBox,
-      el("div", { class: "sw-note-toolbar", style: "margin-top:0.7rem;" },
-        el("span", { style: "font-size:0.82rem;color:var(--ink-muted);", text: "页码范围(最多5页):" }),
-        pagesIn, priSel, secSel,
-      ),
-      el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.6rem;" },
-        el("label", { class: "sw-split-toggle", style: "margin:0;" }, saveCb, el("span", { text: "校对完成后自动存入「课程资料库」（后续对话与笔记直接可用）" })),
+      el("div", { class: "sw-note-toolbar", style: "margin-top:0.65rem;" },
+        el("span", { style: "font-size:0.82rem;color:var(--ink-muted);", text: state.hwMode === "local" ? "页码范围(本地最多50页):" : "页码范围(云端最多30页):" }),
+        pagesIn, pageQuickChips,
+        el("label", { class: "sw-split-toggle", style: "margin:0;" }, saveCb, el("span", { text: "完成后自动存入「课程资料库」" })),
         runBtn,
       ),
+      cloudPickerRow,
       statusLine,
     );
 
@@ -2254,34 +2480,95 @@
           el("div", { class: "sw-note-view", style: "min-height:auto;padding:0.8rem 1rem;" }, renderMarkdown(r.readable_summary)),
         );
       }
-      outWrap.append(
-        el("div", { style: "display:flex;align-items:center;justify-content:space-between;margin-top:0.75rem;" },
-          el("h3", { style: "margin:0;font-size:0.92rem;", text: "📄 可编译 LaTeX 源码 (.tex)" }),
-          el("div", { style: "display:flex;gap:0.35rem;" },
-            el("button", {
-              class: "sw-btn small", type: "button", text: "复制 LaTeX",
-              onclick: async () => {
-                try {
-                  await navigator.clipboard.writeText(r.latex || "");
-                  const st = document.getElementById("sw-hw-status");
-                  if (st) { st.className = "sw-status ok"; st.textContent = "已复制 LaTeX 源码"; }
-                } catch { /* ignore */ }
-              },
-            }),
-            el("button", {
-              class: "sw-btn small primary", type: "button", text: "下载 .tex",
-              onclick: () => {
-                const blob = new Blob([r.latex || ""], { type: "application/x-tex;charset=utf-8" });
-                const url = URL.createObjectURL(blob);
-                const a = el("a", { href: url, download: `${(r.filename || "notes").replace(/\.[^.]+$/, "")}.tex` });
-                a.click();
-                URL.revokeObjectURL(url);
-              },
-            }),
-          ),
-        ),
-        el("pre", { class: "sw-latex-code", id: "sw-hw-latex-pre", text: r.latex || "" }),
+
+      const actionBtns = el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;" },
+        el("button", {
+          class: "sw-btn small", type: "button", text: "复制 LaTeX",
+          onclick: async () => {
+            try {
+              await navigator.clipboard.writeText(r.latex || "");
+              const st = document.getElementById("sw-hw-status");
+              if (st) { st.className = "sw-status ok"; st.textContent = "已复制 LaTeX 源码"; }
+            } catch { /* ignore */ }
+          },
+        }),
+        el("button", {
+          class: "sw-btn small", type: "button", text: "下载 .tex",
+          onclick: () => {
+            const blob = new Blob([r.latex || ""], { type: "application/x-tex;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = el("a", { href: url, download: `${(r.filename || "notes").replace(/\.[^.]+$/, "")}.tex` });
+            a.click();
+            URL.revokeObjectURL(url);
+          },
+        }),
       );
+
+      if (caps.tex_compiler_available) {
+        actionBtns.append(el("button", {
+          class: "sw-btn small primary", type: "button", id: "sw-hw-compile-pdf",
+          disabled: state.busyCompile,
+          text: state.busyCompile ? "本地编译中…" : `🔨 本地 ${caps.tex_compiler} 编译成 PDF`,
+          onclick: async () => {
+            state.busyCompile = true;
+            renderWorkbench();
+            try {
+              const cres = await api(`/api/study/courses/${state.activeId}/handwriting/compile-pdf`, {
+                body: { latex: r.latex || "" },
+              });
+              state.busyCompile = false;
+              state.hwCompiledPdf = cres;
+              renderWorkbench();
+            } catch (err) {
+              state.busyCompile = false;
+              renderWorkbench();
+              const st = document.getElementById("sw-hw-status");
+              if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+            }
+          },
+        }));
+      }
+
+      outWrap.append(
+        el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.4rem;margin-top:0.75rem;" },
+          el("h3", { style: "margin:0;font-size:0.92rem;", text: "📄 可编译 LaTeX 源码 (.tex)" }),
+          actionBtns,
+        ),
+      );
+
+      if (state.hwCompiledPdf) {
+        const cp = state.hwCompiledPdf;
+        const banner = el("div", {
+          id: "sw-hw-compile-result",
+          class: cp.ok ? "sw-feedback-banner" : "sw-batch-report",
+          style: "margin-top:0.55rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;",
+        },
+          el("div", {},
+            el("strong", {
+              text: cp.ok
+                ? `✅ 本地 ${cp.compiler} 编译成功！（${(cp.pdf_bytes_len / 1024).toFixed(1)} KB · ${(cp.latency_ms / 1000).toFixed(1)}s）`
+                : `⚠️ 本地 ${cp.compiler} 编译报错（可微调 LaTeX 源码后重试）`,
+            }),
+            cp.log_excerpt ? el("div", { style: "font-size:0.78rem;color:var(--ink-muted);margin-top:0.2rem;", text: cp.log_excerpt.slice(0, 220) }) : null,
+          ),
+          cp.ok && cp.pdf_base64 ? el("button", {
+            class: "sw-btn small primary", type: "button", id: "sw-hw-download-pdf", text: "📥 下载编译好的 PDF",
+            onclick: () => {
+              const bin = atob(cp.pdf_base64);
+              const arr = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+              const blob = new Blob([arr], { type: "application/pdf" });
+              const url = URL.createObjectURL(blob);
+              const a = el("a", { href: url, download: `${(r.filename || "notes").replace(/\.[^.]+$/, "")}_compiled.pdf` });
+              a.click();
+              URL.revokeObjectURL(url);
+            },
+          }) : null,
+        );
+        outWrap.append(banner);
+      }
+
+      outWrap.append(el("pre", { class: "sw-latex-code", id: "sw-hw-latex-pre", text: r.latex || "" }));
       body.append(outWrap);
     }
 
@@ -2374,6 +2661,7 @@
       if (prov && Array.isArray(prov.providers)) {
         state.providers = prov.providers;
         if (prov.max_upload_mb) state.maxUploadMb = prov.max_upload_mb;
+        if (prov.local_latex) state.localLatex = prov.local_latex;
       }
     } catch { /* ignore */ }
     try {

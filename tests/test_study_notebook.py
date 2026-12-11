@@ -414,6 +414,58 @@ def test_providers_50mb_raw_upload_mock_quiz_profile_and_handwriting_latex(tmp_p
         assert any("StrongConvexity" in n for n in hw["comparison_notes"])
 
 
+def test_local_latex_pipeline_long_page_range_and_safe_compiler(tmp_path):
+    """Verify 100% local offline PDF->LaTeX (up to 50 pages), security filter, and local TeX compilation."""
+    from syllabusguard import local_latex
+
+    with TestClient(create_app(db_path=tmp_path / "local_tex.sqlite3")) as client:
+        caps = client.get("/api/study/local-latex-status").json()
+        assert caps["pymupdf_math"] is True
+
+        wid = client.post("/api/study/courses", json={"title": "APPM 5630 本地测试"}).json()["course"]["workspace_id"]
+        # Build a 12-page math PDF (exceeding old 5-page cap!) to prove extended page range works locally
+        pages = [
+            f"Lecture {i}: Strong Convexity\nf(y) >= f(x) + <grad f(x), y-x> + (mu/2)||y-x||^2\nTheorem {i}: Convergence rate."
+            for i in range(1, 13)
+        ]
+        pdf_12 = _make_pdf(*pages)
+        res = client.post(
+            f"/api/study/courses/{wid}/handwriting/to-latex",
+            json={
+                "filename": "Lecture_12pages.pdf",
+                "content_base64": base64.b64encode(pdf_12).decode("ascii"),
+                "pages": "1-12",
+                "mode": "local",
+                "save_to_materials": True,
+            },
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["mode"] == "local"
+        assert data["pages_processed"] == list(range(1, 13))
+        assert "\\documentclass" in data["latex"]
+        assert "\\section*{Page 12}" in data["latex"]
+        assert data["saved_material_id"] is not None
+
+        # Security: reject dangerous \write18 primitive
+        bad = client.post(
+            f"/api/study/courses/{wid}/handwriting/compile-pdf",
+            json={"latex": r"\documentclass{article}\begin{document}\write18{calc}\end{document}"},
+        )
+        assert bad.status_code == 422
+
+        # If local xelatex/pdflatex is installed on this host, verify real local PDF compilation!
+        if caps["tex_compiler_available"]:
+            comp = client.post(
+                f"/api/study/courses/{wid}/handwriting/compile-pdf",
+                json={"latex": data["latex"]},
+            )
+            assert comp.status_code == 200, comp.text
+            cdata = comp.json()
+            assert cdata["ok"] is True and cdata["pdf_bytes_len"] > 1000 and cdata["pdf_base64"]
+
+
 def test_workbench_static_assets_and_js_syntax():
     with TestClient(create_app(db_path=":memory:")) as client:
         for path in ("/study_workbench.js", "/study_workbench.css"):
