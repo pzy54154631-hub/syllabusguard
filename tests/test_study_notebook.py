@@ -275,6 +275,15 @@ def test_batch_drop_auto_classify_auto_split_and_zip_unpack(tmp_path):
         assert patched.status_code == 200
         assert patched.json()["material"]["kind"] == "teacher_notes"
 
+    # Regression: splitting a document with a large preamble before the first heading never drops content
+    large_pre = "\n\n".join(f"[Page {i}]\n" + ("Convex optimization preamble content. " * 25) for i in range(1, 20))
+    tail = "\n\n[Page 20]\nChapter 9: Newton Method\n" + ("Hessian steps and self-concordance. " * 25)
+    tail += "\n\n[Page 21]\nPart 2: Step Size\n" + ("Backtracking line search details. " * 25)
+    full_doc = large_pre + tail
+    units = study_notebook.split_material_document("TypedNotes", "TypedNotes.pdf", full_doc, 21, "textbook")
+    assert len(units) >= 2
+    assert sum(len(u["content_text"]) for u in units) >= int(len(full_doc) * 0.95)
+
 
 def test_workbench_static_assets_and_js_syntax():
     with TestClient(create_app(db_path=":memory:")) as client:

@@ -344,16 +344,30 @@ def _split_by_headings(text: str, pattern: str, *, min_part_chars: int = 320, sk
 
     preamble = "\n".join(lines[:starts[0][0]]).strip()
     parts: list[tuple[str, str]] = []
+    if preamble and len(preamble) > 1800:
+        # Preserve substantial content before the first matched heading instead of dropping it.
+        if _count_pages_in_slice(preamble) >= 14:
+            parts.extend(_split_by_page_groups(preamble, pages_per_part=12) or [("Part 1", preamble)])
+        else:
+            pre_topics = extract_topics(preamble, limit=1)
+            parts.append((pre_topics[0][:36] if pre_topics else "Part 1", preamble))
+        preamble = ""
     for i, (line_idx, label) in enumerate(starts):
         end_idx = starts[i + 1][0] if i + 1 < len(starts) else len(lines)
         body = "\n".join(lines[line_idx:end_idx]).strip()
-        if i == 0 and preamble and len(preamble) <= 1800:
+        if i == 0 and preamble:
             body = f"{preamble}\n\n{body}"
         if len(body) >= min_part_chars:
             parts.append((label, body))
         elif parts:
             prev_label, prev_body = parts[-1]
             parts[-1] = (prev_label, prev_body + "\n\n" + body)
+
+    # Cap total split count without losing content by merging tail parts if needed.
+    while len(parts) > MAX_SPLIT_PARTS:
+        last_label, last_body = parts.pop()
+        prev_label, prev_body = parts[-1]
+        parts[-1] = (prev_label, prev_body + "\n\n" + last_body)
 
     return parts if len(parts) >= 2 else []
 
