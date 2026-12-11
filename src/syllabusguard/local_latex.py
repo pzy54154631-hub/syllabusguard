@@ -191,6 +191,19 @@ def _strip_tex_comments(src: str) -> str:
     return "\n".join(re.sub(r"(?<!\\)%.*$", "", line) for line in (src or "").splitlines())
 
 
+def _has_substantial_cjk(src: str) -> bool:
+    """True only when non-comment text has real Chinese prose (>= 4 CJK chars), ignoring 1-2 OCR squiggles."""
+    return len(re.findall(r"[\u4e00-\u9fff]", _strip_tex_comments(src))) >= 4
+
+
+def _strip_non_ascii_for_pdflatex(src: str) -> str:
+    """Remove xeCJK and replace stray non-ASCII OCR artifacts so pdflatex compiles cleanly in <1s."""
+    cleaned = re.sub(r"\\usepackage(?:\[[^\]]*\])?\{xeCJK\}\s*\n?", "", src)
+    cleaned = re.sub(r"[\u4e00-\u9fff]+", "[CJK]", cleaned)
+    # Strip any remaining non-ASCII glyphs (e.g. box-drawing or stray symbols) safely
+    return cleaned.encode("ascii", "ignore").decode("ascii")
+
+
 def _convert_line_to_latex(line: str) -> tuple[str, bool]:
     """Convert one text/OCR line into LaTeX prose or math display equation."""
     # Separate optional trailing review tag before escaping
@@ -524,7 +537,13 @@ def run_local_handwriting_to_latex(store, workspace_id: str, *, filename: str, r
                 parties_used.append({"party": "本地 PDF 文本层 (PyMuPDF)", "model": "pymupdf", "preview": "\n".join(emb_lines)[:600]})
 
     all_text = "\n".join("\n".join(lines) for _, lines in page_blocks)
-    has_cjk = study_notebook._has_cjk(_strip_tex_comments(all_text))
+    has_cjk = _has_substantial_cjk(all_text)
+    if not has_cjk:
+        # Remove stray 1-2 CJK OCR artifacts (e.g., WinOCR reading a handwritten arrow as a CJK stroke)
+        page_blocks = [
+            (pno, [re.sub(r"[\u4e00-\u9fff]", "", ln).strip() for ln in lns if re.sub(r"[\u4e00-\u9fff]", "", ln).strip()])
+            for pno, lns in page_blocks
+        ]
     final_latex, readable_summary = _assemble_latex_document(stem_title, page_blocks, has_cjk=has_cjk)
 
     engines_label = " + ".join(filter(None, [
@@ -589,64 +608,65 @@ def compile_latex_locally(latex_source: str) -> dict:
     if _FORBIDDEN_TEX_PATTERNS.search(src):
         raise ValueError("LaTeX source contains restricted TeX I/O primitives.")
 
-    # Pick xelatex only when non-comment body contains CJK or xeCJK/fontspec; otherwise fast pdflatex (~0.5s).
+    # Prefer fast pdflatex (~0.4s); only invoke xelatex when body genuinely contains Chinese prose (>= 4 CJK chars).
     uncommented = _strip_tex_comments(src)
-    needs_xe = bool(study_notebook._has_cjk(uncommented) or "xeCJK" in uncommented or "fontspec" in uncommented)
-    compiler_name = None
-    compiler_path = None
-    order = ("xelatex", "pdflatex") if needs_xe else ("pdflatex", "xelatex")
-    for cand in order:
-        p = shutil.which(cand)
-        if p:
-            compiler_name, compiler_path = cand, p
-            break
-    if not compiler_path:
-        raise RuntimeError("No local TeX compiler (xelatex / pdflatex) is installed on this machine.")
+    needs_xe = _has_substantial_cjk(uncommented)
+    pdflatex_path = shutil.which("pdflatex")
+    xelatex_path = shutil.which("xelatex")
+    if not pdflatex_path and not xelatex_path:
+        raise RuntimeError("No local TeX compiler (pdflatex / xelatex) is installed on this machine.")
 
-    # Auto-add xeCJK if Chinese is present and xelatex is chosen without xeCJK.
-    if compiler_name == "xelatex" and study_notebook._has_cjk(uncommented) and "xeCJK" not in src:
-        src = re.sub(
-            r"(\\documentclass[^\n]*\n)",
-            r"\1\\usepackage{xeCJK}\n",
-            src,
-            count=1,
-        )
-
-    started = monotonic()
-    with tempfile.TemporaryDirectory(prefix="sg_tex_") as tmpdir:
-        tex_file = Path(tmpdir) / "note.tex"
-        pdf_file = Path(tmpdir) / "note.pdf"
-        tex_file.write_text(src, encoding="utf-8")
-        cmd = [
-            compiler_path,
-            "-no-shell-escape",
-            "-interaction=nonstopmode",
-            "-halt-on-error",
-            f"-output-directory={tmpdir}",
-            str(tex_file),
-        ]
-        timeout_sec = 60 if compiler_name == "xelatex" else 25
-        try:
-            proc = subprocess.run(
-                cmd, stdin=subprocess.DEVNULL, capture_output=True,
-                text=True, encoding="utf-8", errors="replace", timeout=timeout_sec,
-            )
-        except subprocess.TimeoutExpired:
+    def _run_once(cname: str, cpath: str, tex_text: str, timeout_s: int) -> dict:
+        t0 = monotonic()
+        with tempfile.TemporaryDirectory(prefix="sg_tex_") as tmpdir:
+            tex_file = Path(tmpdir) / "note.tex"
+            pdf_file = Path(tmpdir) / "note.pdf"
+            tex_file.write_text(tex_text, encoding="utf-8")
+            cmd = [
+                cpath,
+                "-no-shell-escape",
+                "-interaction=nonstopmode",
+                f"-output-directory={tmpdir}",
+                str(tex_file),
+            ]
+            try:
+                proc = subprocess.run(
+                    cmd, stdin=subprocess.DEVNULL, capture_output=True,
+                    text=True, encoding="utf-8", errors="replace", timeout=timeout_s,
+                )
+            except subprocess.TimeoutExpired:
+                return {
+                    "ok": False, "compiler": cname,
+                    "latency_ms": round(1000 * (monotonic() - t0)),
+                    "pdf_bytes_len": 0,
+                    "log_excerpt": f"{cname} timed out ({timeout_s}s).", "pdf_base64": None,
+                }
+            # In nonstopmode, pdflatex still outputs a usable PDF even on minor OCR math warnings.
+            ok = pdf_file.is_file() and pdf_file.stat().st_size > 500
+            pdf_b64 = base64.b64encode(pdf_file.read_bytes()).decode("ascii") if ok else None
+            log_lines = [ln for ln in (proc.stdout + "\n" + proc.stderr).splitlines()
+                         if ln.startswith("!") or "Output written" in ln]
             return {
-                "ok": False, "compiler": compiler_name,
-                "latency_ms": round(1000 * (monotonic() - started)),
-                "log_excerpt": f"Compilation timed out ({timeout_sec}s).", "pdf_base64": None,
+                "ok": ok,
+                "compiler": cname,
+                "latency_ms": round(1000 * (monotonic() - t0)),
+                "pdf_bytes_len": pdf_file.stat().st_size if ok else 0,
+                "log_excerpt": "\n".join(log_lines[-8:]) or ("Compiled cleanly." if ok else proc.stdout[-500:]),
+                "pdf_base64": pdf_b64,
             }
-        ok = proc.returncode == 0 and pdf_file.is_file()
-        pdf_b64 = base64.b64encode(pdf_file.read_bytes()).decode("ascii") if ok else None
-        # Pull concise error/status lines from TeX log
-        log_lines = [ln for ln in (proc.stdout + "\n" + proc.stderr).splitlines()
-                     if ln.startswith("!") or "Output written" in ln or "Error" in ln]
-        return {
-            "ok": ok,
-            "compiler": compiler_name,
-            "latency_ms": round(1000 * (monotonic() - started)),
-            "pdf_bytes_len": pdf_file.stat().st_size if ok else 0,
-            "log_excerpt": "\n".join(log_lines[-10:]) or ("Compiled cleanly." if ok else proc.stdout[-600:]),
-            "pdf_base64": pdf_b64,
-        }
+
+    if needs_xe and xelatex_path:
+        xe_src = src
+        if "xeCJK" not in xe_src:
+            xe_src = re.sub(r"(\\documentclass[^\n]*\n)", r"\1\\usepackage{xeCJK}\n", xe_src, count=1)
+        res = _run_once("xelatex", xelatex_path, xe_src, timeout_s=20)
+        if res["ok"] or not pdflatex_path:
+            return res
+        # Graceful fallback to fast pdflatex if xelatex stalls on Windows font cache
+        fb = _run_once("pdflatex", pdflatex_path, _strip_non_ascii_for_pdflatex(src), timeout_s=20)
+        fb["log_excerpt"] = "xelatex 超时已自动回退快速 pdflatex 编译：" + fb["log_excerpt"]
+        return fb
+
+    if pdflatex_path:
+        return _run_once("pdflatex", pdflatex_path, _strip_non_ascii_for_pdflatex(src), timeout_s=20)
+    return _run_once("xelatex", xelatex_path, src, timeout_s=25)

@@ -15,8 +15,8 @@ from uuid import uuid4
 from . import study_notebook
 from .llm_client import ProviderError
 
-MAX_HANDWRITING_PAGES = 30
-MAX_LOCAL_HANDWRITING_PAGES = 50
+MAX_HANDWRITING_PAGES = 120
+MAX_LOCAL_HANDWRITING_PAGES = 200
 CLOUD_VISION_BATCH_PAGES = 4
 SUPPORTED_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -618,13 +618,199 @@ def _build_vision_message(prompt_text: str, images: list[dict]) -> dict:
     return {"role": "user", "content": parts}
 
 
+def _format_page_spec(page_nums: list[int]) -> str:
+    """Compress [1,2,3,5,6] -> '1-3,5-6' cleanly."""
+    if not page_nums:
+        return "1"
+    runs: list[str] = []
+    start = prev = page_nums[0]
+    for p in page_nums[1:]:
+        if p == prev + 1:
+            prev = p
+        else:
+            runs.append(f"{start}-{prev}" if prev > start else str(start))
+            start = prev = p
+    runs.append(f"{start}-{prev}" if prev > start else str(start))
+    return ",".join(runs)
+
+
+def inspect_handwriting_file(filename: str, raw_bytes: bytes, *, pages_spec: str = "all",
+                             mode: str = "local", segment_pages: int = 10) -> dict:
+    """Inspect a PDF or image and build an automatic segment split plan before LaTeX conversion."""
+    lower = (filename or "").lower()
+    if not raw_bytes:
+        raise ValueError("Uploaded file is empty.")
+    if len(raw_bytes) > study_notebook.MAX_MATERIAL_BYTES:
+        raise ValueError("File exceeds the 50 MB size limit.")
+    max_pages = MAX_LOCAL_HANDWRITING_PAGES if mode == "local" else MAX_HANDWRITING_PAGES
+    seg_size = max(2, min(30, int(segment_pages or 10)))
+
+    if lower.endswith(SUPPORTED_IMAGE_EXTS):
+        return {
+            "filename": filename, "is_pdf": False, "total_pages": 1,
+            "selected_pages": [1], "max_allowed_pages": max_pages,
+            "truncated_by_limit": False, "will_split": False,
+            "segments": [{"index": 1, "label": "Page 1", "pages_spec": "1", "pages": [1], "page_count": 1}],
+        }
+    if not lower.endswith(".pdf"):
+        raise ValueError("Supported handwritten inputs: .pdf, .png, .jpg, .jpeg, .webp.")
+
+    import pymupdf
+    try:
+        doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
+    except Exception:
+        raise ValueError("Unable to open PDF file.") from None
+    with doc:
+        if doc.needs_pass:
+            raise ValueError("Password-protected PDF files are not supported.")
+        total = doc.page_count
+
+    selected_idx = _parse_page_indices(pages_spec or "all", total, max_pages=max_pages)
+    selected_pages = [i + 1 for i in selected_idx]
+    segments = []
+    for idx_start in range(0, len(selected_pages), seg_size):
+        chunk = selected_pages[idx_start:idx_start + seg_size]
+        spec = _format_page_spec(chunk)
+        seg_num = len(segments) + 1
+        segments.append({
+            "index": seg_num,
+            "label": f"Part {seg_num} (p.{spec})",
+            "pages_spec": spec,
+            "pages": chunk,
+            "page_count": len(chunk),
+        })
+
+    return {
+        "filename": filename,
+        "is_pdf": True,
+        "total_pages": total,
+        "selected_pages": selected_pages,
+        "max_allowed_pages": max_pages,
+        "truncated_by_limit": total > max_pages and (pages_spec or "all").strip().lower() in ("all", "*"),
+        "will_split": len(segments) > 1,
+        "segments": segments,
+    }
+
+
+def _extract_latex_body(latex_doc: str) -> str:
+    """Pull the inner body between \\begin{document} and \\end{document} for clean segment stitching."""
+    src = (latex_doc or "").strip()
+    m = re.search(r"\\begin\{document\}(.*?)\\end\{document\}", src, re.DOTALL)
+    body = m.group(1).strip() if m else src
+    body = re.sub(r"\\maketitle\s*", "", body).strip()
+    return body
+
+
+def stitch_latex_segments(title: str, segments: list[dict]) -> str:
+    """Merge multiple converted PDF segments into one clean, compilable master LaTeX document."""
+    from . import local_latex
+    bodies = []
+    for seg in segments:
+        body = _extract_latex_body(seg.get("latex") or "")
+        if not body:
+            continue
+        label = seg.get("label") or f"Part {seg.get('index', len(bodies) + 1)}"
+        bodies.append(f"% ===== {label} =====\n\\part*{{{local_latex._escape_latex_text(label)}}}\n{body}")
+    combined_body = "\n\n".join(bodies)
+    has_cjk = study_notebook._has_cjk(local_latex._strip_tex_comments(combined_body))
+    header = [
+        r"\documentclass[11pt]{article}",
+        r"\usepackage{amsmath, amssymb, amsthm}",
+        r"\usepackage[margin=1in]{geometry}",
+    ]
+    if has_cjk:
+        header.append(r"\usepackage{xeCJK}")
+    header.extend([
+        r"\newtheorem{theorem}{Theorem}",
+        r"\newtheorem{lemma}{Lemma}",
+        r"\newtheorem{definition}{Definition}",
+        f"\\title{{{local_latex._escape_latex_text(title)}}}",
+        r"\date{}",
+        r"\begin{document}",
+        r"\maketitle",
+        "",
+        combined_body,
+        "",
+        r"\end{document}",
+    ])
+    return "\n".join(header)
+
+
 def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw_bytes: bytes,
-                                 pages_spec: str = "1-3", mode: str = "local",
+                                 pages_spec: str = "all", mode: str = "local",
+                                 auto_split_large: bool = True, segment_pages: int = 10,
                                  vision_clients: list[tuple[str, object]] | None = None,
                                  save_to_materials: bool = False, title: str | None = None,
                                  ui_language: str = "zh-CN") -> dict:
-    """Transcribe handwritten instructor notes via 100% local OCR, cloud multi-model vision, or hybrid cross-check."""
+    """Transcribe handwritten/PDF notes via 100% local OCR, cloud vision, or hybrid cross-check.
+    Large PDFs (> segment_pages) automatically split into segments first, convert each cleanly,
+    and stitch into one unified compilable LaTeX document."""
     from . import local_latex
+
+    # Pre-check if large PDF should be split into clean multi-page segments first!
+    if auto_split_large and (filename or "").lower().endswith(".pdf"):
+        plan = inspect_handwriting_file(filename, raw_bytes, pages_spec=pages_spec, mode=mode, segment_pages=segment_pages)
+        if plan["will_split"]:
+            started_all = monotonic()
+            seg_results: list[dict] = []
+            all_notes: list[str] = [
+                f"大型 PDF（共 {plan['total_pages']} 页，选中 {len(plan['selected_pages'])} 页）已先自动拆分为 {len(plan['segments'])} 段（每段最多 {segment_pages} 页）逐段转 LaTeX 再合并总稿。"
+            ]
+            all_refs: list[str] = []
+            all_summaries: list[str] = []
+            saved_ids: list[str] = []
+            stem_title = (title or Path(filename).stem.replace("_", " ")).strip() or "Notes"
+
+            for seg in plan["segments"]:
+                part_res = convert_handwriting_to_latex(
+                    store, workspace_id,
+                    filename=filename, raw_bytes=raw_bytes,
+                    pages_spec=seg["pages_spec"], mode=mode,
+                    auto_split_large=False, segment_pages=segment_pages,
+                    vision_clients=vision_clients,
+                    save_to_materials=save_to_materials,
+                    title=f"{stem_title} · {seg['label']}",
+                    ui_language=ui_language,
+                )
+                seg_results.append({
+                    "index": seg["index"],
+                    "label": seg["label"],
+                    "pages_spec": seg["pages_spec"],
+                    "pages_processed": part_res["pages_processed"],
+                    "reconciled_by": part_res["reconciled_by"],
+                    "latency_ms": part_res["latency_ms"],
+                    "latex": part_res["latex"],
+                    "saved_material_id": part_res.get("saved_material_id"),
+                })
+                if part_res.get("saved_material_id"):
+                    saved_ids.append(part_res["saved_material_id"])
+                for n in (part_res.get("comparison_notes") or [])[:4]:
+                    all_notes.append(f"[{seg['label']}] {n}")
+                for ref in (part_res.get("course_references") or []):
+                    if ref not in all_refs:
+                        all_refs.append(ref)
+                if part_res.get("readable_summary"):
+                    all_summaries.append(f"## {seg['label']}\n{part_res['readable_summary']}")
+
+            merged_latex = stitch_latex_segments(stem_title, seg_results)
+            return {
+                "mode": mode,
+                "filename": filename,
+                "pages_processed": plan["selected_pages"],
+                "was_split": True,
+                "segment_count": len(seg_results),
+                "segments": seg_results,
+                "parties_count": max((len(seg_results) > 0 and 2 or 1), 1),
+                "parties": [],
+                "course_references": all_refs[:6],
+                "reconciled_by": f"自动拆分 {len(seg_results)} 段逐段转换 · {seg_results[0]['reconciled_by']}",
+                "comparison_notes": all_notes[:24],
+                "readable_summary": "\n\n".join(all_summaries)[:8000],
+                "latex": merged_latex,
+                "latency_ms": round(1000 * (monotonic() - started_all)),
+                "saved_material_id": saved_ids[0] if saved_ids else None,
+                "saved_material_ids": saved_ids,
+            }
 
     if mode == "local":
         return local_latex.run_local_handwriting_to_latex(
@@ -637,7 +823,7 @@ def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw
         raise LookupError("Course workspace not found.")
 
     started = monotonic()
-    images, embedded_text = _render_handwriting_images(filename, raw_bytes, pages_spec)
+    images, embedded_text = _render_handwriting_images(filename, raw_bytes, pages_spec, max_pages=MAX_HANDWRITING_PAGES)
     page_nums = [img["page"] for img in images]
 
     # Hybrid mode: also run local RapidOCR on CPU as an independent local reference party!

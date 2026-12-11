@@ -374,11 +374,21 @@ class StudyQuizSubmitRequest(Record):
     model: Annotated[str, Field(max_length=160)] | None = None
 
 
+class HandwritingInspectRequest(Record):
+    filename: Annotated[str, Field(min_length=1, max_length=260)]
+    content_base64: Annotated[str, Field(min_length=1, max_length=70_000_000)]
+    pages: Annotated[str, Field(max_length=80)] = "all"
+    mode: Literal["local", "cloud", "hybrid"] = "local"
+    segment_pages: Annotated[StrictInt, Field(ge=2, le=30)] = 10
+
+
 class HandwritingLatexRequest(Record):
     filename: Annotated[str, Field(min_length=1, max_length=260)]
     content_base64: Annotated[str, Field(min_length=1, max_length=70_000_000)]
-    pages: Annotated[str, Field(max_length=80)] = "1-10"
+    pages: Annotated[str, Field(max_length=80)] = "all"
     mode: Literal["local", "cloud", "hybrid"] = "cloud"
+    auto_split_large: StrictBool = True
+    segment_pages: Annotated[StrictInt, Field(ge=2, le=30)] = 10
     title: Annotated[str, Field(max_length=200)] | None = None
     save_to_materials: StrictBool = False
     ui_language: StudyUILanguage = "zh-CN"

@@ -23,9 +23,9 @@ from . import service
 from . import study_advanced
 from . import study_notebook
 from .llm_client import ProviderError, ProviderResponseTooLarge
-from .schemas import (AgentTurnRequest, BilingualParityRequest, CompileLatexRequest, HandwritingLatexRequest, Language,
-                      ProviderSettings, RedTeamRequest, SlideDeckGenerateRequest, SlideDeckRefineRequest,
-                      StudyChatRequest, StudyCourseCreateRequest, StudyMaterialBatchRequest,
+from .schemas import (AgentTurnRequest, BilingualParityRequest, CompileLatexRequest, HandwritingInspectRequest,
+                      HandwritingLatexRequest, Language, ProviderSettings, RedTeamRequest, SlideDeckGenerateRequest,
+                      SlideDeckRefineRequest, StudyChatRequest, StudyCourseCreateRequest, StudyMaterialBatchRequest,
                       StudyMaterialCreateRequest, StudyMaterialUpdateRequest, StudyNoteGenerateRequest,
                       StudyNoteUpdateRequest, StudyPlanRequest, StudyProfileUpdateRequest, StudyQuizGenerateRequest,
                       StudyQuizSubmitRequest, StudyRecordCreateRequest, StudyRecordUpdateRequest,
@@ -708,6 +708,20 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         return {"deleted": quiz_id, "snapshot": _course_snapshot(workspace_id)}
 
+    @app.post("/api/study/courses/{workspace_id}/handwriting/inspect")
+    async def study_handwriting_inspect(workspace_id: str, body: HandwritingInspectRequest):
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        try:
+            raw = study_notebook.decode_base64_file(body.content_base64)
+            return await run_in_threadpool(
+                study_advanced.inspect_handwriting_file,
+                body.filename, raw, pages_spec=body.pages, mode=body.mode,
+                segment_pages=body.segment_pages,
+            )
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+
     @app.post("/api/study/courses/{workspace_id}/handwriting/to-latex")
     async def study_handwriting_to_latex(workspace_id: str, request: Request, body: HandwritingLatexRequest):
         if store.workspaces.get_workspace(workspace_id) is None:
@@ -726,6 +740,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
                 study_advanced.convert_handwriting_to_latex,
                 store.workspaces, workspace_id,
                 filename=body.filename, raw_bytes=raw, pages_spec=body.pages, mode=body.mode,
+                auto_split_large=body.auto_split_large, segment_pages=body.segment_pages,
                 vision_clients=vision_clients, save_to_materials=body.save_to_materials,
                 title=body.title, ui_language=body.ui_language,
             )

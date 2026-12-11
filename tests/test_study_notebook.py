@@ -448,6 +448,42 @@ def test_local_latex_pipeline_long_page_range_and_safe_compiler(tmp_path):
         assert "\\section*{Page 12}" in data["latex"]
         assert data["saved_material_id"] is not None
 
+        # Verify /handwriting/inspect + large multi-page auto-split-then-LaTeX (25 pages -> 3 segments!)
+        pages_25 = [
+            f"Lecture {i}: Duality and KKT Conditions\nL(x, v) = f(x) + <v, Ax - b>\nTheorem {i}: Strong duality under Slater."
+            for i in range(1, 26)
+        ]
+        pdf_25 = _make_pdf(*pages_25)
+        b64_25 = base64.b64encode(pdf_25).decode("ascii")
+        plan_res = client.post(
+            f"/api/study/courses/{wid}/handwriting/inspect",
+            json={"filename": "LargeNotes_25p.pdf", "content_base64": b64_25, "pages": "all", "mode": "cloud", "segment_pages": 10},
+        )
+        assert plan_res.status_code == 200, plan_res.text
+        plan = plan_res.json()
+        assert plan["total_pages"] == 25 and plan["max_allowed_pages"] == 120
+        assert plan["will_split"] is True and len(plan["segments"]) == 3
+        assert [s["pages_spec"] for s in plan["segments"]] == ["1-10", "11-20", "21-25"]
+
+        split_res = client.post(
+            f"/api/study/courses/{wid}/handwriting/to-latex",
+            json={
+                "filename": "LargeNotes_25p.pdf",
+                "content_base64": b64_25,
+                "pages": "all",
+                "mode": "local",
+                "auto_split_large": True,
+                "segment_pages": 10,
+                "save_to_materials": True,
+            },
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert split_res.status_code == 200, split_res.text
+        sdata = split_res.json()
+        assert sdata["was_split"] is True and sdata["segment_count"] == 3
+        assert len(sdata["pages_processed"]) == 25
+        assert "\\part*{Part 1 (p.1-10)}" in sdata["latex"] and "\\part*{Part 3 (p.21-25)}" in sdata["latex"]
+
         # Security: reject dangerous \write18 primitive
         bad = client.post(
             f"/api/study/courses/{wid}/handwriting/compile-pdf",
@@ -455,11 +491,11 @@ def test_local_latex_pipeline_long_page_range_and_safe_compiler(tmp_path):
         )
         assert bad.status_code == 422
 
-        # If local xelatex/pdflatex is installed on this host, verify real local PDF compilation!
+        # If local pdflatex/xelatex is installed on this host, verify real local PDF compilation on stitched 25-page LaTeX!
         if caps["tex_compiler_available"]:
             comp = client.post(
                 f"/api/study/courses/{wid}/handwriting/compile-pdf",
-                json={"latex": data["latex"]},
+                json={"latex": sdata["latex"]},
             )
             assert comp.status_code == 200, comp.text
             cdata = comp.json()

@@ -261,6 +261,13 @@
     editingProfileDoc: false,
     hwResult: null,
     hwFile: null,
+    hwFileB64: null,
+    hwInspect: null,
+    hwPages: "all",
+    hwAutoSplit: true,
+    hwSegmentPages: 10,
+    hwProgressText: "",
+    hwActiveSegmentIdx: -1,
     hwMode: "local", // "local" | "hybrid" | "cloud"
     hwPriVendor: "",
     hwPriModel: "",
@@ -2266,19 +2273,69 @@
     );
     body.append(capStrip);
 
+    async function inspectHwFile() {
+      if (!state.hwFile || !state.activeId) return;
+      try {
+        if (!state.hwFileB64) {
+          const buf = await state.hwFile.arrayBuffer();
+          state.hwFileB64 = arrayBufferToBase64(buf);
+        }
+        const plan = await api(`/api/study/courses/${state.activeId}/handwriting/inspect`, {
+          body: {
+            filename: state.hwFile.name,
+            content_base64: state.hwFileB64,
+            pages: state.hwPages || "all",
+            mode: state.hwMode,
+            segment_pages: state.hwSegmentPages,
+          },
+        });
+        state.hwInspect = plan;
+        renderWorkbench();
+      } catch { /* ignore preview errors */ }
+    }
+
+    function stitchLatexClient(title, segs) {
+      const cleanBodies = segs.map((s) => {
+        const src = String(s.latex || "").trim();
+        const m = src.match(/\\begin\{document\}([\s\S]*?)\\end\{document\}/);
+        const inner = (m ? m[1] : src).replace(/\\maketitle\s*/g, "").trim();
+        return `% ===== ${s.label} =====\n\\part*{${s.label}}\n${inner}`;
+      });
+      const combined = cleanBodies.join("\n\n");
+      const noComments = combined.split("\n").map(ln => ln.replace(/(?<!\\)%.*$/, "")).join("\n");
+      const needsXe = (noComments.match(/[\u4e00-\u9fff]/g) || []).length >= 4;
+      return [
+        "\\documentclass[11pt]{article}",
+        "\\usepackage{amsmath, amssymb, amsthm}",
+        "\\usepackage[margin=1in]{geometry}",
+        ...(needsXe ? ["\\usepackage{xeCJK}"] : []),
+        "\\newtheorem{theorem}{Theorem}",
+        "\\newtheorem{lemma}{Lemma}",
+        "\\newtheorem{definition}{Definition}",
+        `\\title{${title.replace(/[_&#%]/g, " ")}}`,
+        "\\date{}",
+        "\\begin{document}",
+        "\\maketitle",
+        "",
+        combined,
+        "",
+        "\\end{document}",
+      ].join("\n");
+    }
+
     // 3 conversion mode pills: Local (100% offline CPU) / Hybrid (Local + Cloud) / Cloud Multi-Model
     const modePills = el("div", { class: "sw-kind-pills", id: "sw-hw-mode-pills", style: "margin-bottom:0.7rem;" });
     for (const [m, label] of [
-      ["local", "🖥️ 100% 本地离线转 LaTeX（零 API · RapidOCR + WinOCR + PyMuPDF）"],
-      ["hybrid", "⚡ 混合三方比对（本地 OCR + 云端视觉 + 教材）"],
-      ["cloud", "☁️ 云端双模型交叉比对"],
+      ["local", "🖥️ 100% 本地离线转 LaTeX（最多 200 页 · 零 API）"],
+      ["hybrid", "⚡ 混合三方比对（本地 OCR + 云端视觉 · 最多 120 页）"],
+      ["cloud", "☁️ 云端双模型交叉比对（最多 120 页）"],
     ]) {
       modePills.append(el("button", {
         type: "button",
         id: `sw-hw-mode-${m}`,
         class: "sw-pill" + (state.hwMode === m ? " active" : ""),
         text: label,
-        onclick: () => { state.hwMode = m; renderWorkbench(); },
+        onclick: () => { state.hwMode = m; renderWorkbench(); inspectHwFile(); },
       }));
     }
     body.append(modePills);
@@ -2289,7 +2346,12 @@
       style: "display:none",
       onchange: (e) => {
         const f = e.target.files && e.target.files[0];
-        if (f) { state.hwFile = f; state.hwCompiledPdf = null; renderWorkbench(); }
+        if (f) {
+          state.hwFile = f; state.hwFileB64 = null; state.hwInspect = null;
+          state.hwCompiledPdf = null; state.hwActiveSegmentIdx = -1;
+          renderWorkbench();
+          inspectHwFile();
+        }
       },
     });
     const dropBox = el("div", {
@@ -2302,28 +2364,67 @@
         e.preventDefault();
         dropBox.classList.remove("dragging");
         const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (f) { state.hwFile = f; state.hwCompiledPdf = null; renderWorkbench(); }
+        if (f) {
+          state.hwFile = f; state.hwFileB64 = null; state.hwInspect = null;
+          state.hwCompiledPdf = null; state.hwActiveSegmentIdx = -1;
+          renderWorkbench();
+          inspectHwFile();
+        }
       },
     },
-      el("strong", { text: state.hwFile ? `✅ 已选择：${state.hwFile.name} (${(state.hwFile.size / 1024 / 1024).toFixed(2)} MB)` : "✍️ 拖入老师手写笔记 PDF 或课堂黑板照片 (.pdf / .png / .jpg / .webp，最大 50 MB)" }),
+      el("strong", { text: state.hwFile ? `✅ 已选择：${state.hwFile.name} (${(state.hwFile.size / 1024 / 1024).toFixed(2)} MB)` : "✍️ 拖入老师手写笔记 / 大型教材 PDF 或黑板照片 (.pdf / .png / .jpg / .webp，最大 50 MB)" }),
       el("span", {
         text: state.hwMode === "local"
-          ? "纯本机 CPU 运行：RapidOCR 神经网络 + Windows 原生 OCR + PyMuPDF 数学符号层多方校对转 LaTeX，无需消耗任何云端 API 额度"
-          : "多方交叉比对：结合所选视觉模型与已上传课程资料校对模糊手写符号，生成完整可编译 LaTeX",
+          ? "纯本机 CPU 运行（最多 200 页）：大型 PDF 自动先按页段拆分，再逐段本地 OCR 转 LaTeX 并合并总稿"
+          : "云端/混合多方比对（最多 120 页）：大型 PDF 自动先拆分为多段逐段识图防截断，再无缝合并为完整可编译 LaTeX",
       }),
     );
 
     const pagesIn = el("input", {
-      class: "sw-input", id: "sw-hw-pages", style: "width:140px;",
-      value: state.hwPages || "1-10", placeholder: "如 1-20 或 all",
+      class: "sw-input", id: "sw-hw-pages", style: "width:130px;",
+      value: state.hwPages || "all", placeholder: "如 1-30 或 all",
       oninput: (e) => { state.hwPages = e.target.value; },
+      onchange: () => inspectHwFile(),
     });
-    const pageQuickChips = el("div", { style: "display:inline-flex;gap:0.25rem;" },
-      ...[["1-10", "1-10页"], ["1-25", "1-25页"], ["all", "全部(all)"]].map(([val, lbl]) => el("button", {
-        type: "button", class: "sw-pill", text: lbl,
-        onclick: () => { state.hwPages = val; pagesIn.value = val; },
+    const pageQuickChips = el("div", { style: "display:inline-flex;flex-wrap:wrap;gap:0.25rem;" },
+      ...[["1-10", "1-10页"], ["1-30", "1-30页"], ["1-60", "1-60页"], ["all", "全部(all)"]].map(([val, lbl]) => el("button", {
+        type: "button", class: "sw-pill" + ((state.hwPages || "all") === val ? " active" : ""), text: lbl,
+        onclick: () => { state.hwPages = val; pagesIn.value = val; inspectHwFile(); },
       })),
     );
+
+    const autoSplitCb = el("input", {
+      type: "checkbox", id: "sw-hw-autosplit", checked: state.hwAutoSplit,
+      onchange: (e) => { state.hwAutoSplit = Boolean(e.target.checked); renderWorkbench(); },
+    });
+    const segSizeSel = el("select", {
+      class: "sw-select", id: "sw-hw-segsize", style: "width:auto;",
+      disabled: !state.hwAutoSplit,
+      onchange: (e) => { state.hwSegmentPages = Number(e.target.value) || 10; inspectHwFile(); },
+    },
+      el("option", { value: "6", text: "每段 6 页", selected: state.hwSegmentPages === 6 }),
+      el("option", { value: "10", text: "每段 10 页", selected: state.hwSegmentPages === 10 }),
+      el("option", { value: "15", text: "每段 15 页", selected: state.hwSegmentPages === 15 }),
+      el("option", { value: "20", text: "每段 20 页", selected: state.hwSegmentPages === 20 }),
+    );
+
+    let splitPlanBanner = null;
+    if (state.hwInspect && state.hwInspect.is_pdf) {
+      const p = state.hwInspect;
+      const segPreview = p.segments.slice(0, 6).map(s => s.label).join(" · ") + (p.segments.length > 6 ? ` … 共 ${p.segments.length} 段` : "");
+      splitPlanBanner = el("div", {
+        id: "sw-hw-split-plan",
+        class: "sw-batch-report",
+        style: "margin-top:0.55rem;",
+      },
+        el("strong", {
+          text: p.will_split && state.hwAutoSplit
+            ? `✂️ 大型 PDF 拆分计划：原文件共 ${p.total_pages} 页（本次处理 ${p.selected_pages.length} 页）→ 将先拆分为 ${p.segments.length} 段逐段转 LaTeX 再合并`
+            : `📄 已检测 PDF：共 ${p.total_pages} 页（本次处理 ${p.selected_pages.length} 页）`,
+        }),
+        p.will_split && state.hwAutoSplit ? el("div", { style: "margin-top:0.25rem;color:var(--ink-muted);", text: segPreview }) : null,
+      );
+    }
 
     // Cascading Vendor -> Model pickers for Cloud / Hybrid modes
     let cloudPickerRow = null;
@@ -2396,7 +2497,7 @@
       class: "sw-btn primary", type: "button", id: "sw-hw-run",
       disabled: state.busyHw || !state.hwFile,
       text: state.busyHw
-        ? (state.hwMode === "local" ? "正在本机 CPU 识图并生成 LaTeX…" : "正在多方识图比对并生成 LaTeX…")
+        ? (state.hwProgressText || (state.hwMode === "local" ? "正在本机 CPU 识图并生成 LaTeX…" : "正在多方识图比对并生成 LaTeX…"))
         : (state.hwMode === "local" ? "🖥️ 100% 本地离线转 LaTeX" : "✨ 多方交叉比对并转为 LaTeX"),
       onclick: async () => {
         if (!state.hwFile || state.busyHw) return;
@@ -2407,32 +2508,117 @@
         }
         state.busyHw = true;
         state.hwCompiledPdf = null;
+        state.hwActiveSegmentIdx = -1;
+        state.hwProgressText = "正在检测页数并制定拆分计划…";
         renderWorkbench();
         try {
-          const buf = await state.hwFile.arrayBuffer();
-          const b64 = arrayBufferToBase64(buf);
+          if (!state.hwFileB64) {
+            const buf = await state.hwFile.arrayBuffer();
+            state.hwFileB64 = arrayBufferToBase64(buf);
+          }
+          const b64 = state.hwFileB64;
           const priChoice = visionChoices.find(c => c.provider_id === state.hwPriVendor && c.model === state.hwPriModel) || currentModelChoice();
           const secChoice = visionChoices.find(c => c.provider_id === state.hwSecVendor && c.model === state.hwSecModel) || null;
           const headers = state.hwMode === "local" ? { "X-LLM-Mode": "offline" } : (priChoice ? llmHeadersForChoice(priChoice) : llmHeaders());
-          const bodyPayload = {
-            filename: state.hwFile.name,
-            content_base64: b64,
-            pages: pagesIn.value.trim() || "1-2",
-            mode: state.hwMode,
-            save_to_materials: Boolean(saveCb.checked),
-            ui_language: state.lang,
+          const modelFields = {
             ...(state.hwMode !== "local" && priChoice && priChoice.source === "server" ? { provider_id: priChoice.provider_id, model: priChoice.model } : (state.hwMode !== "local" && priChoice ? { model: priChoice.model } : {})),
             ...(state.hwMode !== "local" && secChoice && secChoice.source === "server" ? { secondary_provider_id: secChoice.provider_id, secondary_model: secChoice.model } : {}),
           };
-          const res = await api(`/api/study/courses/${state.activeId}/handwriting/to-latex`, {
-            headers,
-            body: bodyPayload,
+
+          // Always inspect first so large PDFs run segment-by-segment with live progress & zero HTTP timeout!
+          const plan = await api(`/api/study/courses/${state.activeId}/handwriting/inspect`, {
+            body: {
+              filename: state.hwFile.name,
+              content_base64: b64,
+              pages: (pagesIn.value || state.hwPages || "all").trim(),
+              mode: state.hwMode,
+              segment_pages: state.hwSegmentPages,
+            },
           });
-          state.busyHw = false;
-          state.hwResult = res;
-          await refreshCourses(state.activeId, res.snapshot);
+          state.hwInspect = plan;
+
+          if (state.hwAutoSplit && plan.will_split && plan.segments.length > 1) {
+            const startedAll = performance.now();
+            const segResults = [];
+            const allNotes = [`大型 PDF（共 ${plan.total_pages} 页，本次处理 ${plan.selected_pages.length} 页）已先自动拆分为 ${plan.segments.length} 段（每段最多 ${state.hwSegmentPages} 页）逐段转 LaTeX 再合并总稿。`];
+            const allRefs = [];
+            const allSummaries = [];
+            let lastSnap = null;
+            const stemTitle = state.hwFile.name.replace(/\.[^.]+$/, "").replace(/_/g, " ");
+
+            for (let i = 0; i < plan.segments.length; i++) {
+              const seg = plan.segments[i];
+              state.hwProgressText = `✂️ 正在逐段转 LaTeX (${i + 1}/${plan.segments.length} · ${seg.label})…`;
+              renderWorkbench();
+              const partRes = await api(`/api/study/courses/${state.activeId}/handwriting/to-latex`, {
+                headers,
+                body: {
+                  filename: state.hwFile.name,
+                  content_base64: b64,
+                  pages: seg.pages_spec,
+                  mode: state.hwMode,
+                  auto_split_large: false,
+                  segment_pages: state.hwSegmentPages,
+                  title: `${stemTitle} · ${seg.label}`,
+                  save_to_materials: Boolean(saveCb.checked),
+                  ui_language: state.lang,
+                  ...modelFields,
+                },
+              });
+              lastSnap = partRes.snapshot;
+              segResults.push({
+                index: seg.index, label: seg.label, pages_spec: seg.pages_spec,
+                pages_processed: partRes.pages_processed, reconciled_by: partRes.reconciled_by,
+                latency_ms: partRes.latency_ms, latex: partRes.latex,
+                saved_material_id: partRes.saved_material_id,
+              });
+              for (const n of (partRes.comparison_notes || []).slice(0, 3)) allNotes.push(`[${seg.label}] ${n}`);
+              for (const rf of (partRes.course_references || [])) if (!allRefs.includes(rf)) allRefs.push(rf);
+              if (partRes.readable_summary) allSummaries.push(`## ${seg.label}\n${partRes.readable_summary}`);
+            }
+
+            state.busyHw = false;
+            state.hwProgressText = "";
+            state.hwResult = {
+              mode: state.hwMode,
+              filename: state.hwFile.name,
+              pages_processed: plan.selected_pages,
+              was_split: true,
+              segment_count: segResults.length,
+              segments: segResults,
+              course_references: allRefs.slice(0, 6),
+              reconciled_by: `先拆分 ${segResults.length} 段逐段转 LaTeX · ${segResults[0].reconciled_by}`,
+              comparison_notes: allNotes.slice(0, 20),
+              readable_summary: allSummaries.join("\n\n").slice(0, 8000),
+              latex: stitchLatexClient(stemTitle, segResults),
+              latency_ms: Math.round(performance.now() - startedAll),
+              saved_material_id: segResults.find(s => s.saved_material_id)?.saved_material_id || null,
+            };
+            if (lastSnap) await refreshCourses(state.activeId, lastSnap);
+            else renderWorkbench();
+          } else {
+            const res = await api(`/api/study/courses/${state.activeId}/handwriting/to-latex`, {
+              headers,
+              body: {
+                filename: state.hwFile.name,
+                content_base64: b64,
+                pages: (pagesIn.value || state.hwPages || "all").trim(),
+                mode: state.hwMode,
+                auto_split_large: false,
+                segment_pages: state.hwSegmentPages,
+                save_to_materials: Boolean(saveCb.checked),
+                ui_language: state.lang,
+                ...modelFields,
+              },
+            });
+            state.busyHw = false;
+            state.hwProgressText = "";
+            state.hwResult = res;
+            await refreshCourses(state.activeId, res.snapshot);
+          }
         } catch (err) {
           state.busyHw = false;
+          state.hwProgressText = "";
           renderWorkbench();
           const st = document.getElementById("sw-hw-status");
           if (st) { st.className = "sw-status err"; st.textContent = err.message; }
@@ -2443,12 +2629,17 @@
     body.append(
       fileIn, dropBox,
       el("div", { class: "sw-note-toolbar", style: "margin-top:0.65rem;" },
-        el("span", { style: "font-size:0.82rem;color:var(--ink-muted);", text: state.hwMode === "local" ? "页码范围(本地最多50页):" : "页码范围(云端最多30页):" }),
+        el("span", { style: "font-size:0.82rem;color:var(--ink-muted);", text: state.hwMode === "local" ? "页码范围(本地最多200页):" : "页码范围(云端最多120页):" }),
         pagesIn, pageQuickChips,
-        el("label", { class: "sw-split-toggle", style: "margin:0;" }, saveCb, el("span", { text: "完成后自动存入「课程资料库」" })),
+      ),
+      el("div", { class: "sw-note-toolbar", style: "margin-top:0.4rem;" },
+        el("label", { class: "sw-split-toggle", style: "margin:0;" }, autoSplitCb, el("span", { text: "大型 PDF 先拆分再逐段转 LaTeX" })),
+        segSizeSel,
+        el("label", { class: "sw-split-toggle", style: "margin:0;" }, saveCb, el("span", { text: "完成后自动分段存入「课程资料库」" })),
         runBtn,
       ),
     );
+    if (splitPlanBanner) body.append(splitPlanBanner);
     if (cloudPickerRow) body.append(cloudPickerRow);
     body.append(statusLine);
 
@@ -2481,12 +2672,37 @@
         );
       }
 
+      const segments = Array.isArray(r.segments) ? r.segments : [];
+      const activeSeg = (state.hwActiveSegmentIdx >= 0 && segments[state.hwActiveSegmentIdx]) ? segments[state.hwActiveSegmentIdx] : null;
+      const displayedLatex = activeSeg ? (activeSeg.latex || "") : (r.latex || "");
+      const displayedStem = activeSeg
+        ? `${(r.filename || "notes").replace(/\.[^.]+$/, "")}_part${activeSeg.index}`
+        : `${(r.filename || "notes").replace(/\.[^.]+$/, "")}`;
+
+      if (segments.length > 1) {
+        const segPicker = el("div", { class: "sw-note-picker", id: "sw-hw-segment-picker", style: "margin-top:0.65rem;" },
+          el("button", {
+            type: "button",
+            class: "sw-pill" + (state.hwActiveSegmentIdx === -1 ? " active" : ""),
+            text: `📄 全部合并总稿 (${(r.pages_processed || []).length} 页)`,
+            onclick: () => { state.hwActiveSegmentIdx = -1; state.hwCompiledPdf = null; renderWorkbench(); },
+          }),
+          ...segments.map((sg, idx) => el("button", {
+            type: "button",
+            class: "sw-pill" + (state.hwActiveSegmentIdx === idx ? " active" : ""),
+            text: `✂️ ${sg.label}`,
+            onclick: () => { state.hwActiveSegmentIdx = idx; state.hwCompiledPdf = null; renderWorkbench(); },
+          })),
+        );
+        outWrap.append(segPicker);
+      }
+
       const actionBtns = el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;" },
         el("button", {
           class: "sw-btn small", type: "button", text: "复制 LaTeX",
           onclick: async () => {
             try {
-              await navigator.clipboard.writeText(r.latex || "");
+              await navigator.clipboard.writeText(displayedLatex);
               const st = document.getElementById("sw-hw-status");
               if (st) { st.className = "sw-status ok"; st.textContent = "已复制 LaTeX 源码"; }
             } catch { /* ignore */ }
@@ -2495,9 +2711,9 @@
         el("button", {
           class: "sw-btn small", type: "button", text: "下载 .tex",
           onclick: () => {
-            const blob = new Blob([r.latex || ""], { type: "application/x-tex;charset=utf-8" });
+            const blob = new Blob([displayedLatex], { type: "application/x-tex;charset=utf-8" });
             const url = URL.createObjectURL(blob);
-            const a = el("a", { href: url, download: `${(r.filename || "notes").replace(/\.[^.]+$/, "")}.tex` });
+            const a = el("a", { href: url, download: `${displayedStem}.tex` });
             a.click();
             URL.revokeObjectURL(url);
           },
@@ -2514,7 +2730,7 @@
             renderWorkbench();
             try {
               const cres = await api(`/api/study/courses/${state.activeId}/handwriting/compile-pdf`, {
-                body: { latex: r.latex || "" },
+                body: { latex: displayedLatex },
               });
               state.busyCompile = false;
               state.hwCompiledPdf = cres;
@@ -2531,7 +2747,7 @@
 
       outWrap.append(
         el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.4rem;margin-top:0.75rem;" },
-          el("h3", { style: "margin:0;font-size:0.92rem;", text: "📄 可编译 LaTeX 源码 (.tex)" }),
+          el("h3", { style: "margin:0;font-size:0.92rem;", text: activeSeg ? `📄 分段 LaTeX：${activeSeg.label}` : "📄 可编译完整总 LaTeX 源码 (.tex)" }),
           actionBtns,
         ),
       );
@@ -2559,7 +2775,7 @@
               for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
               const blob = new Blob([arr], { type: "application/pdf" });
               const url = URL.createObjectURL(blob);
-              const a = el("a", { href: url, download: `${(r.filename || "notes").replace(/\.[^.]+$/, "")}_compiled.pdf` });
+              const a = el("a", { href: url, download: `${displayedStem}_compiled.pdf` });
               a.click();
               URL.revokeObjectURL(url);
             },
@@ -2568,7 +2784,7 @@
         outWrap.append(banner);
       }
 
-      outWrap.append(el("pre", { class: "sw-latex-code", id: "sw-hw-latex-pre", text: r.latex || "" }));
+      outWrap.append(el("pre", { class: "sw-latex-code", id: "sw-hw-latex-pre", text: displayedLatex }));
       body.append(outWrap);
     }
 
