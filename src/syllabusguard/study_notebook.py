@@ -1073,6 +1073,8 @@ def run_study_chat(store, workspace_id: str, message: str, *, client=None,
 
     if client is not None:
         try:
+            if hasattr(client, "timeout") and getattr(client, "timeout", 25) < 55:
+                client.timeout = 55
             llm_reply = client.chat(llm_messages, max_tokens=1600)
             if llm_reply.content and llm_reply.content.strip():
                 body_txt = llm_reply.content.strip()

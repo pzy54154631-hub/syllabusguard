@@ -1319,10 +1319,12 @@ def generate_exam_sprint_plan(
             f"=== 个人学习档案薄弱点 ===\n{wp_list}"
         )
         try:
+            if hasattr(client, "timeout") and getattr(client, "timeout", 25) < 55:
+                client.timeout = 55
             reply = client.chat([
                 {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_prompt},
-            ], max_tokens=2600)
+            ], max_tokens=2400)
             if reply.content and reply.content.strip():
                 sprint_md = re.sub(r"<think>[\s\S]*?</think>\s*", "", reply.content, flags=re.IGNORECASE).strip()
                 generated_by = reply.model or client.model or "live-llm"
