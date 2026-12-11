@@ -1,0 +1,770 @@
+"""Advanced Course Study OS engines:
+1. Real-time auto-updating & user-editable Personal Learning Profile
+2. Mock Quiz generator + grader with closed-loop learning feedback
+3. Multi-party handwritten notes cross-checking & LaTeX converter."""
+from __future__ import annotations
+
+import base64
+from collections import Counter
+import json
+from pathlib import Path
+import re
+from time import monotonic
+from uuid import uuid4
+
+from . import study_notebook
+from .llm_client import ProviderError
+
+MAX_HANDWRITING_PAGES = 5
+SUPPORTED_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _extract_json_block(text: str) -> dict | None:
+    """Safely pull the first valid JSON object out of a model reply (handling ```json fences)."""
+    if not text:
+        return None
+    cleaned = text.strip()
+    fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, re.DOTALL)
+    if fence:
+        cleaned = fence.group(1)
+    else:
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if start != -1 and end > start:
+            cleaned = cleaned[start:end + 1]
+    try:
+        obj = json.loads(cleaned)
+        return obj if isinstance(obj, dict) else None
+    except ValueError:
+        return None
+
+
+# =========================================================================
+# 1. Real-Time Auto-Updating & User-Editable Personal Learning Profile
+# =========================================================================
+
+def sync_personal_profile(store, workspace_id: str) -> dict | None:
+    """Recompute agent-detected weak/mastered points from all live course events while
+    preserving every user-authored weak point and personal markdown note."""
+    course = store.get_workspace(workspace_id)
+    if course is None:
+        return None
+
+    existing = store.get_course_profile(workspace_id)
+    existing_weak = list(existing["weak_points"]) if existing else []
+    user_weak = [w for w in existing_weak if w.get("source") == "user"]
+    # Keep user notes attached to agent-detected topics so edits are never lost.
+    prior_notes_by_topic = {
+        (w.get("topic") or "").strip().lower(): w
+        for w in existing_weak if w.get("source") != "user"
+    }
+
+    materials = store.list_materials(workspace_id, include_text=False)
+    records = store.list_assessment_records(workspace_id)
+    qa_turns = store.list_study_qa(workspace_id, limit=80)
+    quizzes = store.list_mock_quizzes(workspace_id)
+
+    weak_stats = study_notebook.compute_weak_topics(records)
+    agent_weak: list[dict] = []
+    seen_topics: set[str] = {w.get("topic", "").strip().lower() for w in user_weak}
+
+    for entry in weak_stats:
+        topic = entry["topic"]
+        key = topic.lower()
+        if entry["open"] <= 0 or key in seen_topics:
+            continue
+        seen_topics.add(key)
+        severity = "high" if (entry["exam_hits"] > 0 or entry["open"] >= 2) else "medium"
+        matching = [r for r in records if (r.get("topic") or "").strip().lower() == key and r["status"] != "mastered"]
+        auto_note = "; ".join(f"{r['title']}: {r['mistake_summary'][:70]}" for r in matching[:2])
+        prev = prior_notes_by_topic.get(key)
+        agent_weak.append({
+            "id": prev["id"] if prev and prev.get("id") else f"ag_{uuid4().hex[:8]}",
+            "topic": topic,
+            "severity": prev.get("severity", severity) if (prev and prev.get("user_locked")) else severity,
+            "source": "agent",
+            "open_count": entry["open"],
+            "exam_hits": entry["exam_hits"],
+            "note": (prev.get("note") if (prev and prev.get("user_locked")) else auto_note),
+            "status": "open",
+        })
+
+    # Also capture missed topics from graded mock quizzes if not already listed
+    for quiz in quizzes[:6]:
+        if quiz.get("status") != "graded" or not quiz.get("grading"):
+            continue
+        for item in quiz["grading"].get("items", []):
+            if item.get("correct"):
+                continue
+            topic = (item.get("topic") or "").strip()
+            if not topic or topic.lower() in seen_topics:
+                continue
+            seen_topics.add(topic.lower())
+            agent_weak.append({
+                "id": f"mq_{uuid4().hex[:8]}",
+                "topic": topic,
+                "severity": "medium",
+                "source": "agent",
+                "open_count": 1,
+                "exam_hits": 0,
+                "note": f"Mock 小测《{quiz['title']}》未完全掌握：{item.get('feedback', '')[:80]}",
+                "status": "open",
+            })
+
+    # Mastered points from resolved records + aced quiz topics
+    mastered_set: list[str] = []
+    seen_mastered: set[str] = set()
+    for entry in weak_stats:
+        if entry["open"] == 0 and entry["mastered"] > 0:
+            t = entry["topic"]
+            if t.lower() not in seen_mastered:
+                seen_mastered.add(t.lower())
+                mastered_set.append(t)
+    for quiz in quizzes[:6]:
+        if quiz.get("status") != "graded" or not quiz.get("grading"):
+            continue
+        for item in quiz["grading"].get("items", []):
+            if item.get("correct"):
+                t = (item.get("topic") or "").strip()
+                if t and t.lower() not in seen_topics and t.lower() not in seen_mastered:
+                    seen_mastered.add(t.lower())
+                    mastered_set.append(t)
+
+    combined_weak = user_weak + agent_weak
+    graded_quizzes = [q for q in quizzes if q.get("status") == "graded"]
+    user_qs = [t for t in qa_turns if t["role"] == "user"]
+
+    top_focus = "、".join(w["topic"] for w in combined_weak[:4]) or "暂无明显薄弱项"
+    latest_quiz_txt = ""
+    if graded_quizzes:
+        lq = graded_quizzes[0]
+        latest_quiz_txt = f"；最近 Mock 小测得分 {lq['score_earned']:.1f}/{lq['score_total']:.1f}"
+    agent_summary = (
+        f"实时档案 · 已索引 {len(materials)} 份资料 · 累计 {len(user_qs)} 条提问 · "
+        f"当前重点薄弱点（{len(combined_weak)} 项）：{top_focus}"
+        f"{latest_quiz_txt} · 已攻克 {len(mastered_set)} 项。"
+    )
+
+    starter_doc = None
+    if not existing or not (existing.get("personal_doc") or "").strip():
+        starter_doc = (
+            f"# {course['title']} · 我的个人学习档案\n\n"
+            "## 我的阶段目标与备忘\n"
+            "- 这里完全由你自由修改：可以写你的目标分数、考前时间安排、老师口头划的重点，或自己觉得还不稳的章节。\n"
+            "- 每次苏格拉底对话、Mock 小测出题、智能学习笔记都会实时读取这份文档和上面的薄弱点列表。\n"
+        )
+
+    return store.upsert_course_profile(
+        workspace_id,
+        personal_doc=starter_doc if starter_doc is not None else None,
+        weak_points=combined_weak,
+        mastered_points=mastered_set[:20],
+        agent_summary=agent_summary,
+        auto_updated=True,
+    )
+
+
+def format_profile_for_prompt(profile: dict | None) -> str:
+    if not profile:
+        return ""
+    lines = ["=== Student's Live Personal Learning Profile (Agent + User Maintained) ==="]
+    if profile.get("agent_summary"):
+        lines.append(profile["agent_summary"])
+    weak = profile.get("weak_points") or []
+    if weak:
+        lines.append("Weak points (prioritize these!):")
+        for w in weak[:10]:
+            src = "User-flagged" if w.get("source") == "user" else "Agent-detected"
+            note = f" — {w['note']}" if w.get("note") else ""
+            lines.append(f"- [{src} · {w.get('severity', 'medium')}] {w['topic']}{note}")
+    mastered = profile.get("mastered_points") or []
+    if mastered:
+        lines.append("Already mastered topics: " + ", ".join(mastered[:10]))
+    pdoc = (profile.get("personal_doc") or "").strip()
+    if pdoc:
+        lines.append("Student's personal notes & goals:\n" + pdoc[:1200])
+    return "\n".join(lines)
+
+
+# =========================================================================
+# 2. Mock Quiz Engine + Closed-Loop Learning Feedback
+# =========================================================================
+
+def _offline_mock_questions(course: dict, materials: list[dict], weak_points: list[dict],
+                            count: int, ui_language: str) -> list[dict]:
+    zh = ui_language == "zh-CN" or study_notebook._has_cjk(course.get("title", ""))
+    questions: list[dict] = []
+
+    for idx, wp in enumerate(weak_points[:max(1, count // 2)], start=1):
+        topic = wp["topic"]
+        note = wp.get("note") or ""
+        if zh:
+            questions.append({
+                "id": f"q{len(questions) + 1}",
+                "type": "short",
+                "topic": topic,
+                "prompt": f"【薄弱点专项】针对「{topic}」，请用自己的话写出核心定义/充要条件，并说明最容易踩的一个前提坑及检验方法。",
+                "options": [],
+                "answer": f"需准确写出 {topic} 的核心定义、适用前提以及避坑检验步骤。" + (f" 参考历史错因：{note}" if note else ""),
+                "keywords": [topic[:10], "前提", "定义", "条件", "检验"],
+                "explanation": f"围绕「{topic}」，解题前必须先核对前提条件与不等号/条件方向。" + (f"（关联记录：{note}）" if note else ""),
+                "source_ref": "个人学习档案薄弱点",
+                "points": 2,
+            })
+        else:
+            questions.append({
+                "id": f"q{len(questions) + 1}",
+                "type": "short",
+                "topic": topic,
+                "prompt": f"[Weak-Point Drill] For '{topic}', state the core definition/conditions and describe one common trap plus how to verify you avoided it.",
+                "options": [],
+                "answer": f"State the exact definition, assumptions, and verification check for {topic}.",
+                "keywords": [topic[:12], "assumption", "condition", "verify"],
+                "explanation": f"Always verify core assumptions before applying a theorem on {topic}.",
+                "source_ref": "Personal Learning Profile",
+                "points": 2,
+            })
+
+    for mat in materials:
+        if len(questions) >= count:
+            break
+        topic = (mat.get("topics") or [mat["title"]])[0]
+        if zh:
+            questions.append({
+                "id": f"q{len(questions) + 1}",
+                "type": "mcq",
+                "topic": topic,
+                "prompt": f"结合《{mat['title']}》中的「{topic}」，在应用相关结论前最关键的第一步是什么？",
+                "options": [
+                    "A. 先逐项核对定理或公式成立的前提假设与适用边界",
+                    "B. 直接套用最终结论，无需检查边界与定义域",
+                    "C. 忽略反例和维度匹配，仅凭直觉判断",
+                    "D. 跳过推导步骤，只记住单一数值特例",
+                ],
+                "answer": "A",
+                "keywords": [],
+                "explanation": f"《{mat['title']}》的核心要求是先核对前提假设、适用条件与反例边界，再展开推导或计算。",
+                "source_ref": mat["title"],
+                "points": 2,
+            })
+        else:
+            questions.append({
+                "id": f"q{len(questions) + 1}",
+                "type": "mcq",
+                "topic": topic,
+                "prompt": f"Based on '{mat['title']}' ({topic}), what is the most essential first check before applying a result?",
+                "options": [
+                    "A. Verify every assumption, domain condition, and boundary requirement explicitly",
+                    "B. Apply the conclusion blindly without checking preconditions",
+                    "C. Ignore counterexamples and dimensional checks",
+                    "D. Memorize one numeric example instead of conditions",
+                ],
+                "answer": "A",
+                "keywords": [],
+                "explanation": f"Always verify hypotheses and edge conditions in {mat['title']} before invoking a theorem.",
+                "source_ref": mat["title"],
+                "points": 2,
+            })
+
+    while len(questions) < count:
+        i = len(questions) + 1
+        topic = course["title"]
+        questions.append({
+            "id": f"q{i}",
+            "type": "short",
+            "topic": topic,
+            "prompt": f"请举一个《{topic}》中容易混淆的概念对，并写出区分两者的判别标准。" if zh else f"Give one easily confused pair of concepts in {topic} and state how to distinguish them.",
+            "options": [],
+            "answer": "给出明确概念对比、反例或判别条件。" if zh else "Provide a clear contrast, criterion, or counterexample.",
+            "keywords": ["区别", "反例", "条件", "定义"] if zh else ["contrast", "counterexample", "condition"],
+            "explanation": "通过构造正例与反例最能检验概念是否真正内化。" if zh else "Testing with both an example and a counterexample validates true understanding.",
+            "source_ref": course["title"],
+            "points": 2,
+        })
+    return questions[:count]
+
+
+def generate_mock_quiz(store, workspace_id: str, *, client=None, count: int = 5,
+                       focus: str | None = None, difficulty: str = "medium",
+                       ui_language: str = "zh-CN") -> dict:
+    """Generate a tailored Mock Quiz grounded in uploaded materials + live Personal Profile weak points."""
+    course = store.get_workspace(workspace_id)
+    if course is None:
+        raise LookupError("Course workspace not found.")
+
+    profile = sync_personal_profile(store, workspace_id)
+    materials = store.list_materials(workspace_id, include_text=True)
+    weak_points = (profile.get("weak_points") or []) if profile else []
+    count = max(2, min(10, int(count)))
+
+    query = " ".join(filter(None, [focus, *(w["topic"] for w in weak_points[:4]), course["title"]]))
+    chunks = study_notebook.retrieve_material_context(materials, query, top_k=6)
+
+    quiz_title = f"Mock 小测 · {focus.strip()}" if (focus and focus.strip()) else f"Mock 小测 #{len(store.list_mock_quizzes(workspace_id)) + 1}"
+    generated_by = "offline"
+    questions: list[dict] = []
+
+    if client is not None and (chunks or weak_points or materials):
+        zh = ui_language == "zh-CN" or study_notebook._has_cjk(course["title"]) or study_notebook._has_cjk(focus or "")
+        lang_hint = "Write all prompts, options, and explanations in crisp Simplified Chinese (preserving standard English math/technical notation)." if zh else "Write all prompts, options, and explanations in clear English."
+        mat_ctx = "\n\n".join(
+            f"[{c['title']} · {c.get('location') or c['kind']}]\n{c['excerpt'][:850]}"
+            for c in chunks
+        ) or "(No materials uploaded yet)"
+        prof_ctx = format_profile_for_prompt(profile)
+
+        sys_prompt = (
+            "You are a university professor designing a high-signal diagnostic Mock Quiz for this student.\n"
+            f"{lang_hint}\n"
+            f"Create exactly {count} questions at '{difficulty}' difficulty: roughly half multiple-choice ('mcq', 4 options labeled 'A. ...' through 'D. ...', single letter answer like 'B') and half concise conceptual/proof-sketch short-answer ('short').\n"
+            "Prioritize testing the student's weak points AND concrete theorems/problems from their uploaded course materials.\n"
+            "Return STRICT JSON ONLY with schema:\n"
+            '{"title": "short quiz title", "questions": [{"id": "q1", "type": "mcq"|"short", "topic": "concise topic", "prompt": "question text", "options": ["A. ...", "B. ...", "C. ...", "D. ..."] (empty list for short), "answer": "A" or reference answer, "keywords": ["key1", "key2"], "explanation": "concise explanation & trap check", "source_ref": "uploaded file name or weak point", "points": 2}]}'
+        )
+        user_prompt = (
+            f"Course: {course['title']}\nFocus: {focus or 'Comprehensive weak-point & materials check'}\n\n"
+            f"=== UPLOADED COURSE MATERIALS ===\n{mat_ctx}\n\n"
+            f"{prof_ctx}"
+        )
+        try:
+            reply = client.chat([
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_prompt},
+            ], max_tokens=2200)
+            parsed = _extract_json_block(reply.content)
+            raw_qs = (parsed or {}).get("questions")
+            if isinstance(raw_qs, list) and raw_qs:
+                valid: list[dict] = []
+                for i, q in enumerate(raw_qs[:count], start=1):
+                    if not isinstance(q, dict) or not q.get("prompt"):
+                        continue
+                    qtype = "mcq" if (q.get("type") == "mcq" and isinstance(q.get("options"), list) and len(q["options"]) >= 2) else "short"
+                    valid.append({
+                        "id": f"q{i}",
+                        "type": qtype,
+                        "topic": str(q.get("topic") or course["title"])[:100],
+                        "prompt": str(q["prompt"]).strip(),
+                        "options": [str(o) for o in q.get("options", [])[:5]] if qtype == "mcq" else [],
+                        "answer": str(q.get("answer") or "").strip(),
+                        "keywords": [str(k) for k in q.get("keywords", [])[:6]] if isinstance(q.get("keywords"), list) else [],
+                        "explanation": str(q.get("explanation") or "").strip(),
+                        "source_ref": str(q.get("source_ref") or course["title"])[:100],
+                        "points": int(q.get("points") or 2),
+                    })
+                if valid:
+                    questions = valid
+                    if isinstance(parsed.get("title"), str) and parsed["title"].strip():
+                        quiz_title = parsed["title"].strip()[:120]
+                    generated_by = reply.model or client.model or "live-llm"
+        except Exception:
+            questions = []
+
+    if not questions:
+        questions = _offline_mock_questions(course, materials, weak_points, count, ui_language)
+
+    return store.create_mock_quiz(
+        workspace_id, title=quiz_title, questions=questions, focus=focus, generated_by=generated_by,
+    )
+
+
+def submit_mock_quiz(store, workspace_id: str, quiz_id: str, answers: dict[str, str], *,
+                     client=None, ui_language: str = "zh-CN", save_feedback_material: bool = True) -> dict:
+    """Grade a Mock Quiz and feed results directly back into mistakes, course materials, and Personal Profile."""
+    quiz = store.get_mock_quiz(quiz_id)
+    if not quiz or quiz["workspace_id"] != workspace_id:
+        raise LookupError("Mock quiz not found.")
+
+    questions = quiz["questions"]
+    graded_items: list[dict] = []
+    short_to_grade: list[tuple[int, dict, str]] = []
+    total_points = 0.0
+    earned_points = 0.0
+
+    for idx, q in enumerate(questions):
+        qid = q["id"]
+        pts = float(q.get("points", 2))
+        total_points += pts
+        user_ans = str(answers.get(qid) or "").strip()
+
+        if q["type"] == "mcq":
+            expected_letter = re.match(r"^\s*([A-E])", str(q.get("answer") or ""), re.IGNORECASE)
+            actual_letter = re.match(r"^\s*([A-E])", user_ans, re.IGNORECASE)
+            exp = expected_letter.group(1).upper() if expected_letter else str(q.get("answer") or "").strip().upper()
+            act = actual_letter.group(1).upper() if actual_letter else user_ans.upper()
+            correct = bool(exp and act == exp)
+            score = pts if correct else 0.0
+            earned_points += score
+            graded_items.append({
+                "id": qid, "type": "mcq", "topic": q["topic"], "points": pts, "earned": score,
+                "correct": correct, "user_answer": user_ans, "expected_answer": q.get("answer", ""),
+                "feedback": ("回答正确！" if ui_language == "zh-CN" else "Correct!") if correct else (q.get("explanation") or f"正确答案是 {exp}"),
+            })
+        else:
+            graded_items.append({
+                "id": qid, "type": "short", "topic": q["topic"], "points": pts, "earned": 0.0,
+                "correct": False, "user_answer": user_ans, "expected_answer": q.get("answer", ""),
+                "feedback": "",
+            })
+            short_to_grade.append((idx, q, user_ans))
+
+    # Grade short-answer responses (live LLM batch grading when available, clean rubric fallback offline)
+    if short_to_grade:
+        llm_graded = {}
+        if client is not None:
+            payload = [{
+                "id": q["id"], "topic": q["topic"], "prompt": q["prompt"],
+                "reference_answer": q.get("answer", ""), "points": q.get("points", 2),
+                "student_answer": ans,
+            } for _, q, ans in short_to_grade]
+            zh = ui_language == "zh-CN"
+            try:
+                reply = client.chat([
+                    {"role": "system", "content": (
+                        "Grade these university short-answer Mock Quiz responses fairly with partial credit. "
+                        + ("Give concise, constructive Socratic feedback in Simplified Chinese. " if zh else "Give concise constructive feedback in English. ")
+                        + 'Return STRICT JSON: {"grades": [{"id": "q1", "earned": 1.5, "correct": true/false, "feedback": "...", "misconception": "short trap note if not full marks"}]}'
+                    )},
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                ], max_tokens=1400)
+                parsed = _extract_json_block(reply.content)
+                for row in (parsed or {}).get("grades", []):
+                    if isinstance(row, dict) and row.get("id"):
+                        llm_graded[row["id"]] = row
+            except Exception:
+                llm_graded = {}
+
+        for idx, q, ans in short_to_grade:
+            pts = float(q.get("points", 2))
+            item = graded_items[idx]
+            if not ans:
+                item["earned"] = 0.0
+                item["correct"] = False
+                item["feedback"] = "未作答，建议结合参考要点先写出核心前提。" if ui_language == "zh-CN" else "Unanswered."
+                continue
+            if q["id"] in llm_graded:
+                g = llm_graded[q["id"]]
+                sc = max(0.0, min(pts, float(g.get("earned", 0.0))))
+                item["earned"] = round(sc, 2)
+                item["correct"] = bool(g.get("correct", sc >= pts * 0.8))
+                item["feedback"] = str(g.get("feedback") or q.get("explanation") or "")
+                item["misconception"] = str(g.get("misconception") or "")
+            else:
+                # Deterministic keyword/token overlap fallback
+                ref_tokens = study_notebook._tokens(f"{q.get('answer', '')} {' '.join(q.get('keywords', []))}")
+                ans_tokens = study_notebook._tokens(ans)
+                hit_ratio = (len(ref_tokens & ans_tokens) / max(1, min(6, len(ref_tokens)))) if ref_tokens else (0.7 if len(ans) >= 20 else 0.0)
+                if hit_ratio >= 0.55 and len(ans) >= 12:
+                    sc = pts
+                    ok = True
+                    fb = "要点覆盖较完整！" + (f" 补充：{q.get('explanation', '')}" if q.get("explanation") else "")
+                elif hit_ratio >= 0.25 or len(ans) >= 18:
+                    sc = round(pts * 0.5, 2)
+                    ok = False
+                    fb = f"部分正确，但遗漏关键条件。参考要点：{q.get('answer', '')}"
+                else:
+                    sc = 0.0
+                    ok = False
+                    fb = f"与核心要点差距较大。参考要点：{q.get('answer', '')}"
+                item["earned"] = sc
+                item["correct"] = ok
+                item["feedback"] = fb
+            earned_points += item["earned"]
+
+    earned_points = round(earned_points, 2)
+    pct = round(100.0 * earned_points / max(1.0, total_points), 1)
+    missed = [it for it in graded_items if not it["correct"]]
+    weak_exposed = sorted({it["topic"] for it in missed})
+
+    grading_payload = {
+        "score_earned": earned_points,
+        "score_total": total_points,
+        "percent": pct,
+        "missed_count": len(missed),
+        "weak_topics_exposed": weak_exposed,
+        "items": graded_items,
+    }
+    updated_quiz = store.submit_mock_quiz(
+        workspace_id, quiz_id, answers=answers, grading=grading_payload,
+        score_earned=earned_points, score_total=total_points,
+    )
+
+    # Closed-loop feedback #1: auto-log missed questions as HW/Quiz mistake records!
+    logged_records = []
+    for i, it in enumerate(graded_items, start=1):
+        if it["correct"]:
+            continue
+        summary = it.get("misconception") or (
+            f"Mock 作答「{(it['user_answer'] or '未作答')[:60]}」未全对：{it['feedback'][:160]}"
+        )
+        rec = store.add_assessment_record(
+            workspace_id, kind="quiz", title=quiz["title"],
+            score_text=f"{it['earned']:.1f}/{it['points']:.0f}",
+            problem_ref=f"Q{i}", topic=it["topic"],
+            mistake_summary=summary,
+            root_cause="Mock 小测暴露薄弱点",
+            correction_note=f"参考答案：{it['expected_answer']} | 解析：{it['feedback']}"[:500],
+            status="open",
+        )
+        logged_records.append(rec)
+
+    # Closed-loop feedback #2: archive Mock feedback report as a searchable course learning material!
+    feedback_material = None
+    if save_feedback_material:
+        lines = [
+            f"# {quiz['title']} — Mock 小测学习反馈记录",
+            f"- **得分**：{earned_points:.1f} / {total_points:.1f}（{pct}%）",
+            f"- **暴露薄弱知识点**：{'、'.join(weak_exposed) if weak_exposed else '全部掌握'}",
+            "",
+        ]
+        for idx, it in enumerate(graded_items, start=1):
+            mark = "✅ 掌握" if it["correct"] else "❌ 需复盘"
+            lines.append(f"## Q{idx} · {it['topic']}（{mark} · {it['earned']}/{it['points']}）")
+            lines.append(f"- 我的作答：{it['user_answer'] or '（未填）'}")
+            lines.append(f"- 批改反馈：{it['feedback']}")
+            lines.append(f"- 参考要点：{it['expected_answer']}\n")
+        fb_text = "\n".join(lines).strip()
+        feedback_material = store.add_material(
+            workspace_id, kind="exam", title=f"Mock 反馈 · {quiz['title']} ({pct}%)",
+            filename=f"mock_feedback_{quiz_id[:8]}.md", content_text=fb_text,
+            topics=weak_exposed[:6] or [quiz["title"]], page_count=1,
+        )
+
+    # Closed-loop feedback #3: real-time update of Personal Learning Profile!
+    updated_profile = sync_personal_profile(store, workspace_id)
+
+    return {
+        "quiz": updated_quiz,
+        "logged_mistakes_count": len(logged_records),
+        "feedback_material_id": feedback_material["material_id"] if feedback_material else None,
+        "profile": updated_profile,
+    }
+
+
+# =========================================================================
+# 3. Multi-Party Handwritten Notes Cross-Check -> Clean LaTeX Converter
+# =========================================================================
+
+def _parse_page_indices(pages_spec: str, total_pages: int) -> list[int]:
+    spec = (pages_spec or "1-3").strip().lower()
+    if spec in ("all", "*"):
+        return list(range(min(total_pages, MAX_HANDWRITING_PAGES)))
+    indices: list[int] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            a, b = part.split("-", 1)
+            if a.strip().isdigit() and b.strip().isdigit():
+                lo, hi = max(1, int(a)), min(total_pages, int(b))
+                for p in range(lo, hi + 1):
+                    if p - 1 not in indices:
+                        indices.append(p - 1)
+        elif part.isdigit():
+            p = int(part)
+            if 1 <= p <= total_pages and (p - 1) not in indices:
+                indices.append(p - 1)
+    if not indices:
+        indices = list(range(min(total_pages, 3)))
+    return indices[:MAX_HANDWRITING_PAGES]
+
+
+def _render_handwriting_images(filename: str, raw_bytes: bytes, pages_spec: str) -> tuple[list[dict], str]:
+    """Convert uploaded handwritten PDF pages or image photo into base64 PNG data URLs."""
+    lower = (filename or "").lower()
+    if not raw_bytes:
+        raise ValueError("Uploaded file is empty.")
+    if len(raw_bytes) > study_notebook.MAX_MATERIAL_BYTES:
+        raise ValueError("File exceeds the 50 MB size limit.")
+
+    if lower.endswith(SUPPORTED_IMAGE_EXTS):
+        mime = "image/png" if lower.endswith(".png") else ("image/webp" if lower.endswith(".webp") else "image/jpeg")
+        b64 = base64.b64encode(raw_bytes).decode("ascii")
+        return [{"page": 1, "data_url": f"data:{mime};base64,{b64}"}], ""
+
+    if lower.endswith(".pdf"):
+        import pymupdf
+        try:
+            doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
+        except Exception:
+            raise ValueError("Unable to open PDF file.") from None
+        with doc:
+            if doc.needs_pass:
+                raise ValueError("Password-protected PDF files are not supported.")
+            picks = _parse_page_indices(pages_spec, doc.page_count)
+            images = []
+            text_hints = []
+            for p_idx in picks:
+                page = doc[p_idx]
+                pix = page.get_pixmap(dpi=150, alpha=False)
+                png_bytes = pix.tobytes("png")
+                b64 = base64.b64encode(png_bytes).decode("ascii")
+                images.append({"page": p_idx + 1, "data_url": f"data:image/png;base64,{b64}"})
+                t = (page.get_text("text") or "").strip()
+                if t:
+                    text_hints.append(f"[Embedded Text p.{p_idx + 1}]\n{t[:1500]}")
+            return images, "\n\n".join(text_hints)
+
+    raise ValueError("Supported handwritten inputs: .pdf, .png, .jpg, .jpeg, .webp.")
+
+
+def _build_vision_message(prompt_text: str, images: list[dict]) -> dict:
+    parts: list[dict] = [{"type": "text", "text": prompt_text}]
+    for img in images:
+        parts.append({"type": "image_url", "image_url": {"url": img["data_url"]}})
+    return {"role": "user", "content": parts}
+
+
+def convert_handwriting_to_latex(store, workspace_id: str, *, filename: str, raw_bytes: bytes,
+                                 pages_spec: str = "1-3", vision_clients: list[tuple[str, object]] | None = None,
+                                 save_to_materials: bool = False, title: str | None = None,
+                                 ui_language: str = "zh-CN") -> dict:
+    """Transcribe handwritten instructor notes using multi-model + course-textbook cross-checking -> LaTeX."""
+    course = store.get_workspace(workspace_id)
+    if course is None:
+        raise LookupError("Course workspace not found.")
+
+    started = monotonic()
+    images, embedded_text = _render_handwriting_images(filename, raw_bytes, pages_spec)
+    page_nums = [img["page"] for img in images]
+
+    # Party C: Pull notation & theorem grounding from already uploaded course materials (TypedNotes/Textbook/Handouts)
+    materials = store.list_materials(workspace_id, include_text=True)
+    stem_title = (title or Path(filename).stem.replace("_", " ")).strip() or "Handwritten Notes"
+    ref_chunks = study_notebook.retrieve_material_context(materials, f"{stem_title} {embedded_text[:300]}", top_k=4)
+    course_ref_text = "\n\n".join(
+        f"[{c['title']} · {c.get('location') or c['kind']}]\n{c['excerpt'][:700]}"
+        for c in ref_chunks
+    )
+    ref_sources = [f"{c['title']} ({c.get('location') or c['kind']})" for c in ref_chunks]
+
+    clients = list(vision_clients or [])
+    party_drafts: list[dict] = []
+    final_latex = ""
+    comparison_notes: list[str] = []
+    reconciled_by = "offline"
+
+    transcribe_prompt = (
+        f"You are transcribing handwritten university lecture notes for '{course['title']}' "
+        f"(file: {filename}, pages: {page_nums}).\n"
+        "Carefully read every handwritten equation, theorem, diagram label, and margin note.\n"
+        "Output clean LaTeX body code (using \\section*, align*, theorem/proof environments). "
+        "Mark any genuinely illegible handwritten symbol with [?] right next to your best guess."
+        + (f"\n\nCourse reference notation (from uploaded textbook/handouts — use to verify exact symbols):\n{course_ref_text[:2000]}" if course_ref_text else "")
+        + (f"\n\nPDF embedded text hints (if any):\n{embedded_text[:1500]}" if embedded_text else "")
+    )
+
+    # Multi-Party Pass 1: Independent visual transcriptions from each available vision model (e.g. Gemini + GPT!)
+    for label, client in clients[:2]:
+        try:
+            reply = client.chat([
+                {"role": "system", "content": "You are a precise mathematical LaTeX transcriber of handwritten university notes."},
+                _build_vision_message(transcribe_prompt, images),
+            ], max_tokens=2400)
+            if reply.content and reply.content.strip():
+                party_drafts.append({
+                    "party": label,
+                    "model": reply.model or client.model,
+                    "draft_preview": reply.content.strip()[:1200],
+                    "full_draft": reply.content.strip(),
+                })
+        except ProviderError as exc:
+            comparison_notes.append(f"{label} 调用失败，已跳过：{exc}")
+        except Exception:
+            comparison_notes.append(f"{label} 暂时不可用，已自动降级。")
+
+    # Multi-Party Reconciliation & Course-Textbook Cross-Check -> Publication-grade LaTeX!
+    if party_drafts:
+        reconcile_client = clients[0][1]
+        zh = ui_language == "zh-CN"
+        if len(party_drafts) >= 2:
+            mode_desc = f"双模型交叉比对（{party_drafts[0]['model']} vs {party_drafts[1]['model']}）+ 课程资料对照"
+            drafts_block = "\n\n".join(
+                f"=== {d['party']} ({d['model']}) ===\n{d['full_draft'][:3500]}"
+                for d in party_drafts
+            )
+        else:
+            mode_desc = f"单模型二次符号校验（{party_drafts[0]['model']}）+ 课程资料对照"
+            drafts_block = f"=== Pass 1 Draft ({party_drafts[0]['model']}) ===\n{party_drafts[0]['full_draft'][:4000]}"
+
+        reconcile_prompt = (
+            "You are a senior mathematical editor reconciling handwritten lecture transcriptions into a clean, compilable LaTeX document.\n"
+            f"Compare the transcription draft(s) carefully against each other AND against the uploaded course reference materials below.\n"
+            "Fix symbol misreads (e.g., handwritten μ vs u, ∇ vs Δ, L vs ℓ, ≤ vs ⪯, x_k vs x_i), unify notation, and produce:\n"
+            "Return STRICT JSON ONLY:\n"
+            '{"latex": "complete compilable LaTeX document starting with \\\\documentclass[11pt]{article} ... \\\\end{document}", '
+            '"comparison_notes": ["bullet 1 explaining a discrepancy/fix resolved via cross-checking", "bullet 2..."], '
+            '"readable_summary": "concise Markdown summary of the key theorems/formulas extracted"}'
+            + ("\nWrite comparison_notes and readable_summary in Simplified Chinese." if zh else "")
+        )
+        reconcile_input = (
+            f"Course: {course['title']} | File: {filename} | Pages: {page_nums}\n"
+            f"Mode: {mode_desc}\n\n"
+            f"{drafts_block}\n\n"
+            f"=== UPLOADED COURSE MATERIALS FOR NOTATION CROSS-CHECK ===\n{course_ref_text or '(No reference materials uploaded yet)'}"
+        )
+        try:
+            rec_reply = reconcile_client.chat([
+                {"role": "system", "content": reconcile_prompt},
+                {"role": "user", "content": reconcile_input},
+            ], max_tokens=2800)
+            parsed = _extract_json_block(rec_reply.content)
+            if parsed and isinstance(parsed.get("latex"), str) and parsed["latex"].strip():
+                final_latex = parsed["latex"].strip()
+                if isinstance(parsed.get("comparison_notes"), list):
+                    comparison_notes.extend(str(x) for x in parsed["comparison_notes"][:12])
+                readable_summary = str(parsed.get("readable_summary") or "").strip()
+            else:
+                final_latex = rec_reply.content.strip()
+                readable_summary = ""
+            reconciled_by = f"{mode_desc}"
+        except Exception:
+            final_latex = party_drafts[0]["full_draft"]
+            readable_summary = ""
+            reconciled_by = party_drafts[0]["model"]
+    else:
+        readable_summary = ""
+        body_text = embedded_text or "% Connect a vision-capable model (Gemini / GPT-4.1 / Qwen-VL / GLM-4V / OpenRouter) to transcribe handwritten images."
+        final_latex = (
+            "\\documentclass[11pt]{article}\n"
+            "\\usepackage{amsmath, amssymb, amsthm}\n"
+            f"\\title{{{stem_title}}}\n"
+            "\\begin{document}\n\\maketitle\n\n"
+            f"{body_text}\n\n"
+            "\\end{document}\n"
+        )
+        comparison_notes.append("当前为离线模式（未连接支持视觉的模型），仅保留 PDF 内嵌文本模板；连接 Gemini / GPT-4.1 等多模态模型后可自动双模型交叉识图并校对公式。")
+
+    saved_material = None
+    if save_to_materials and final_latex.strip():
+        mat_body = (
+            f"# {stem_title}（手写笔记多方校对 LaTeX 版）\n"
+            f"> 校对模式：{reconciled_by} · 页码：{page_nums}\n\n"
+            + (f"## 核心摘要\n{readable_summary}\n\n" if readable_summary else "")
+            + f"## LaTeX 源码\n```latex\n{final_latex}\n```\n"
+        )
+        saved_material = store.add_material(
+            workspace_id, kind="teacher_notes",
+            title=f"{stem_title} (LaTeX 校对版 p.{page_nums[0]}-{page_nums[-1]})" if len(page_nums) > 1 else f"{stem_title} (LaTeX 校对版 p.{page_nums[0]})",
+            filename=f"{Path(filename).stem}_latex.tex",
+            content_text=mat_body,
+            topics=study_notebook.extract_topics(mat_body, title=stem_title),
+            page_count=len(page_nums),
+        )
+        sync_personal_profile(store, workspace_id)
+
+    return {
+        "filename": filename,
+        "pages_processed": page_nums,
+        "parties_count": len(party_drafts) + (1 if ref_sources else 0),
+        "parties": [
+            {"party": d["party"], "model": d["model"], "preview": d["draft_preview"]}
+            for d in party_drafts
+        ],
+        "course_references": ref_sources,
+        "reconciled_by": reconciled_by,
+        "comparison_notes": comparison_notes,
+        "readable_summary": readable_summary,
+        "latex": final_latex,
+        "latency_ms": round(1000 * (monotonic() - started)),
+        "saved_material_id": saved_material["material_id"] if saved_material else None,
+    }

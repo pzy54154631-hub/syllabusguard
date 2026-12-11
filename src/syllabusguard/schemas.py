@@ -271,17 +271,17 @@ class StudyMaterialCreateRequest(Record):
     kind: MaterialKind = "teacher_notes"
     title: Annotated[str, Field(max_length=200)] | None = None
     filename: Annotated[str, Field(max_length=240)] | None = None
-    text: Annotated[str, Field(max_length=180_000)] | None = None
-    content_base64: Annotated[str, Field(max_length=18_000_000)] | None = None
+    text: Annotated[str, Field(max_length=450_000)] | None = None
+    content_base64: Annotated[str, Field(max_length=70_000_000)] | None = None
 
 
 class StudyBatchFileItem(Record):
     filename: Annotated[str, Field(min_length=1, max_length=260)]
-    content_base64: Annotated[str, Field(min_length=1, max_length=18_000_000)]
+    content_base64: Annotated[str, Field(min_length=1, max_length=70_000_000)]
 
 
 class StudyMaterialBatchRequest(Record):
-    files: Annotated[list[StudyBatchFileItem], Field(min_length=1, max_length=30)]
+    files: Annotated[list[StudyBatchFileItem], Field(min_length=1, max_length=40)]
     auto_classify: StrictBool = True
     auto_split: StrictBool = True
     forced_kind: MaterialKind | None = None
@@ -322,14 +322,66 @@ class StudyChatRequest(Record):
     message: Annotated[str, Field(min_length=1, max_length=8000)]
     ui_language: StudyUILanguage = "zh-CN"
     focus_record_id: Annotated[str, Field(max_length=80)] | None = None
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
 
 
 class StudyNoteGenerateRequest(Record):
     title: Annotated[str, Field(max_length=200)] | None = None
     focus: Annotated[str, Field(max_length=200)] | None = None
     ui_language: StudyUILanguage = "zh-CN"
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
 
 
 class StudyNoteUpdateRequest(Record):
     title: Annotated[str, Field(min_length=1, max_length=200)] | None = None
-    markdown: Annotated[str, Field(min_length=1, max_length=240_000)] | None = None
+    markdown: Annotated[str, Field(min_length=1, max_length=320_000)] | None = None
+
+
+class ProfileWeakPoint(Record):
+    id: Annotated[str, Field(max_length=80)] | None = None
+    topic: Annotated[str, Field(min_length=1, max_length=160)]
+    severity: Literal["high", "medium", "low"] = "medium"
+    source: Literal["agent", "user"] = "user"
+    note: Annotated[str, Field(max_length=1000)] = ""
+    status: Literal["open", "mastered"] = "open"
+    open_count: Annotated[StrictInt, Field(ge=0)] = 1
+    exam_hits: Annotated[StrictInt, Field(ge=0)] = 0
+    user_locked: StrictBool = False
+
+
+class StudyProfileUpdateRequest(Record):
+    personal_doc: Annotated[str, Field(max_length=240_000)] | None = None
+    weak_points: list[ProfileWeakPoint] | None = None
+    mastered_points: list[Annotated[str, Field(min_length=1, max_length=160)]] | None = None
+
+
+class StudyQuizGenerateRequest(Record):
+    count: Annotated[StrictInt, Field(ge=2, le=10)] = 5
+    focus: Annotated[str, Field(max_length=200)] | None = None
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
+    ui_language: StudyUILanguage = "zh-CN"
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
+
+
+class StudyQuizSubmitRequest(Record):
+    answers: dict[str, Annotated[str, Field(max_length=4000)]]
+    save_feedback_material: StrictBool = True
+    ui_language: StudyUILanguage = "zh-CN"
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
+
+
+class HandwritingLatexRequest(Record):
+    filename: Annotated[str, Field(min_length=1, max_length=260)]
+    content_base64: Annotated[str, Field(min_length=1, max_length=70_000_000)]
+    pages: Annotated[str, Field(max_length=40)] = "1-3"
+    title: Annotated[str, Field(max_length=200)] | None = None
+    save_to_materials: StrictBool = False
+    ui_language: StudyUILanguage = "zh-CN"
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
+    secondary_provider_id: Annotated[str, Field(max_length=40)] | None = None
+    secondary_model: Annotated[str, Field(max_length=160)] | None = None

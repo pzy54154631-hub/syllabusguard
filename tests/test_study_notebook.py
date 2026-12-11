@@ -285,6 +285,135 @@ def test_batch_drop_auto_classify_auto_split_and_zip_unpack(tmp_path):
     assert sum(len(u["content_text"]) for u in units) >= int(len(full_doc) * 0.95)
 
 
+def test_providers_50mb_raw_upload_mock_quiz_profile_and_handwriting_latex(tmp_path, monkeypatch):
+    """End-to-end test of multi-provider registry, raw binary upload, Mock Quiz feedback loop,
+    real-time editable Personal Profile, and dual-model Handwriting -> LaTeX."""
+    from syllabusguard import llm_client
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-secret-never-exposed")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-secret-never-exposed")
+
+    with TestClient(create_app(db_path=tmp_path / "full_os.sqlite3")) as client:
+        # 1. Multi-provider catalog + 50 MB cap (never exposes raw API keys!)
+        prov = client.get("/api/study/providers")
+        assert prov.status_code == 200
+        pdata = prov.json()
+        assert pdata["max_upload_mb"] == 50
+        assert pdata["max_pdf_pages"] == 300
+        assert "test-gemini-secret" not in prov.text and "test-openai-secret" not in prov.text
+        by_id = {p["id"]: p for p in pdata["providers"]}
+        assert by_id["gemini"]["server_configured"] is True
+        assert by_id["openai"]["server_configured"] is True
+        assert {"deepseek", "qwen", "kimi", "zhipu", "openrouter", "siliconflow", "ollama"} <= set(by_id)
+
+        wid = client.post("/api/study/courses", json={"title": "APPM 5630 凸优化"}).json()["course"]["workspace_id"]
+
+        # 2. Native binary raw upload (zero base64 overhead)
+        pdf_bytes = _make_pdf("Strong Convexity and L-Smoothness\nGradient inequality f(y) >= f(x) + <grad f(x), y-x> + (mu/2)||y-x||^2")
+        up = client.post(
+            f"/api/study/courses/{wid}/materials/upload-raw",
+            content=pdf_bytes,
+            headers={
+                "Content-Type": "application/octet-stream",
+                "X-Filename": "StrongConvexity.pdf",
+                "X-Auto-Classify": "true",
+                "X-Auto-Split": "true",
+            },
+        )
+        assert up.status_code == 200, up.text
+        assert up.json()["created_count"] == 1
+
+        # 3. User edits Personal Learning Profile & adds custom weak point (preserved across auto-syncs!)
+        put_prof = client.put(f"/api/study/courses/{wid}/profile", json={
+            "personal_doc": "# 我的期中目标\n重点攻克 Slater 条件和共轭函数。",
+            "weak_points": [
+                {"topic": "Slater 强对偶条件", "severity": "high", "source": "user",
+                 "note": "总是忘记检验严格可行点", "status": "open", "user_locked": True},
+            ],
+        })
+        assert put_prof.status_code == 200, put_prof.text
+        assert "Slater 强对偶条件" in put_prof.json()["profile"]["agent_summary"]
+
+        # 4. Generate Mock Quiz offline & submit with 1 wrong + 1 right -> closed-loop feedback!
+        qz_res = client.post(
+            f"/api/study/courses/{wid}/quizzes/generate",
+            json={"count": 3, "focus": "强凸与对偶", "difficulty": "medium", "ui_language": "zh-CN"},
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert qz_res.status_code == 200, qz_res.text
+        quiz = qz_res.json()["quiz"]
+        assert len(quiz["questions"]) == 3
+
+        # Intentionally leave Q1 blank/wrong and answer any MCQ with A
+        answers = {}
+        for idx, q in enumerate(quiz["questions"]):
+            if idx == 0:
+                answers[q["id"]] = "" if q["type"] == "short" else "D"
+            else:
+                answers[q["id"]] = "A" if q["type"] == "mcq" else "先核对前提条件、定义、反例与检验步骤"
+
+        sub_res = client.post(
+            f"/api/study/courses/{wid}/quizzes/{quiz['quiz_id']}/submit",
+            json={"answers": answers, "save_feedback_material": True, "ui_language": "zh-CN"},
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert sub_res.status_code == 200, sub_res.text
+        sub = sub_res.json()
+        assert sub["logged_mistakes_count"] >= 1
+        assert sub["feedback_material_id"] is not None
+        # Personal Profile preserved user's custom weak point AND updated summary with quiz score!
+        prof_after = sub["profile"]
+        assert any(w["topic"] == "Slater 强对偶条件" and w["source"] == "user" for w in prof_after["weak_points"])
+        assert "Mock 小测得分" in prof_after["agent_summary"]
+        assert "Slater 条件和共轭函数" in prof_after["personal_doc"]
+
+        # 5. Multi-party Handwriting-to-LaTeX with 2 mocked vision models + course reference grounding
+        class FakeVision:
+            def __init__(self, model_name, draft):
+                self.model = model_name
+                self.base_url = f"https://fake.{model_name}.example/v1"
+                self.api_key = None
+                self._draft = draft
+
+            def chat(self, messages, *, tools=None, max_tokens=1024, deadline=None):
+                if "reconciling" in messages[0]["content"].lower():
+                    return LLMMessage(
+                        '{"latex": "\\\\documentclass[11pt]{article}\\\\begin{document}\\\\nabla^2 f(x) \\\\succeq \\\\mu I\\\\end{document}", '
+                        '"comparison_notes": ["模型 A 与模型 B 对手写 μ/u 存在分歧，对照课程讲义 StrongConvexity.pdf 确认为 \\\\mu"], '
+                        '"readable_summary": "强凸二阶等价条件：∇²f(x) ⪰ μI"}',
+                        [], self.model, {},
+                    )
+                # Confirm multimodal image_url content was sent!
+                assert isinstance(messages[1]["content"], list)
+                assert any(p.get("type") == "image_url" for p in messages[1]["content"])
+                return LLMMessage(self._draft, [], self.model, {})
+
+        monkeypatch.setattr(
+            llm_client, "list_vision_clients",
+            lambda *a, **kw: [
+                ("主模型 (gemini-3.5-flash-lite)", FakeVision("gemini-3.5-flash-lite", r"\nabla^2 f(x) \succeq u I [?]")),
+                ("交叉验证模型 (gpt-4.1-mini)", FakeVision("gpt-4.1-mini", r"\nabla^2 f(x) \succeq \mu I")),
+            ],
+        )
+        hw_pdf = _make_pdf("Handwritten Lecture 5: Strong convexity Hessian condition")
+        hw_res = client.post(
+            f"/api/study/courses/{wid}/handwriting/to-latex",
+            json={
+                "filename": "Lecture05_Handwritten.pdf",
+                "content_base64": base64.b64encode(hw_pdf).decode("ascii"),
+                "pages": "1",
+                "save_to_materials": True,
+                "ui_language": "zh-CN",
+            },
+        )
+        assert hw_res.status_code == 200, hw_res.text
+        hw = hw_res.json()
+        assert len(hw["parties"]) == 2
+        assert "documentclass" in hw["latex"]
+        assert hw["saved_material_id"] is not None
+        assert any("StrongConvexity" in n for n in hw["comparison_notes"])
+
+
 def test_workbench_static_assets_and_js_syntax():
     with TestClient(create_app(db_path=":memory:")) as client:
         for path in ("/study_workbench.js", "/study_workbench.css"):

@@ -17,14 +17,17 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import llm_client
 from . import service
+from . import study_advanced
 from . import study_notebook
 from .llm_client import ProviderError, ProviderResponseTooLarge
-from .schemas import (AgentTurnRequest, BilingualParityRequest, Language, ProviderSettings, RedTeamRequest,
-                      SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyChatRequest, StudyCourseCreateRequest,
-                      StudyMaterialBatchRequest, StudyMaterialCreateRequest, StudyMaterialUpdateRequest,
-                      StudyNoteGenerateRequest, StudyNoteUpdateRequest, StudyPlanRequest, StudyRecordCreateRequest,
-                      StudyRecordUpdateRequest, WorkspaceCreateRequest)
+from .schemas import (AgentTurnRequest, BilingualParityRequest, HandwritingLatexRequest, Language, ProviderSettings,
+                      RedTeamRequest, SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyChatRequest,
+                      StudyCourseCreateRequest, StudyMaterialBatchRequest, StudyMaterialCreateRequest,
+                      StudyMaterialUpdateRequest, StudyNoteGenerateRequest, StudyNoteUpdateRequest, StudyPlanRequest,
+                      StudyProfileUpdateRequest, StudyQuizGenerateRequest, StudyQuizSubmitRequest,
+                      StudyRecordCreateRequest, StudyRecordUpdateRequest, WorkspaceCreateRequest)
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
                       InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
                       SessionRequest, SessionStore, TurnRequest, UploadOptions)
@@ -363,6 +366,14 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
 
     # ------------------------------------------------- Smart Course Study Workbench
 
+    def _study_client(headers, *, provider_id=None, model=None):
+        if provider_id or model:
+            return llm_client.resolve_study_client(headers, provider_id=provider_id, model=model)
+        client = service.provider_client(headers)
+        if client is not None or headers.get("x-llm-mode") == "offline":
+            return client
+        return llm_client.resolve_study_client(headers)
+
     def _course_snapshot(workspace_id: str) -> dict:
         course = store.workspaces.get_workspace(workspace_id)
         if course is None:
@@ -371,6 +382,9 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         records = store.workspaces.list_assessment_records(workspace_id)
         chat_history = store.workspaces.list_study_qa(workspace_id, limit=120)
         notes = store.workspaces.list_course_notes(workspace_id)
+        quizzes = store.workspaces.list_mock_quizzes(workspace_id)
+        profile = store.workspaces.get_course_profile(workspace_id) or study_advanced.sync_personal_profile(
+            store.workspaces, workspace_id)
         return {
             "course": course,
             "materials": materials,
@@ -378,6 +392,9 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             "weak_topics": study_notebook.compute_weak_topics(records),
             "chat_history": chat_history,
             "notes": notes,
+            "quizzes": quizzes,
+            "profile": profile,
+            "max_upload_mb": study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024),
             "summary": {
                 "materials_count": len(materials),
                 "mistakes_total": len(records),
@@ -385,7 +402,17 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
                 "mistakes_mastered": sum(1 for r in records if r["status"] == "mastered"),
                 "questions_count": sum(1 for t in chat_history if t["role"] == "user"),
                 "notes_count": len(notes),
+                "quizzes_count": len(quizzes),
+                "weak_points_count": len((profile or {}).get("weak_points") or []),
             },
+        }
+
+    @app.get("/api/study/providers")
+    def study_providers():
+        return {
+            "providers": llm_client.list_provider_catalog(),
+            "max_upload_mb": study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024),
+            "max_pdf_pages": study_notebook.MAX_PDF_PAGES,
         }
 
     @app.get("/api/study/courses")
@@ -458,6 +485,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             material = await run_in_threadpool(_ingest)
         except ValueError as exc:
             raise InvalidRequest(str(exc)) from None
+        study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         material_summary = {k: v for k, v in material.items() if k != "content_text"}
         return {"material": material_summary, "snapshot": _course_snapshot(workspace_id)}
 
@@ -476,6 +504,39 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             )
         except ValueError as exc:
             raise InvalidRequest(str(exc)) from None
+        study_advanced.sync_personal_profile(store.workspaces, workspace_id)
+        return {**report, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/materials/upload-raw")
+    async def study_upload_raw_material(workspace_id: str, request: Request):
+        """Native binary upload (up to 50 MB, zero base64 overhead) with auto-split & auto-classify."""
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        from urllib.parse import unquote
+        fname = unquote(request.headers.get("x-filename") or "document.pdf").strip()
+        auto_classify = (request.headers.get("x-auto-classify", "true").lower() != "false")
+        auto_split = (request.headers.get("x-auto-split", "true").lower() != "false")
+        forced = (request.headers.get("x-forced-kind") or "").strip() or None
+        if forced and forced not in study_notebook.MATERIAL_KINDS:
+            raise InvalidRequest("Invalid material category.")
+        chunks, size = [], 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > study_notebook.MAX_MATERIAL_BYTES:
+                raise PayloadTooLarge(f"File exceeds the {study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024)} MB limit.")
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+        import base64 as _b64
+        items = [{"filename": fname, "content_base64": _b64.b64encode(raw).decode("ascii")}]
+        try:
+            report = await run_in_threadpool(
+                study_notebook.ingest_batch_files,
+                store.workspaces, workspace_id, items,
+                auto_classify=auto_classify, auto_split=auto_split, forced_kind=forced,
+            )
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         return {**report, "snapshot": _course_snapshot(workspace_id)}
 
     @app.get("/api/study/courses/{workspace_id}/materials/{material_id}")
@@ -498,6 +559,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
     def study_delete_material(workspace_id: str, material_id: str):
         if not store.workspaces.delete_material(workspace_id, material_id):
             raise service.NotFound("Material not found.")
+        study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         return {"deleted": material_id, "snapshot": _course_snapshot(workspace_id)}
 
     @app.post("/api/study/courses/{workspace_id}/records")
@@ -515,6 +577,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             correction_note=(body.correction_note or "").strip() or None,
             status=body.status,
         )
+        study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         return {"record": record, "snapshot": _course_snapshot(workspace_id)}
 
     @app.patch("/api/study/courses/{workspace_id}/records/{record_id}")
@@ -523,17 +586,19 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             workspace_id, record_id, **body.model_dump(exclude_none=True))
         if updated is None:
             raise service.NotFound("Assessment record not found.")
+        study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         return {"record": updated, "snapshot": _course_snapshot(workspace_id)}
 
     @app.delete("/api/study/courses/{workspace_id}/records/{record_id}")
     def study_delete_record(workspace_id: str, record_id: str):
         if not store.workspaces.delete_assessment_record(workspace_id, record_id):
             raise service.NotFound("Assessment record not found.")
+        study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         return {"deleted": record_id, "snapshot": _course_snapshot(workspace_id)}
 
     @app.post("/api/study/courses/{workspace_id}/chat")
     async def study_chat(workspace_id: str, request: Request, body: StudyChatRequest):
-        client = service.provider_client(request.headers)
+        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
         if client and client.api_key and client.api_key in body.message:
             raise InvalidRequest("Credentials cannot be included in chat content.")
         try:
@@ -549,7 +614,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
 
     @app.post("/api/study/courses/{workspace_id}/notes/generate")
     async def study_generate_note(workspace_id: str, request: Request, body: StudyNoteGenerateRequest):
-        client = service.provider_client(request.headers)
+        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
         try:
             note = await run_in_threadpool(
                 study_notebook.generate_smart_note, store.workspaces, workspace_id,
@@ -572,6 +637,96 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         if not store.workspaces.delete_course_note(workspace_id, note_id):
             raise service.NotFound("Study note not found.")
         return {"deleted": note_id, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.get("/api/study/courses/{workspace_id}/profile")
+    def study_get_profile(workspace_id: str):
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        profile = study_advanced.sync_personal_profile(store.workspaces, workspace_id)
+        return {"profile": profile, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.put("/api/study/courses/{workspace_id}/profile")
+    def study_update_profile(workspace_id: str, body: StudyProfileUpdateRequest):
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        weak_payload = None
+        if body.weak_points is not None:
+            from uuid import uuid4 as _uuid4
+            weak_payload = []
+            for wp in body.weak_points:
+                d = wp.model_dump()
+                if not d.get("id"):
+                    d["id"] = f"u_{_uuid4().hex[:8]}"
+                weak_payload.append(d)
+        store.workspaces.upsert_course_profile(
+            workspace_id,
+            personal_doc=body.personal_doc,
+            weak_points=weak_payload,
+            mastered_points=body.mastered_points,
+            user_edited=True,
+        )
+        profile = study_advanced.sync_personal_profile(store.workspaces, workspace_id)
+        return {"profile": profile, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/quizzes/generate")
+    async def study_generate_quiz(workspace_id: str, request: Request, body: StudyQuizGenerateRequest):
+        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
+        try:
+            quiz = await run_in_threadpool(
+                study_advanced.generate_mock_quiz, store.workspaces, workspace_id,
+                client=client, count=body.count, focus=body.focus,
+                difficulty=body.difficulty, ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        return {"quiz": quiz, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/quizzes/{quiz_id}/submit")
+    async def study_submit_quiz(workspace_id: str, quiz_id: str, request: Request, body: StudyQuizSubmitRequest):
+        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
+        try:
+            result = await run_in_threadpool(
+                study_advanced.submit_mock_quiz, store.workspaces, workspace_id, quiz_id,
+                body.answers, client=client, ui_language=body.ui_language,
+                save_feedback_material=body.save_feedback_material,
+            )
+        except LookupError:
+            raise service.NotFound("Mock quiz not found.") from None
+        return {**result, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.delete("/api/study/courses/{workspace_id}/quizzes/{quiz_id}")
+    def study_delete_quiz(workspace_id: str, quiz_id: str):
+        if not store.workspaces.delete_mock_quiz(workspace_id, quiz_id):
+            raise service.NotFound("Mock quiz not found.")
+        study_advanced.sync_personal_profile(store.workspaces, workspace_id)
+        return {"deleted": quiz_id, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/handwriting/to-latex")
+    async def study_handwriting_to_latex(workspace_id: str, request: Request, body: HandwritingLatexRequest):
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        try:
+            raw = study_notebook.decode_base64_file(body.content_base64)
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        vision_clients = llm_client.list_vision_clients(
+            request.headers,
+            primary_provider=body.provider_id, primary_model=body.model,
+            secondary_provider=body.secondary_provider_id, secondary_model=body.secondary_model,
+        )
+        try:
+            result = await run_in_threadpool(
+                study_advanced.convert_handwriting_to_latex,
+                store.workspaces, workspace_id,
+                filename=body.filename, raw_bytes=raw, pages_spec=body.pages,
+                vision_clients=vision_clients, save_to_materials=body.save_to_materials,
+                title=body.title, ui_language=body.ui_language,
+            )
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        return {**result, "snapshot": _course_snapshot(workspace_id)}
 
     if WEB.is_dir():
         app.mount("/static", StaticFiles(directory=WEB), name="static")

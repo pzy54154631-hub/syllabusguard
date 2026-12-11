@@ -83,6 +83,29 @@ class WorkspaceStore:
                 generated_by TEXT NOT NULL DEFAULT 'offline',
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS notes_by_workspace ON course_notes(workspace_id, updated_at);
+            CREATE TABLE IF NOT EXISTS course_profiles (
+                workspace_id TEXT PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE,
+                personal_doc TEXT NOT NULL DEFAULT '',
+                weak_points_json TEXT NOT NULL DEFAULT '[]',
+                mastered_points_json TEXT NOT NULL DEFAULT '[]',
+                agent_summary TEXT NOT NULL DEFAULT '',
+                auto_updated_at TEXT,
+                user_edited_at TEXT,
+                updated_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS mock_quizzes (
+                quiz_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+                title TEXT NOT NULL, focus TEXT,
+                questions_json TEXT NOT NULL,
+                answers_json TEXT,
+                grading_json TEXT,
+                score_earned REAL,
+                score_total REAL,
+                status TEXT NOT NULL DEFAULT 'draft',
+                generated_by TEXT NOT NULL DEFAULT 'offline',
+                created_at TEXT NOT NULL,
+                submitted_at TEXT);
+            CREATE INDEX IF NOT EXISTS quizzes_by_workspace ON mock_quizzes(workspace_id, created_at);
         """)
 
     @contextmanager
@@ -411,6 +434,91 @@ class WorkspaceStore:
         with self.transaction() as db:
             ok = bool(db.execute("DELETE FROM course_notes WHERE workspace_id=? AND note_id=?",
                                  (workspace_id, note_id)).rowcount)
+            if ok:
+                db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
+            return ok
+
+    # ------------------------------------------------- personal profile & mock quizzes
+
+    def get_course_profile(self, workspace_id):
+        with self.lock:
+            row = self._db.execute("SELECT * FROM course_profiles WHERE workspace_id=?", (workspace_id,)).fetchone()
+            if not row:
+                return None
+            d = dict(row)
+            d["weak_points"] = json.loads(d.pop("weak_points_json"))
+            d["mastered_points"] = json.loads(d.pop("mastered_points_json"))
+            return d
+
+    def upsert_course_profile(self, workspace_id, *, personal_doc=None, weak_points=None,
+                              mastered_points=None, agent_summary=None,
+                              auto_updated=False, user_edited=False):
+        existing = self.get_course_profile(workspace_id)
+        now = _now()
+        p_doc = existing["personal_doc"] if (personal_doc is None and existing) else (personal_doc or "")
+        w_pts = existing["weak_points"] if (weak_points is None and existing) else list(weak_points or [])
+        m_pts = existing["mastered_points"] if (mastered_points is None and existing) else list(mastered_points or [])
+        a_sum = existing["agent_summary"] if (agent_summary is None and existing) else (agent_summary or "")
+        auto_ts = now if auto_updated else (existing["auto_updated_at"] if existing else None)
+        user_ts = now if user_edited else (existing["user_edited_at"] if existing else None)
+        with self.transaction() as db:
+            db.execute("""INSERT OR REPLACE INTO course_profiles
+                (workspace_id,personal_doc,weak_points_json,mastered_points_json,agent_summary,
+                 auto_updated_at,user_edited_at,updated_at) VALUES (?,?,?,?,?,?,?,?)""",
+                (workspace_id, p_doc, json.dumps(w_pts, ensure_ascii=False),
+                 json.dumps(m_pts, ensure_ascii=False), a_sum, auto_ts, user_ts, now))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_course_profile(workspace_id)
+
+    def create_mock_quiz(self, workspace_id, *, title, questions, focus=None, generated_by="offline"):
+        qid, now = uuid4().hex, _now()
+        total = float(sum(float(q.get("points", 1)) for q in questions))
+        with self.transaction() as db:
+            db.execute("""INSERT INTO mock_quizzes
+                (quiz_id,workspace_id,title,focus,questions_json,answers_json,grading_json,
+                 score_earned,score_total,status,generated_by,created_at,submitted_at)
+                VALUES (?,?,?,?,?,NULL,NULL,NULL,?,'ready',?,?,NULL)""",
+                (qid, workspace_id, title, focus, json.dumps(questions, ensure_ascii=False),
+                 total, generated_by, now))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_mock_quiz(qid)
+
+    @staticmethod
+    def _decode_quiz(row):
+        d = dict(row)
+        d["questions"] = json.loads(d.pop("questions_json"))
+        d["answers"] = json.loads(d.pop("answers_json")) if d["answers_json"] else {}
+        d["grading"] = json.loads(d.pop("grading_json")) if d["grading_json"] else None
+        return d
+
+    def get_mock_quiz(self, quiz_id):
+        with self.lock:
+            row = self._db.execute("SELECT * FROM mock_quizzes WHERE quiz_id=?", (quiz_id,)).fetchone()
+            return self._decode_quiz(row) if row else None
+
+    def list_mock_quizzes(self, workspace_id):
+        with self.lock:
+            rows = self._db.execute("SELECT * FROM mock_quizzes WHERE workspace_id=? ORDER BY created_at DESC",
+                                    (workspace_id,))
+            return [self._decode_quiz(row) for row in rows]
+
+    def submit_mock_quiz(self, workspace_id, quiz_id, *, answers, grading, score_earned, score_total):
+        now = _now()
+        with self.transaction() as db:
+            changed = db.execute("""UPDATE mock_quizzes
+                SET answers_json=?, grading_json=?, score_earned=?, score_total=?, status='graded', submitted_at=?
+                WHERE workspace_id=? AND quiz_id=?""",
+                (json.dumps(answers, ensure_ascii=False), json.dumps(grading, ensure_ascii=False),
+                 float(score_earned), float(score_total), now, workspace_id, quiz_id)).rowcount
+            if not changed:
+                return None
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_mock_quiz(quiz_id)
+
+    def delete_mock_quiz(self, workspace_id, quiz_id):
+        with self.transaction() as db:
+            ok = bool(db.execute("DELETE FROM mock_quizzes WHERE workspace_id=? AND quiz_id=?",
+                                 (workspace_id, quiz_id)).rowcount)
             if ok:
                 db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
             return ok

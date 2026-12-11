@@ -133,11 +133,12 @@ class LLMMessage:
 class OpenAICompatibleClient:
     """Request-scoped client. A caller-selected destination never inherits a server key."""
     def __init__(self, base_url=None, model=None, api_key=None, *, use_env=True,
-                 max_retries=2, retry_delay_base=0.25):
+                 max_retries=2, retry_delay_base=0.25, timeout=25):
         if type(max_retries) is not int or not 0 <= max_retries <= 5 or not 0 <= retry_delay_base <= 10:
             raise ProviderSettingsError("Invalid retry settings.")
         self.max_retries = max_retries
         self.retry_delay_base = retry_delay_base
+        self.timeout = timeout
         self.last_retry_count = 0
         if use_env:
             base = os.getenv("SYLLABUSGUARD_BASE_URL") or os.getenv("OPENAI_BASE_URL")
@@ -192,7 +193,7 @@ class OpenAICompatibleClient:
         if parts.hostname == "api.deepseek.com":
             # This protocol round-trips tool results and never retains hidden reasoning.
             body["thinking"] = {"type": "disabled"}
-        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=25) as client:
+        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=self.timeout) as client:
             async with client.stream("POST", url, json=body, headers=headers,
                                      extensions={"sni_hostname": parts.hostname}) as reply:
                 reply.raise_for_status()
@@ -219,6 +220,11 @@ class OpenAICompatibleClient:
             data = anyio.run(self._request, body, deadline)
             message = data["choices"][0]["message"]
             content, calls = message.get("content") or "", message.get("tool_calls") or []
+            if isinstance(content, list):
+                content = "".join(
+                    part.get("text", "") for part in content
+                    if isinstance(part, dict) and isinstance(part.get("text"), str)
+                )
             if not isinstance(content, str) or not isinstance(calls, list):
                 raise ValueError
             model = data.get("model", self.model)
@@ -241,3 +247,236 @@ class OpenAICompatibleClient:
         start = monotonic()
         self.chat([{"role": "user", "content": "Reply OK."}], max_tokens=256)
         return {"ok": True, "model": self.model, "latency_ms": round(1000 * (monotonic() - start))}
+
+
+# Built-in OpenAI-compatible multi-provider catalog for the Study Workbench.
+# Server-side keys are ONLY ever paired with their own fixed official base_url.
+PROVIDER_CATALOG = (
+    {
+        "id": "gemini",
+        "label": "Google Gemini",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "env_keys": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+        "default_model": "gemini-3.5-flash-lite",
+        "models": ["gemini-3.5-flash-lite", "gemini-3.8-flash"],
+        "supports_vision": True,
+        "local": False,
+    },
+    {
+        "id": "openai",
+        "label": "OpenAI GPT",
+        "base_url": "https://api.openai.com/v1",
+        "env_keys": ("OPENAI_API_KEY",),
+        "default_model": "gpt-4.1-mini",
+        "models": ["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "gpt-4o"],
+        "supports_vision": True,
+        "local": False,
+    },
+    {
+        "id": "deepseek",
+        "label": "DeepSeek",
+        "base_url": "https://api.deepseek.com/v1",
+        "env_keys": ("DEEPSEEK_API_KEY",),
+        "default_model": "deepseek-chat",
+        "models": ["deepseek-chat", "deepseek-reasoner"],
+        "supports_vision": False,
+        "local": False,
+    },
+    {
+        "id": "qwen",
+        "label": "Qwen / 通义千问",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "env_keys": ("DASHSCOPE_API_KEY", "QWEN_API_KEY"),
+        "default_model": "qwen-plus",
+        "models": ["qwen-plus", "qwen-max", "qwen-vl-max"],
+        "supports_vision": True,
+        "local": False,
+    },
+    {
+        "id": "kimi",
+        "label": "Kimi / Moonshot",
+        "base_url": "https://api.moonshot.cn/v1",
+        "env_keys": ("MOONSHOT_API_KEY", "KIMI_API_KEY"),
+        "default_model": "moonshot-v1-32k",
+        "models": ["moonshot-v1-8k", "moonshot-v1-32k", "moonshot-v1-128k"],
+        "supports_vision": False,
+        "local": False,
+    },
+    {
+        "id": "zhipu",
+        "label": "Zhipu GLM / 智谱",
+        "base_url": "https://open.bigmodel.cn/api/paas/v4",
+        "env_keys": ("ZHIPU_API_KEY", "GLM_API_KEY"),
+        "default_model": "glm-4-plus",
+        "models": ["glm-4-plus", "glm-4v-plus", "glm-4-flash"],
+        "supports_vision": True,
+        "local": False,
+    },
+    {
+        "id": "openrouter",
+        "label": "OpenRouter (Claude / GPT / Gemini)",
+        "base_url": "https://openrouter.ai/api/v1",
+        "env_keys": ("OPENROUTER_API_KEY",),
+        "default_model": "anthropic/claude-3.7-sonnet",
+        "models": ["anthropic/claude-3.7-sonnet", "openai/gpt-4.1-mini", "google/gemini-2.5-pro", "deepseek/deepseek-chat"],
+        "supports_vision": True,
+        "local": False,
+    },
+    {
+        "id": "siliconflow",
+        "label": "SiliconFlow / 硅基流动",
+        "base_url": "https://api.siliconflow.cn/v1",
+        "env_keys": ("SILICONFLOW_API_KEY",),
+        "default_model": "Qwen/Qwen2.5-72B-Instruct",
+        "models": ["Qwen/Qwen2.5-72B-Instruct", "deepseek-ai/DeepSeek-V3", "Qwen/Qwen2.5-VL-72B-Instruct"],
+        "supports_vision": True,
+        "local": False,
+    },
+    {
+        "id": "ollama",
+        "label": "Ollama (本机模型)",
+        "base_url": "http://localhost:11434/v1",
+        "env_keys": (),
+        "default_model": "qwen2.5",
+        "models": ["qwen2.5", "llama3.2", "llava"],
+        "supports_vision": True,
+        "local": True,
+    },
+)
+_CATALOG_BY_ID = {p["id"]: p for p in PROVIDER_CATALOG}
+
+
+def _env_key_for_provider(spec: dict) -> str | None:
+    for env_name in spec["env_keys"]:
+        val = os.getenv(env_name)
+        if val and val.strip():
+            return val.strip()
+    # Also honor generic SYLLABUSGUARD_BASE_URL + SYLLABUSGUARD_API_KEY if pointing to this exact host.
+    sg_base = (os.getenv("SYLLABUSGUARD_BASE_URL") or "").rstrip("/")
+    sg_key = os.getenv("SYLLABUSGUARD_API_KEY")
+    if sg_base and sg_key and sg_base == spec["base_url"].rstrip("/"):
+        return sg_key.strip()
+    return None
+
+
+def list_provider_catalog() -> list[dict]:
+    """Return safe public metadata for all supported providers (never exposes API keys)."""
+    rows = []
+    for spec in PROVIDER_CATALOG:
+        key = _env_key_for_provider(spec)
+        rows.append({
+            "id": spec["id"],
+            "label": spec["label"],
+            "base_url": spec["base_url"],
+            "default_model": spec["default_model"],
+            "models": list(spec["models"]),
+            "supports_vision": spec["supports_vision"],
+            "local": spec["local"],
+            "server_configured": bool(key),
+        })
+    return rows
+
+
+def resolve_study_client(headers=None, *, provider_id: str | None = None, model: str | None = None):
+    """Resolve an OpenAICompatibleClient from request headers or server-configured provider catalog."""
+    headers = headers or {}
+    if headers.get("x-llm-mode") == "offline" or provider_id == "offline":
+        return None
+
+    # 1. Explicit caller-supplied BYOK credentials (from browser multi-provider vault)
+    h_url = headers.get("x-llm-base-url")
+    h_model = headers.get("x-llm-model")
+    h_key = headers.get("x-llm-api-key")
+    if h_url or h_key:
+        chosen_model = (model or h_model or "").strip()
+        if not h_url or not chosen_model:
+            raise ProviderSettingsError("Provider base URL and model are required.")
+        return OpenAICompatibleClient(base_url=h_url, model=chosen_model, api_key=h_key or None, use_env=False)
+
+    # 2. Server-configured provider selected by provider_id (e.g. "gemini" / "openai" / "deepseek")
+    if provider_id and provider_id != "default":
+        spec = _CATALOG_BY_ID.get(provider_id)
+        if spec is None:
+            raise ProviderSettingsError(f"Unknown provider: {provider_id}")
+        key = _env_key_for_provider(spec)
+        if not key and not spec["local"]:
+            raise ProviderSettingsError(f"Provider '{spec['label']}' is not configured on the server. Add its API key in Model Settings.")
+        chosen_model = (model or h_model or spec["default_model"]).strip()
+        return OpenAICompatibleClient(base_url=spec["base_url"], model=chosen_model, api_key=key, use_env=False)
+
+    # 3. Model override on default server provider (or matching provider in catalog)
+    requested_model = (model or h_model or "").strip() or None
+    if requested_model:
+        for spec in PROVIDER_CATALOG:
+            if requested_model in spec["models"]:
+                key = _env_key_for_provider(spec)
+                if key:
+                    return OpenAICompatibleClient(base_url=spec["base_url"], model=requested_model, api_key=key, use_env=False)
+
+    # 4. Default SYLLABUSGUARD_MODEL env configuration
+    if os.getenv("SYLLABUSGUARD_MODEL"):
+        return OpenAICompatibleClient(model=requested_model)
+
+    # 5. Fallback to first server-configured provider in catalog
+    for spec in PROVIDER_CATALOG:
+        key = _env_key_for_provider(spec)
+        if key:
+            return OpenAICompatibleClient(
+                base_url=spec["base_url"], model=requested_model or spec["default_model"],
+                api_key=key, use_env=False,
+            )
+    return None
+
+
+def list_vision_clients(headers=None, *, primary_provider: str | None = None, primary_model: str | None = None,
+                        secondary_provider: str | None = None, secondary_model: str | None = None) -> list[tuple[str, OpenAICompatibleClient]]:
+    """Build 1 or 2 distinct vision-capable clients for multi-party handwritten notes cross-checking."""
+    clients: list[tuple[str, OpenAICompatibleClient]] = []
+    seen_keys: set[tuple[str, str]] = set()
+
+    def _try_add(label: str, client: OpenAICompatibleClient | None):
+        if client is None:
+            return
+        sig = (client.base_url.rstrip("/"), client.model)
+        if sig in seen_keys:
+            return
+        client.timeout = 55
+        seen_keys.add(sig)
+        clients.append((label, client))
+
+    try:
+        primary = resolve_study_client(headers, provider_id=primary_provider, model=primary_model)
+        if primary:
+            _try_add(f"主模型 ({primary.model})", primary)
+    except ProviderError:
+        pass
+
+    if secondary_provider or secondary_model:
+        try:
+            # Do not reuse primary BYOK headers if secondary specifies a different server catalog provider
+            sec_headers = {} if (secondary_provider and secondary_provider in _CATALOG_BY_ID and _env_key_for_provider(_CATALOG_BY_ID[secondary_provider])) else headers
+            sec = resolve_study_client(sec_headers, provider_id=secondary_provider, model=secondary_model)
+            if sec:
+                _try_add(f"对比模型 ({sec.model})", sec)
+        except ProviderError:
+            pass
+
+    # If still only 1 client, automatically look for a second distinct vision-capable server provider (e.g. Gemini + OpenAI!)
+    if len(clients) < 2:
+        for spec in PROVIDER_CATALOG:
+            if not spec["supports_vision"] or spec["local"]:
+                continue
+            key = _env_key_for_provider(spec)
+            if not key:
+                continue
+            sig = (spec["base_url"].rstrip("/"), spec["default_model"])
+            if any(c.base_url.rstrip("/") == spec["base_url"].rstrip("/") for _, c in clients):
+                continue
+            try:
+                sec_client = OpenAICompatibleClient(base_url=spec["base_url"], model=spec["default_model"], api_key=key, use_env=False)
+                _try_add(f"交叉验证模型 ({spec['label']} · {spec['default_model']})", sec_client)
+                break
+            except ProviderError:
+                continue
+
+    return clients

@@ -9,6 +9,8 @@
   if (location.protocol === "file:") return;
 
   const PROVIDER_KEY = "syllabusguard.llm.session.v1";
+  const MULTI_API_KEY = "syllabusguard.multi_api.v1";
+  const SELECTED_MODEL_KEY = "syllabusguard.selected_model.v1";
   const UI_KEY = "syllabusguard.ui_language";
   const VIEW_KEY = "syllabusguard.view_mode";
   const ACTIVE_COURSE_KEY = "syllabusguard.active_course_id";
@@ -32,8 +34,8 @@
       kindHomework: "作业/实验",
       kindExam: "考试/真题",
       autoSplitLabel: "自动拆分大文档 / 作业合集（如 HW1-2 拆开、长教材按章拆分）",
-      dropTitle: "拖入一大堆文件 / 文件夹 / ZIP（或点击多选）",
-      dropHint: "支持 .pdf / .pptx / .md / .txt / .zip，自动拆分章节并识别大纲、教材、讲义、作业与考试",
+      dropTitle: "拖入一大堆文件 / 文件夹 / ZIP（最大 50 MB）",
+      dropHint: "支持 .pdf (300页) / .pptx / .md / .txt / .zip，自动拆分章节并识别大纲、教材、讲义、作业与考试",
       pasteToggle: "或直接粘贴讲义 / 大纲文字",
       pasteTitlePh: "资料标题（如：第3周老师讲义）",
       pasteBodyPh: "粘贴大纲、教材段落或老师笔记内容…",
@@ -53,8 +55,13 @@
       masteredCount: "已掌握",
       noMistakesShort: "还没有错题记录，每次 HW 或考试后顺手记一条，AI 会自动帮你盯防。",
       tabChat: "苏格拉底对话",
+      tabQuiz: "Mock 小测",
+      tabProfile: "个人学习档案",
+      tabHandwriting: "手写转 LaTeX",
       tabRecords: "作业与考试错题",
       tabNotes: "智能学习笔记",
+      apiHubBtn: "🔑 多 API 接口",
+      modelOffline: "本地离线模式（不调 API）",
       memMaterials: "份资料已入上下文",
       memMistakes: "条待复盘错题自动关联",
       memQuestions: "条历史提问已记忆",
@@ -138,8 +145,8 @@
       kindHomework: "Homework / Lab",
       kindExam: "Exam / Quiz",
       autoSplitLabel: "Auto-split multi-chapter docs & combined HW packs (e.g., HW1–2)",
-      dropTitle: "Drop multiple files / folder / .zip (or click to pick)",
-      dropHint: "Supports .pdf / .pptx / .md / .txt / .zip — auto-splits & sorts into Syllabus, Textbook, Notes, PPT, HW & Exams",
+      dropTitle: "Drop multiple files / folder / .zip (up to 50 MB)",
+      dropHint: "Supports .pdf (300p) / .pptx / .md / .txt / .zip — auto-splits & sorts into Syllabus, Textbook, Notes, PPT, HW & Exams",
       pasteToggle: "Or paste lecture notes / syllabus text",
       pasteTitlePh: "Material title (e.g., Week 3 Lecture Notes)",
       pasteBodyPh: "Paste syllabus, textbook excerpt, or teacher notes…",
@@ -159,8 +166,13 @@
       masteredCount: "Mastered",
       noMistakesShort: "No mistakes logged yet. Record HW or exam misses so the tutor watches out for them.",
       tabChat: "Socratic Tutor",
+      tabQuiz: "Mock Quiz",
+      tabProfile: "My Profile",
+      tabHandwriting: "Handwriting→LaTeX",
       tabRecords: "HW & Exam Log",
       tabNotes: "Smart Study Notes",
+      apiHubBtn: "🔑 API Providers",
+      modelOffline: "Offline Local Mode",
       memMaterials: "materials indexed",
       memMistakes: "open mistakes remembered",
       memQuestions: "past questions tracked",
@@ -234,7 +246,7 @@
     courses: [],
     activeId: null,
     snapshot: null,
-    activeTab: "chat", // "chat" | "records" | "notes"
+    activeTab: "chat", // "chat" | "quiz" | "profile" | "handwriting" | "records" | "notes"
     uploadKind: "auto", // "auto" or specific MaterialKind
     autoSplit: true,
     materialFilter: "all",
@@ -243,11 +255,30 @@
     focusRecord: null,
     activeNoteId: null,
     editingNote: false,
+    activeQuizId: null,
+    quizAnswers: {},
+    lastQuizFeedback: null,
+    editingProfileDoc: false,
+    hwResult: null,
+    hwFile: null,
+    busyQuiz: false,
+    busyHw: false,
+    providers: [],
+    customVault: {}, // provider_id -> { base_url, model, api_key }
+    selectedModelKey: "", // "provider_id::model" or "offline"
+    maxUploadMb: 50,
     serverModel: null,
     busyChat: false,
     busyNote: false,
     busyUpload: false,
   };
+
+  try {
+    const storedVault = JSON.parse(sessionStorage.getItem(MULTI_API_KEY) || "{}");
+    if (storedVault && typeof storedVault === "object") state.customVault = storedVault;
+    const storedModel = sessionStorage.getItem(SELECTED_MODEL_KEY);
+    if (storedModel) state.selectedModelKey = storedModel;
+  } catch { /* ignore */ }
 
   try {
     const storedLang = localStorage.getItem(UI_KEY);
@@ -281,7 +312,62 @@
     return node;
   }
 
-  function llmHeaders() {
+  function getModelChoices() {
+    const choices = [];
+    const seen = new Set();
+    for (const p of state.providers) {
+      const vault = state.customVault[p.id];
+      const hasVault = Boolean(vault && (vault.api_key || p.local) && (vault.base_url || p.base_url));
+      if (!p.server_configured && !hasVault) continue;
+      const models = new Set(p.models || []);
+      if (vault && vault.model) models.add(vault.model);
+      for (const m of models) {
+        const key = `${p.id}::${m}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        choices.push({
+          key, provider_id: p.id, model: m,
+          label: `${p.label} · ${m}`,
+          supports_vision: Boolean(p.supports_vision),
+          source: hasVault ? "vault" : "server",
+          base_url: (vault && vault.base_url) || p.base_url,
+          api_key: (vault && vault.api_key) || "",
+        });
+      }
+    }
+    const custom = state.customVault.custom;
+    if (custom && custom.base_url && custom.model) {
+      const key = `custom::${custom.model}`;
+      choices.push({
+        key, provider_id: "custom", model: custom.model,
+        label: `Custom · ${custom.model}`,
+        supports_vision: true, source: "vault",
+        base_url: custom.base_url, api_key: custom.api_key || "",
+      });
+    }
+    return choices;
+  }
+
+  function currentModelChoice() {
+    if (state.selectedModelKey === "offline") return null;
+    const choices = getModelChoices();
+    if (state.selectedModelKey) {
+      const hit = choices.find(c => c.key === state.selectedModelKey);
+      if (hit) return hit;
+    }
+    return choices[0] || null;
+  }
+
+  function llmHeadersForChoice(choice) {
+    if (state.selectedModelKey === "offline") return { "X-LLM-Mode": "offline" };
+    if (choice && choice.source === "vault") {
+      return {
+        "X-LLM-Base-URL": choice.base_url,
+        "X-LLM-Model": choice.model,
+        "X-LLM-API-Key": choice.api_key || "",
+      };
+    }
+    if (choice && choice.source === "server") return {};
     try {
       const saved = JSON.parse(sessionStorage.getItem(PROVIDER_KEY) || "null");
       if (saved && saved.preset === "offline") return { "X-LLM-Mode": "offline" };
@@ -296,7 +382,22 @@
     return {};
   }
 
+  function llmHeaders() {
+    return llmHeadersForChoice(currentModelChoice());
+  }
+
+  function selectedModelFields() {
+    if (state.selectedModelKey === "offline") return { provider_id: "offline" };
+    const choice = currentModelChoice();
+    if (!choice) return {};
+    if (choice.source === "server") return { provider_id: choice.provider_id, model: choice.model };
+    return { model: choice.model };
+  }
+
   function activeModelLabel() {
+    if (state.selectedModelKey === "offline") return null;
+    const choice = currentModelChoice();
+    if (choice) return choice.model;
     try {
       const saved = JSON.parse(sessionStorage.getItem(PROVIDER_KEY) || "null");
       if (saved && saved.preset === "offline") return null;
@@ -514,6 +615,38 @@
       }
     }
 
+    const rightControls = el("div", { class: "sw-course-controls" });
+    if (studyOn) {
+      const choices = getModelChoices();
+      const activeChoice = currentModelChoice();
+      const modelSel = el("select", {
+        class: "sw-model-select",
+        id: "sw-model-select",
+        "aria-label": "Select AI Model",
+        onchange: (e) => {
+          state.selectedModelKey = e.target.value;
+          try { sessionStorage.setItem(SELECTED_MODEL_KEY, state.selectedModelKey); } catch { /* ignore */ }
+          renderAll();
+        },
+      });
+      for (const c of choices) {
+        modelSel.append(el("option", {
+          value: c.key,
+          text: `⚡ ${c.label}`,
+          selected: activeChoice && activeChoice.key === c.key,
+        }));
+      }
+      modelSel.append(el("option", {
+        value: "offline",
+        text: T("modelOffline"),
+        selected: state.selectedModelKey === "offline" || (!choices.length && !state.serverModel),
+      }));
+      rightControls.append(
+        modelSel,
+        el("button", { class: "sw-btn small", type: "button", id: "sw-api-hub-btn", text: T("apiHubBtn"), onclick: openApiHubDialog }),
+      );
+    }
+
     const toggleBtn = el("button", {
       class: studyOn ? "sw-btn ghost small" : "sw-btn primary small",
       type: "button",
@@ -525,8 +658,121 @@
         renderAll();
       },
     });
+    rightControls.append(toggleBtn);
 
-    modebarMount.replaceChildren(leftControls, toggleBtn);
+    modebarMount.replaceChildren(leftControls, rightControls);
+  }
+
+  let apiHubDialog = null;
+  function openApiHubDialog() {
+    if (apiHubDialog) apiHubDialog.remove();
+    const grid = el("div", { class: "sw-provider-grid" });
+    const statusLine = el("p", { class: "sw-status" });
+    const inputsById = {};
+
+    const catalog = [
+      ...state.providers,
+      {
+        id: "custom", label: "Custom OpenAI-Compatible API",
+        base_url: "", default_model: "", models: [],
+        supports_vision: true, local: false, server_configured: false,
+      },
+    ];
+
+    for (const p of catalog) {
+      const saved = state.customVault[p.id] || {};
+      const urlIn = el("input", {
+        class: "sw-input", type: "url",
+        placeholder: p.base_url || "https://your-api-endpoint/v1",
+        value: saved.base_url || p.base_url || "",
+      });
+      const modelIn = el("input", {
+        class: "sw-input", type: "text",
+        placeholder: p.default_model || "model-name",
+        value: saved.model || p.default_model || "",
+      });
+      const keyIn = el("input", {
+        class: "sw-input", type: "password", autocomplete: "off",
+        placeholder: p.server_configured
+          ? (state.lang === "zh-CN" ? "服务端已配置（留空直接用服务端 Key，或填入个人 Key 覆盖）" : "Ready on server (leave blank or override)")
+          : (p.local ? "Ollama 本地免 Key" : "API Key (仅存当前标签页内存)"),
+        value: saved.api_key || "",
+      });
+      inputsById[p.id] = { p, urlIn, modelIn, keyIn };
+
+      const badge = p.server_configured
+        ? el("span", { class: "sw-tag mastered", text: "✓ 服务端已就绪" })
+        : (saved.api_key ? el("span", { class: "sw-tag", text: "✓ 已填入" }) : el("span", { class: "sw-tag muted", text: p.supports_vision ? "支持识图" : "纯文本" }));
+
+      const testBtn = el("button", {
+        class: "sw-btn small", type: "button", text: "测试连通",
+        onclick: async () => {
+          statusLine.className = "sw-status";
+          statusLine.textContent = `正在测试 ${p.label}…`;
+          try {
+            const url = urlIn.value.trim();
+            const model = modelIn.value.trim();
+            const key = keyIn.value.trim();
+            const hdrs = key ? { "X-LLM-Base-URL": url, "X-LLM-Model": model, "X-LLM-API-Key": key } : {};
+            const r = await fetch("/api/agent/test-connection", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...hdrs },
+              body: key ? JSON.stringify({ base_url: url, model, api_key: key }) : JSON.stringify({}),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+            statusLine.className = "sw-status ok";
+            statusLine.textContent = `✅ ${p.label} (${d.model || model}) 连通成功 · ${d.latency_ms || 0} ms`;
+          } catch (err) {
+            statusLine.className = "sw-status err";
+            statusLine.textContent = `❌ ${p.label}: ${err.message}`;
+          }
+        },
+      });
+
+      grid.append(el("div", { class: "sw-provider-card" },
+        el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:0.4rem;" },
+          el("strong", { style: "font-size:0.86rem;", text: p.label }),
+          badge,
+        ),
+        urlIn,
+        el("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:0.35rem;" }, modelIn, keyIn),
+        el("div", { style: "display:flex;justify-content:flex-end;" }, testBtn),
+      ));
+    }
+
+    apiHubDialog = el("dialog", { class: "modal", style: "max-width:860px;width:94vw;" },
+      el("div", { class: "modal-head" },
+        el("h2", { text: "🔑 多模型与 API 接口管理（支持 Gemini / GPT / DeepSeek / 通义 / Kimi / 智谱 / OpenRouter / 硅基流动 / Ollama / 自定义）" }),
+        el("button", { class: "sw-btn small", type: "button", text: "✕", onclick: () => apiHubDialog.close() }),
+      ),
+      el("p", { class: "sw-card-sub", text: "配置多个 API 后，可在顶部和聊天框随时自由切换回答模型；手写笔记转 LaTeX 还会自动调用两个视觉模型交叉校对。所有 Key 仅保存在当前标签页 sessionStorage，不写磁盘。" }),
+      grid,
+      statusLine,
+      el("div", { style: "display:flex;justify-content:flex-end;gap:0.5rem;margin-top:0.5rem;" },
+        el("button", { class: "sw-btn", type: "button", text: T("modalCancel"), onclick: () => apiHubDialog.close() }),
+        el("button", {
+          class: "sw-btn primary", type: "button", text: "保存并启用",
+          onclick: () => {
+            const nextVault = {};
+            for (const [id, refs] of Object.entries(inputsById)) {
+              const url = refs.urlIn.value.trim();
+              const model = refs.modelIn.value.trim();
+              const key = refs.keyIn.value.trim();
+              if (key || (id === "ollama" && url && model) || (id === "custom" && url && model)) {
+                nextVault[id] = { base_url: url, model, api_key: key };
+              }
+            }
+            state.customVault = nextVault;
+            try { sessionStorage.setItem(MULTI_API_KEY, JSON.stringify(nextVault)); } catch { /* ignore */ }
+            apiHubDialog.close();
+            renderAll();
+          },
+        }),
+      ),
+    );
+    document.body.append(apiHubDialog);
+    apiHubDialog.showModal();
   }
 
   let newCourseDialog = null;
@@ -653,6 +899,12 @@
     state.editingNote = false;
     state.lastBatchReport = null;
     state.materialFilter = "all";
+    state.activeQuizId = null;
+    state.quizAnswers = {};
+    state.lastQuizFeedback = null;
+    state.hwResult = null;
+    state.hwFile = null;
+    state.editingProfileDoc = false;
     try { localStorage.setItem(ACTIVE_COURSE_KEY, workspaceId); } catch { /* ignore */ }
     state.snapshot = await api(`/api/study/courses/${workspaceId}`);
     syncActiveNote();
@@ -992,22 +1244,25 @@
       statusEl.textContent = state.lang === "zh-CN"
         ? `正在解析、自动拆分与分类 (${i + 1}/${files.length})：${file.name}…`
         : `Parsing, auto-splitting & classifying (${i + 1}/${files.length}): ${file.name}…`;
-      if (file.size > 12 * 1024 * 1024) {
-        aggregate.skipped.push({ filename: file.name, reason: "超过 12 MB 限制" });
+      if (file.size > state.maxUploadMb * 1024 * 1024) {
+        aggregate.skipped.push({ filename: file.name, reason: `超过 ${state.maxUploadMb} MB 限制` });
         aggregate.skipped_count += 1;
         continue;
       }
       try {
-        const buf = await file.arrayBuffer();
-        const b64 = arrayBufferToBase64(buf);
-        const res = await api(`/api/study/courses/${state.activeId}/materials/batch`, {
-          body: {
-            files: [{ filename: file.name, content_base64: b64 }],
-            auto_classify: autoClassify,
-            auto_split: state.autoSplit,
-            forced_kind: forcedKind,
+        const resp = await fetch(`/api/study/courses/${state.activeId}/materials/upload-raw`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "X-Filename": encodeURIComponent(file.name),
+            "X-Auto-Classify": String(autoClassify),
+            "X-Auto-Split": String(state.autoSplit),
+            ...(forcedKind ? { "X-Forced-Kind": forcedKind } : {}),
           },
+          body: file,
         });
+        const res = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(res.detail || `HTTP ${resp.status}`);
         aggregate.expanded_file_count += res.expanded_file_count || 0;
         aggregate.created_count += res.created_count || 0;
         aggregate.skipped_count += res.skipped_count || 0;
@@ -1187,6 +1442,7 @@
           message: msg,
           ui_language: state.lang,
           focus_record_id: state.focusRecord ? state.focusRecord.record_id : undefined,
+          ...selectedModelFields(),
         },
       });
       state.busyChat = false;
@@ -1361,7 +1617,7 @@
         renderWorkbench();
         try {
           const res = await api(`/api/study/courses/${state.activeId}/notes/generate`, {
-            body: { focus: focusInput.value.trim() || undefined, ui_language: state.lang },
+            body: { focus: focusInput.value.trim() || undefined, ui_language: state.lang, ...selectedModelFields() },
           });
           state.busyNote = false;
           state.activeNoteId = res.note.note_id;
@@ -1479,6 +1735,559 @@
     return body;
   }
 
+  // =========================================================================
+  // Tab: Mock Quiz + Closed-Loop Feedback
+  // =========================================================================
+
+  function buildQuizTab() {
+    const snap = state.snapshot;
+    const quizzes = snap.quizzes || [];
+    const body = el("div", { class: "sw-card-body" });
+    const statusLine = el("p", { class: "sw-status", id: "sw-quiz-status" });
+
+    const focusIn = el("input", {
+      class: "sw-input", id: "sw-quiz-focus",
+      placeholder: state.lang === "zh-CN" ? "可选出题范围（如：强凸与次梯度 / 留空自动针对个人薄弱点出题）" : "Optional focus (blank targets your weak points)",
+    });
+    const countSel = el("select", { class: "sw-select", id: "sw-quiz-count", style: "width:auto;" },
+      el("option", { value: "3", text: "3 题" }),
+      el("option", { value: "5", text: "5 题", selected: true }),
+      el("option", { value: "8", text: "8 题" }),
+    );
+    const diffSel = el("select", { class: "sw-select", id: "sw-quiz-diff", style: "width:auto;" },
+      el("option", { value: "easy", text: "基础" }),
+      el("option", { value: "medium", text: "适中", selected: true }),
+      el("option", { value: "hard", text: "挑战" }),
+    );
+    const genBtn = el("button", {
+      class: "sw-btn primary", type: "button", id: "sw-quiz-gen",
+      disabled: state.busyQuiz,
+      text: state.busyQuiz ? "正在出题…" : "✨ 生成 Mock 小测",
+      onclick: async () => {
+        state.busyQuiz = true;
+        state.lastQuizFeedback = null;
+        renderWorkbench();
+        try {
+          const res = await api(`/api/study/courses/${state.activeId}/quizzes/generate`, {
+            body: {
+              count: Number(countSel.value) || 5,
+              focus: focusIn.value.trim() || undefined,
+              difficulty: diffSel.value,
+              ui_language: state.lang,
+              ...selectedModelFields(),
+            },
+          });
+          state.busyQuiz = false;
+          state.activeQuizId = res.quiz.quiz_id;
+          state.quizAnswers = {};
+          await refreshCourses(state.activeId, res.snapshot);
+        } catch (err) {
+          state.busyQuiz = false;
+          renderWorkbench();
+          const st = document.getElementById("sw-quiz-status");
+          if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+        }
+      },
+    });
+
+    body.append(
+      el("p", { class: "sw-card-sub", style: "margin-bottom:0.6rem;", text: "基于你上传的课程资料 + 个人薄弱点定向出题；交卷批改后，错题会自动记入错题档案、存档为学习反馈资料，并实时更新个人学习档案！" }),
+      el("div", { class: "sw-note-toolbar" }, focusIn, countSel, diffSel, genBtn),
+      statusLine,
+    );
+
+    if (state.lastQuizFeedback) {
+      const fb = state.lastQuizFeedback;
+      body.append(el("div", { class: "sw-feedback-banner", id: "sw-quiz-feedback-banner" },
+        el("strong", { text: `🔁 闭环反馈已生效！得分 ${fb.score_earned}/${fb.score_total} (${fb.percent}%)` }),
+        el("div", {
+          style: "margin-top:0.25rem;",
+          text: `• 自动写入 ${fb.logged_mistakes_count} 条新错题到「作业与考试错题」 · 已存档 Mock 复盘为课程资料（后续对话/笔记可检索） · 个人学习档案已实时更新！`,
+        }),
+      ));
+    }
+
+    if (!quizzes.length) {
+      body.append(el("div", { class: "sw-empty" },
+        el("h3", { text: "🧪 生成你的第一份 Mock 小测" }),
+        el("p", { text: "系统会结合你上传的教材/讲义/作业和当前薄弱点生成选择题 + 推导简答题，交卷后自动闭环反馈到你的学习记忆。" }),
+      ));
+      return body;
+    }
+
+    if (!quizzes.some(q => q.quiz_id === state.activeQuizId)) {
+      state.activeQuizId = quizzes[0].quiz_id;
+    }
+    const picker = el("div", { class: "sw-note-picker" });
+    for (const qz of quizzes) {
+      const tag = qz.status === "graded" ? ` (${qz.score_earned}/${qz.score_total})` : " (待作答)";
+      picker.append(el("button", {
+        type: "button",
+        class: "sw-pill" + (qz.quiz_id === state.activeQuizId ? " active" : ""),
+        text: qz.title + tag,
+        onclick: () => { state.activeQuizId = qz.quiz_id; state.quizAnswers = {}; renderWorkbench(); },
+      }));
+    }
+    body.append(picker);
+
+    const activeQuiz = quizzes.find(q => q.quiz_id === state.activeQuizId) || quizzes[0];
+    const gradedMap = {};
+    if (activeQuiz.grading && activeQuiz.grading.items) {
+      for (const it of activeQuiz.grading.items) gradedMap[it.id] = it;
+    }
+
+    const headRow = el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.75rem;" },
+      el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:0.4rem;" },
+        el("strong", { text: activeQuiz.title }),
+        el("span", { class: "sw-tag muted", text: activeQuiz.generated_by }),
+        activeQuiz.status === "graded"
+          ? el("span", { class: "sw-tag mastered", text: `已批改 · ${activeQuiz.score_earned}/${activeQuiz.score_total}` })
+          : el("span", { class: "sw-tag open", text: "作答中" }),
+      ),
+      el("button", {
+        class: "sw-btn danger", type: "button", text: T("del"),
+        onclick: async () => {
+          const res = await api(`/api/study/courses/${state.activeId}/quizzes/${activeQuiz.quiz_id}`, { method: "DELETE" });
+          state.activeQuizId = null;
+          await refreshCourses(state.activeId, res.snapshot);
+        },
+      }),
+    );
+    body.append(headRow);
+
+    for (let idx = 0; idx < activeQuiz.questions.length; idx++) {
+      const q = activeQuiz.questions[idx];
+      const g = gradedMap[q.id];
+      const cls = "sw-quiz-q" + (g ? (g.correct ? " correct" : " wrong") : "");
+      const qCard = el("div", { class: cls },
+        el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:0.4rem;margin-bottom:0.35rem;" },
+          el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;" },
+            el("strong", { text: `Q${idx + 1} (${q.points}分)` }),
+            el("span", { class: "sw-tag", text: q.topic }),
+            q.source_ref ? el("span", { class: "sw-tag muted", text: `📚 ${q.source_ref}` }) : null,
+          ),
+          g ? el("span", { class: "sw-tag " + (g.correct ? "mastered" : "open"), text: g.correct ? `✓ ${g.earned}/${g.points}` : `✕ ${g.earned}/${g.points}` }) : null,
+        ),
+        renderMarkdown(q.prompt),
+      );
+
+      if (q.type === "mcq" && q.options && q.options.length) {
+        const optsWrap = el("div", { class: "sw-quiz-opts" });
+        const curVal = activeQuiz.status === "graded" ? (activeQuiz.answers[q.id] || "") : (state.quizAnswers[q.id] || "");
+        for (const opt of q.options) {
+          const letterMatch = opt.match(/^\s*([A-E])/i);
+          const val = letterMatch ? letterMatch[1].toUpperCase() : opt;
+          const radio = el("input", {
+            type: "radio",
+            name: `quiz_${activeQuiz.quiz_id}_${q.id}`,
+            value: val,
+            checked: curVal.toUpperCase() === val,
+            disabled: activeQuiz.status === "graded",
+            onchange: () => { state.quizAnswers[q.id] = val; },
+          });
+          optsWrap.append(el("label", { class: "sw-quiz-opt" }, radio, el("span", {}, renderInline(opt))));
+        }
+        qCard.append(optsWrap);
+      } else {
+        const ta = el("textarea", {
+          class: "sw-textarea",
+          id: `sw-quiz-ans-${q.id}`,
+          rows: "3",
+          placeholder: "写出你的推导思路、核心前提或判断结论…",
+          disabled: activeQuiz.status === "graded",
+          oninput: (e) => { state.quizAnswers[q.id] = e.target.value; },
+        });
+        ta.value = activeQuiz.status === "graded" ? (activeQuiz.answers[q.id] || "") : (state.quizAnswers[q.id] || "");
+        qCard.append(el("div", { style: "margin-top:0.5rem;" }, ta));
+      }
+
+      if (g) {
+        qCard.append(el("div", {
+          style: "margin-top:0.55rem;padding-top:0.5rem;border-top:1px dashed var(--rule);font-size:0.84rem;",
+        },
+          el("div", {}, el("strong", { text: "批改反馈：" }), renderInline(g.feedback || "")),
+          el("div", { style: "color:var(--ink-muted);margin-top:0.2rem;" }, el("strong", { text: "参考答案：" }), renderInline(g.expected_answer || "")),
+        ));
+      }
+      body.append(qCard);
+    }
+
+    if (activeQuiz.status !== "graded") {
+      const feedbackCb = el("input", { type: "checkbox", id: "sw-quiz-save-fb", checked: true });
+      const submitBtn = el("button", {
+        class: "sw-btn primary", type: "button", id: "sw-quiz-submit",
+        disabled: state.busyQuiz,
+        text: state.busyQuiz ? "正在批改并同步学习档案…" : "✅ 交卷批改并反馈到学习档案",
+        onclick: async () => {
+          state.busyQuiz = true;
+          renderWorkbench();
+          try {
+            const res = await api(`/api/study/courses/${state.activeId}/quizzes/${activeQuiz.quiz_id}/submit`, {
+              body: {
+                answers: state.quizAnswers,
+                save_feedback_material: Boolean(feedbackCb.checked),
+                ui_language: state.lang,
+                ...selectedModelFields(),
+              },
+            });
+            state.busyQuiz = false;
+            state.lastQuizFeedback = {
+              score_earned: res.quiz.score_earned,
+              score_total: res.quiz.score_total,
+              percent: res.quiz.grading.percent,
+              logged_mistakes_count: res.logged_mistakes_count,
+            };
+            await refreshCourses(state.activeId, res.snapshot);
+          } catch (err) {
+            state.busyQuiz = false;
+            renderWorkbench();
+            const st = document.getElementById("sw-quiz-status");
+            if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+          }
+        },
+      });
+      body.append(
+        el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.6rem;margin-top:0.8rem;" },
+          el("label", { class: "sw-split-toggle", style: "margin:0;" }, feedbackCb, el("span", { text: "同步存档为课程复习资料 & 自动更新错题与个人薄弱点" })),
+          submitBtn,
+        ),
+      );
+    }
+    return body;
+  }
+
+  // =========================================================================
+  // Tab: Real-Time Auto-Updating & User-Editable Personal Learning Profile
+  // =========================================================================
+
+  function buildProfileTab() {
+    const snap = state.snapshot;
+    const profile = snap.profile || { weak_points: [], mastered_points: [], personal_doc: "", agent_summary: "" };
+    const body = el("div", { class: "sw-card-body" });
+    const statusLine = el("p", { class: "sw-status", id: "sw-profile-status" });
+
+    // Real-time agent summary bar
+    body.append(
+      el("div", {
+        style: "padding:0.75rem 0.95rem;border-radius:8px;background:var(--accent-soft);border:1px solid var(--rule-strong);margin-bottom:0.9rem;font-size:0.85rem;",
+      },
+        el("div", { style: "font-weight:700;margin-bottom:0.25rem;", text: "⚡ 实时个人学习画像（每次上传资料 / 记错题 / 对话 / 做完 Mock 小测自动更新）" }),
+        el("div", { text: profile.agent_summary || "" }),
+      ),
+      statusLine,
+    );
+
+    // Quick add user weak point
+    const wpTopic = el("input", { class: "sw-input", id: "sw-wp-topic", placeholder: "输入我自己觉得薄弱的知识点（如：Slater 强对偶条件）" });
+    const wpSev = el("select", { class: "sw-select", id: "sw-wp-sev", style: "width:auto;" },
+      el("option", { value: "high", text: "高优先" }),
+      el("option", { value: "medium", text: "中优先", selected: true }),
+      el("option", { value: "low", text: "低优先" }),
+    );
+    const wpNote = el("input", { class: "sw-input", id: "sw-wp-note", placeholder: "备注（如：做题时总是忘验证相对内点条件）" });
+    const addWpBtn = el("button", {
+      class: "sw-btn primary", type: "button", id: "sw-wp-add", text: "+ 添加薄弱点",
+      onclick: async () => {
+        const topic = wpTopic.value.trim();
+        if (!topic) return;
+        const nextList = [
+          { topic, severity: wpSev.value, source: "user", note: wpNote.value.trim(), status: "open", open_count: 1, exam_hits: 0, user_locked: true },
+          ...(profile.weak_points || []),
+        ];
+        try {
+          const res = await api(`/api/study/courses/${state.activeId}/profile`, {
+            method: "PUT",
+            body: { weak_points: nextList },
+          });
+          await refreshCourses(state.activeId, res.snapshot);
+          const st = document.getElementById("sw-profile-status");
+          if (st) { st.className = "sw-status ok"; st.textContent = "✅ 已加入个人薄弱点，后续苏格拉底对话和 Mock 小测将自动重点关注它！"; }
+        } catch (err) {
+          statusLine.className = "sw-status err";
+          statusLine.textContent = err.message;
+        }
+      },
+    });
+
+    body.append(
+      el("h3", { style: "margin:0.2rem 0 0.5rem;font-size:0.95rem;", text: "🎯 薄弱知识点（Agent 自动识别 + 我自己维护）" }),
+      el("div", { class: "sw-note-toolbar" }, wpTopic, wpSev, wpNote, addWpBtn),
+    );
+
+    const wpList = el("div", { style: "display:grid;gap:0.55rem;margin-bottom:1rem;" });
+    const weakPts = profile.weak_points || [];
+    if (!weakPts.length) {
+      wpList.append(el("p", { class: "sw-card-sub", text: "当前暂无未攻克薄弱点。你可以手动添加，或在做完 Mock 小测/记录错题后自动浮现。" }));
+    } else {
+      for (let i = 0; i < weakPts.length; i++) {
+        const w = weakPts[i];
+        const noteInput = el("input", { class: "sw-input", style: "font-size:0.82rem;padding:0.32rem 0.5rem;", value: w.note || "", placeholder: "添加个人备注或避坑口诀…" });
+        wpList.append(el("div", { class: `sw-wp-card sev-${w.severity || "medium"}` },
+          el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.4rem;" },
+            el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:0.35rem;" },
+              el("strong", { text: w.topic }),
+              el("span", { class: "sw-tag " + (w.source === "user" ? "" : "open"), text: w.source === "user" ? "✏️ 我自己添加" : "🤖 Agent 识别" }),
+              el("span", { class: "sw-tag muted", text: w.severity === "high" ? "高优先" : (w.severity === "low" ? "低优先" : "中优先") }),
+            ),
+            el("div", { style: "display:flex;gap:0.3rem;" },
+              el("button", {
+                class: "sw-btn small", type: "button", text: "保存备注",
+                onclick: async () => {
+                  const updated = weakPts.map((item, idx) => idx === i ? { ...item, note: noteInput.value.trim(), user_locked: true } : item);
+                  const res = await api(`/api/study/courses/${state.activeId}/profile`, { method: "PUT", body: { weak_points: updated } });
+                  await refreshCourses(state.activeId, res.snapshot);
+                },
+              }),
+              el("button", {
+                class: "sw-btn small ghost", type: "button", text: "标为已掌握",
+                onclick: async () => {
+                  const remaining = weakPts.filter((_, idx) => idx !== i);
+                  const mastered = Array.from(new Set([...(profile.mastered_points || []), w.topic]));
+                  const res = await api(`/api/study/courses/${state.activeId}/profile`, {
+                    method: "PUT",
+                    body: { weak_points: remaining, mastered_points: mastered },
+                  });
+                  await refreshCourses(state.activeId, res.snapshot);
+                },
+              }),
+              el("button", {
+                class: "sw-btn danger", type: "button", text: T("del"),
+                onclick: async () => {
+                  const remaining = weakPts.filter((_, idx) => idx !== i);
+                  const res = await api(`/api/study/courses/${state.activeId}/profile`, { method: "PUT", body: { weak_points: remaining } });
+                  await refreshCourses(state.activeId, res.snapshot);
+                },
+              }),
+            ),
+          ),
+          noteInput,
+        ));
+      }
+    }
+    body.append(wpList);
+
+    if (profile.mastered_points && profile.mastered_points.length) {
+      const mWrap = el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:0.35rem;margin-bottom:1rem;" },
+        el("span", { style: "font-size:0.82rem;font-weight:600;color:var(--ink-muted);", text: "🟢 已掌握知识点：" }),
+      );
+      for (const mp of profile.mastered_points) mWrap.append(el("span", { class: "sw-tag mastered", text: mp }));
+      body.append(mWrap);
+    }
+
+    // Personal Markdown Document (free editable!)
+    const docHead = el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin:0.8rem 0 0.5rem;" },
+      el("h3", { style: "margin:0;font-size:0.95rem;", text: "📄 我的个人学习文档（随时自由编辑，AI 对话 / Mock / 笔记实时读取）" }),
+      el("button", {
+        class: "sw-btn small", type: "button", id: "sw-profile-toggle-edit",
+        text: state.editingProfileDoc ? "预览效果" : "✏️ 编辑个人文档",
+        onclick: () => { state.editingProfileDoc = !state.editingProfileDoc; renderWorkbench(); },
+      }),
+    );
+    body.append(docHead);
+
+    if (state.editingProfileDoc) {
+      const ta = el("textarea", { class: "sw-textarea", id: "sw-profile-doc-editor", rows: "12", style: "font-family:var(--mono);font-size:0.84rem;" });
+      ta.value = profile.personal_doc || "";
+      body.append(
+        ta,
+        el("div", { style: "display:flex;justify-content:flex-end;margin-top:0.55rem;" },
+          el("button", {
+            class: "sw-btn primary", type: "button", id: "sw-profile-doc-save", text: "💾 保存个人文档",
+            onclick: async () => {
+              const res = await api(`/api/study/courses/${state.activeId}/profile`, {
+                method: "PUT",
+                body: { personal_doc: ta.value },
+              });
+              state.editingProfileDoc = false;
+              await refreshCourses(state.activeId, res.snapshot);
+              const st = document.getElementById("sw-profile-status");
+              if (st) { st.className = "sw-status ok"; st.textContent = "✅ 个人学习文档已保存并同步到 Agent 上下文！"; }
+            },
+          }),
+        ),
+      );
+    } else {
+      body.append(el("div", { class: "sw-note-view", id: "sw-profile-doc-preview" }, renderMarkdown(profile.personal_doc || "")));
+    }
+
+    return body;
+  }
+
+  // =========================================================================
+  // Tab: Multi-Party Handwritten Notes Cross-Check -> Clean LaTeX
+  // =========================================================================
+
+  function buildHandwritingTab() {
+    const body = el("div", { class: "sw-card-body" });
+    const statusLine = el("p", { class: "sw-status", id: "sw-hw-status" });
+    const visionChoices = getModelChoices().filter(c => c.supports_vision);
+
+    const fileIn = el("input", {
+      type: "file", id: "sw-hw-file",
+      accept: ".pdf,.png,.jpg,.jpeg,.webp",
+      style: "display:none",
+      onchange: (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) { state.hwFile = f; renderWorkbench(); }
+      },
+    });
+    const dropBox = el("div", {
+      class: "sw-dropzone",
+      id: "sw-hw-dropzone",
+      onclick: () => fileIn.click(),
+      ondragover: (e) => { e.preventDefault(); dropBox.classList.add("dragging"); },
+      ondragleave: () => dropBox.classList.remove("dragging"),
+      ondrop: (e) => {
+        e.preventDefault();
+        dropBox.classList.remove("dragging");
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) { state.hwFile = f; renderWorkbench(); }
+      },
+    },
+      el("strong", { text: state.hwFile ? `✅ 已选择：${state.hwFile.name} (${(state.hwFile.size / 1024 / 1024).toFixed(2)} MB)` : "✍️ 拖入老师手写笔记 PDF 或课堂黑板照片 (.pdf / .png / .jpg / .webp)" }),
+      el("span", { text: "系统会自动调用多模态视觉模型（支持双模型如 Gemini + GPT 交叉识图）+ 对照课程已上传教材/讲义符号，校对并转为可编译 LaTeX" }),
+    );
+
+    const pagesIn = el("input", { class: "sw-input", id: "sw-hw-pages", style: "width:110px;", value: "1-2", placeholder: "页码如 1-2" });
+    const priSel = el("select", { class: "sw-select", id: "sw-hw-primary", style: "width:auto;" });
+    const secSel = el("select", { class: "sw-select", id: "sw-hw-secondary", style: "width:auto;" },
+      el("option", { value: "", text: "自动选第二个视觉模型交叉对比" }),
+    );
+    const activeChoice = currentModelChoice();
+    for (const c of visionChoices) {
+      priSel.append(el("option", { value: c.key, text: `主识图：${c.label}`, selected: activeChoice && activeChoice.key === c.key }));
+      secSel.append(el("option", { value: c.key, text: `交叉对比：${c.label}` }));
+    }
+    if (!visionChoices.length) {
+      priSel.append(el("option", { value: "", text: "离线模式（请先配置支持视觉的 API）" }));
+    }
+    // Pre-pick a distinct second provider if available (e.g. Gemini + OpenAI!)
+    if (visionChoices.length >= 2) {
+      const priProv = (activeChoice && activeChoice.provider_id) || visionChoices[0].provider_id;
+      const other = visionChoices.find(c => c.provider_id !== priProv);
+      if (other) secSel.value = other.key;
+    }
+
+    const saveCb = el("input", { type: "checkbox", id: "sw-hw-save-mat", checked: true });
+    const runBtn = el("button", {
+      class: "sw-btn primary", type: "button", id: "sw-hw-run",
+      disabled: state.busyHw || !state.hwFile,
+      text: state.busyHw ? "正在多方识图比对并生成 LaTeX…" : "✨ 多方交叉比对并转为 LaTeX",
+      onclick: async () => {
+        if (!state.hwFile || state.busyHw) return;
+        if (state.hwFile.size > state.maxUploadMb * 1024 * 1024) {
+          statusLine.className = "sw-status err";
+          statusLine.textContent = `文件超过 ${state.maxUploadMb} MB 限制`;
+          return;
+        }
+        state.busyHw = true;
+        renderWorkbench();
+        try {
+          const buf = await state.hwFile.arrayBuffer();
+          const b64 = arrayBufferToBase64(buf);
+          const priChoice = visionChoices.find(c => c.key === priSel.value) || currentModelChoice();
+          const secChoice = visionChoices.find(c => c.key === secSel.value) || null;
+          const headers = priChoice ? llmHeadersForChoice(priChoice) : llmHeaders();
+          const bodyPayload = {
+            filename: state.hwFile.name,
+            content_base64: b64,
+            pages: pagesIn.value.trim() || "1-2",
+            save_to_materials: Boolean(saveCb.checked),
+            ui_language: state.lang,
+            ...(priChoice && priChoice.source === "server" ? { provider_id: priChoice.provider_id, model: priChoice.model } : (priChoice ? { model: priChoice.model } : {})),
+            ...(secChoice && secChoice.source === "server" ? { secondary_provider_id: secChoice.provider_id, secondary_model: secChoice.model } : {}),
+          };
+          const res = await api(`/api/study/courses/${state.activeId}/handwriting/to-latex`, {
+            headers,
+            body: bodyPayload,
+          });
+          state.busyHw = false;
+          state.hwResult = res;
+          await refreshCourses(state.activeId, res.snapshot);
+        } catch (err) {
+          state.busyHw = false;
+          renderWorkbench();
+          const st = document.getElementById("sw-hw-status");
+          if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+        }
+      },
+    });
+
+    body.append(
+      fileIn, dropBox,
+      el("div", { class: "sw-note-toolbar", style: "margin-top:0.7rem;" },
+        el("span", { style: "font-size:0.82rem;color:var(--ink-muted);", text: "页码范围(最多5页):" }),
+        pagesIn, priSel, secSel,
+      ),
+      el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.6rem;" },
+        el("label", { class: "sw-split-toggle", style: "margin:0;" }, saveCb, el("span", { text: "校对完成后自动存入「课程资料库」（后续对话与笔记直接可用）" })),
+        runBtn,
+      ),
+      statusLine,
+    );
+
+    if (state.hwResult) {
+      const r = state.hwResult;
+      const partyBar = el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;margin:0.65rem 0;" },
+        el("span", { class: "sw-tag mastered", text: `✓ ${r.reconciled_by}` }),
+        el("span", { class: "sw-tag muted", text: `处理页码：p.${(r.pages_processed || []).join(",")} · ${(r.latency_ms / 1000).toFixed(1)}s` }),
+      );
+      for (const ref of (r.course_references || []).slice(0, 3)) {
+        partyBar.append(el("span", { class: "sw-tag", text: `📚 对照：${ref}` }));
+      }
+      if (r.saved_material_id) {
+        partyBar.append(el("span", { class: "sw-tag mastered", text: "📥 已自动存入课程资料库" }));
+      }
+
+      const outWrap = el("div", { id: "sw-hw-output", style: "margin-top:0.7rem;" }, partyBar);
+      if (r.comparison_notes && r.comparison_notes.length) {
+        const diffUl = el("ul", { class: "sw-diff-list" });
+        for (const note of r.comparison_notes) diffUl.append(el("li", {}, renderInline(note)));
+        outWrap.append(
+          el("h3", { style: "margin:0.5rem 0 0.25rem;font-size:0.92rem;", text: "🔍 多方交叉比对与公式修正清单" }),
+          diffUl,
+        );
+      }
+      if (r.readable_summary) {
+        outWrap.append(
+          el("h3", { style: "margin:0.6rem 0 0.3rem;font-size:0.92rem;", text: "📖 识别核心定理与公式摘要" }),
+          el("div", { class: "sw-note-view", style: "min-height:auto;padding:0.8rem 1rem;" }, renderMarkdown(r.readable_summary)),
+        );
+      }
+      outWrap.append(
+        el("div", { style: "display:flex;align-items:center;justify-content:space-between;margin-top:0.75rem;" },
+          el("h3", { style: "margin:0;font-size:0.92rem;", text: "📄 可编译 LaTeX 源码 (.tex)" }),
+          el("div", { style: "display:flex;gap:0.35rem;" },
+            el("button", {
+              class: "sw-btn small", type: "button", text: "复制 LaTeX",
+              onclick: async () => {
+                try {
+                  await navigator.clipboard.writeText(r.latex || "");
+                  const st = document.getElementById("sw-hw-status");
+                  if (st) { st.className = "sw-status ok"; st.textContent = "已复制 LaTeX 源码"; }
+                } catch { /* ignore */ }
+              },
+            }),
+            el("button", {
+              class: "sw-btn small primary", type: "button", text: "下载 .tex",
+              onclick: () => {
+                const blob = new Blob([r.latex || ""], { type: "application/x-tex;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = el("a", { href: url, download: `${(r.filename || "notes").replace(/\.[^.]+$/, "")}.tex` });
+                a.click();
+                URL.revokeObjectURL(url);
+              },
+            }),
+          ),
+        ),
+        el("pre", { class: "sw-latex-code", id: "sw-hw-latex-pre", text: r.latex || "" }),
+      );
+      body.append(outWrap);
+    }
+
+    return body;
+  }
+
   function buildMainWorkspace() {
     const snap = state.snapshot;
     const summary = snap.summary;
@@ -1487,6 +2296,9 @@
     const tabs = el("div", { class: "sw-tabs", role: "tablist" });
     for (const [id, icon, labelKey, count] of [
       ["chat", "💬", "tabChat", summary.questions_count],
+      ["quiz", "🧪", "tabQuiz", summary.quizzes_count || 0],
+      ["profile", "👤", "tabProfile", summary.weak_points_count || 0],
+      ["handwriting", "✍️", "tabHandwriting", null],
       ["records", "📝", "tabRecords", summary.mistakes_open],
       ["notes", "✨", "tabNotes", summary.notes_count],
     ]) {
@@ -1497,11 +2309,14 @@
         class: "sw-tab" + (state.activeTab === id ? " active" : ""),
         "aria-selected": state.activeTab === id ? "true" : "false",
         onclick: () => { state.activeTab = id; renderWorkbench(); },
-      }, icon + " " + T(labelKey), el("span", { class: "sw-tab-count", text: String(count) })));
+      }, icon + " " + T(labelKey), count !== null ? el("span", { class: "sw-tab-count", text: String(count) }) : null));
     }
     card.append(tabs);
 
     if (state.activeTab === "chat") card.append(buildChatTab());
+    else if (state.activeTab === "quiz") card.append(buildQuizTab());
+    else if (state.activeTab === "profile") card.append(buildProfileTab());
+    else if (state.activeTab === "handwriting") card.append(buildHandwritingTab());
     else if (state.activeTab === "records") card.append(buildRecordsTab());
     else card.append(buildNotesTab());
 
@@ -1551,8 +2366,15 @@
     applyViewMode();
     renderModeBar();
     try {
-      const st = await api("/api/agent/status");
+      const [st, prov] = await Promise.all([
+        api("/api/agent/status").catch(() => null),
+        api("/api/study/providers").catch(() => null),
+      ]);
       if (st && st.configured && st.model) state.serverModel = st.model;
+      if (prov && Array.isArray(prov.providers)) {
+        state.providers = prov.providers;
+        if (prov.max_upload_mb) state.maxUploadMb = prov.max_upload_mb;
+      }
     } catch { /* ignore */ }
     try {
       await refreshCourses();

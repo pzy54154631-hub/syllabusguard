@@ -13,14 +13,14 @@ import zipfile
 
 from .llm_client import ProviderError
 
-MAX_MATERIAL_BYTES = 12 * 1024 * 1024
-MAX_MATERIAL_CHARS = 180_000
-MAX_PDF_PAGES = 120
-MAX_PPTX_ENTRIES = 600
-MAX_PPTX_UNCOMPRESSED = 32 * 1024 * 1024
-MAX_ZIP_FILES = 40
-MAX_ZIP_UNCOMPRESSED = 64 * 1024 * 1024
-MAX_SPLIT_PARTS = 10
+MAX_MATERIAL_BYTES = 50 * 1024 * 1024
+MAX_MATERIAL_CHARS = 450_000
+MAX_PDF_PAGES = 300
+MAX_PPTX_ENTRIES = 800
+MAX_PPTX_UNCOMPRESSED = 64 * 1024 * 1024
+MAX_ZIP_FILES = 60
+MAX_ZIP_UNCOMPRESSED = 150 * 1024 * 1024
+MAX_SPLIT_PARTS = 12
 
 MATERIAL_KINDS = ("syllabus", "textbook", "teacher_notes", "slides", "homework", "exam")
 RECORD_KINDS = ("homework", "exam", "quiz", "lab")
@@ -229,7 +229,7 @@ def extract_material_text(filename: str, raw_bytes: bytes) -> tuple[str, int]:
     if not raw_bytes:
         raise ValueError("Uploaded file is empty.")
     if len(raw_bytes) > MAX_MATERIAL_BYTES:
-        raise ValueError("File exceeds the 12 MB size limit.")
+        raise ValueError("File exceeds the 50 MB size limit.")
     lower = (filename or "").lower()
     if lower.endswith(".pptx"):
         return _extract_pptx(raw_bytes)
@@ -824,6 +824,12 @@ def run_study_chat(store, workspace_id: str, message: str, *, client=None,
     if past_questions:
         context_sections.append("=== Questions Previously Asked by This Student ===\n" + "\n".join(f"- {q[:140]}" for q in past_questions))
 
+    from . import study_advanced
+    profile = store.get_course_profile(workspace_id) or study_advanced.sync_personal_profile(store, workspace_id)
+    prof_block = study_advanced.format_profile_for_prompt(profile)
+    if prof_block:
+        context_sections.append(prof_block)
+
     prefer_zh = _has_cjk(text) or ui_language == "zh-CN"
     lang_directive = "Reply primarily in natural, clear Simplified Chinese (keeping standard English technical terms in parentheses when helpful)." if prefer_zh else "Reply in clear, concise English."
 
@@ -874,6 +880,7 @@ def run_study_chat(store, workspace_id: str, message: str, *, client=None,
         cited_sources=cited_refs, recalled_mistakes=mistake_refs,
         key_takeaway=takeaway, latency_ms=latency_ms,
     )
+    study_advanced.sync_personal_profile(store, workspace_id)
 
     return {
         "workspace_id": workspace_id,
@@ -1046,9 +1053,13 @@ def generate_smart_note(store, workspace_id: str, *, client=None, title: str | N
             "4. **苏格拉底考前自测清单（3–5 题）** (Targeted self-check questions that specifically probe the student's open mistakes and uploaded PPT/note key points — ask guiding questions rather than dumping answers).\n"
             "Keep the formatting clean, scannable, and immediately useful for exam prep."
         )
+        from . import study_advanced
+        profile = store.get_course_profile(workspace_id) or study_advanced.sync_personal_profile(store, workspace_id)
+        prof_block = study_advanced.format_profile_for_prompt(profile)
         user_payload = (
             f"Course: {course['title']}\nFocus: {focus or 'Full Course Synthesis'}\n\n"
-            f"=== UPLOADED MATERIALS ({len(materials)}) ===\n" + ("\n\n".join(mat_summary_blocks) or "(None)") + "\n\n"
+            + (f"{prof_block}\n\n" if prof_block else "")
+            + f"=== UPLOADED MATERIALS ({len(materials)}) ===\n" + ("\n\n".join(mat_summary_blocks) or "(None)") + "\n\n"
             f"=== HOMEWORK & EXAM MISTAKES ({len(records)}) ===\n" + ("\n".join(mistake_lines) or "(None)") + "\n\n"
             f"=== STUDENT Q&A HISTORY ({len(user_qs)} questions) ===\n" + ("\n".join(qa_lines) or "(None)")
         )
