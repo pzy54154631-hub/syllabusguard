@@ -43,6 +43,8 @@ from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiReq
 
 logger = logging.getLogger(__name__)
 WEB = service.resource("web")
+DOCS_DIR = Path(__file__).resolve().parents[2] / "docs"
+APP_RELEASE = "1.2.1"
 # A 5 MB file as base64 inside JSON, with room for the other fields.
 MAX_UPLOAD_BODY = 4 * (service.MAX_UPLOAD_BYTES // 3 + 1) + 64 * 1024
 UPLOAD_BODY = {"required": True, "content": {
@@ -176,6 +178,19 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
                   summary=edition_info["tagline"], lifespan=lifespan)
     app.state.sessions = store
     app.state.edition = active_edition
+
+    @app.middleware("http")
+    async def no_stale_spa_cache(request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if (
+            path in ("/", "/home", "/home/")
+            or (not path.startswith("/vendor/") and path.endswith((".html", ".js", ".css")))
+        ):
+            response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):
@@ -438,6 +453,8 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
     def study_providers():
         return {
             "edition": edition_info,
+            "app_version": APP_RELEASE,
+            "has_local_homepage": (DOCS_DIR / "index.html").is_file(),
             "providers": llm_client.list_provider_catalog(edition=active_edition),
             "max_upload_mb": study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024),
             "max_pdf_pages": study_notebook.MAX_PDF_PAGES,
@@ -1208,6 +1225,9 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             raise InvalidRequest(str(exc)) from None
         except RuntimeError as exc:
             raise ServiceError(str(exc), status=501) from None
+
+    if (DOCS_DIR / "index.html").is_file():
+        app.mount("/home", StaticFiles(directory=DOCS_DIR, html=True), name="home")
 
     if WEB.is_dir():
         app.mount("/static", StaticFiles(directory=WEB), name="static")

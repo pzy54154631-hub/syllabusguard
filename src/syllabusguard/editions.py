@@ -49,14 +49,14 @@ def edition_config(edition: str | None = None) -> dict:
             "brand_name": "学脉 · 国内高校智能学习工作台",
             "brand_short": "国内专门版",
             "brand_mark": "学",
-            "tagline": "国内直连零墙 · 教材/PPT/Word/拍照自动转 LaTeX · 艾宾浩斯错题复盘 · 期末冲刺与 A4 速背卡 PDF",
+            "tagline": "课前预习 · 学期规划与章节回顾 · 历年真题 1:1 模拟卷 · 教材/手写转 LaTeX · Obsidian/Notion 图谱生态",
             "default_ui_language": "zh-CN",
             "hide_legacy_policy_ui": True,
             "provider_order": list(CN_PROVIDER_ORDER),
             "domestic_highlights": [
                 "直连 DeepSeek-R1/V3、通义千问、智谱免费 GLM-4-Flash / GLM-4V-Flash、豆包火山方舟、Kimi、硅基流动与本机 Ollama，无需代理",
-                "支持微信/超星/雨课堂常见 Word(.docx) + PPT + 扫描版书签 PDF + 拍题照片（先转 LaTeX 再问 DeepSeek）",
-                "内置艾宾浩斯到期错题提醒、期末倒计时冲刺计划、以及一键本地 xelatex 编译可打印 A4 复习/错题 PDF",
+                "全学期学习操作系统：10 分钟课前预习（教材页码锚点+扫描原页）→ 课纲自动排周规划(.ics) → 章节总结与费曼自检 → 历年真题 1:1 仿真模拟卷 + A4 PDF",
+                "无缝对接外部工具：一键导出 Obsidian Vault+Canvas 白板 / Notion 语雀 CSV / Anki MathJax / Overleaf 云端编译，内置番茄专注热力图",
             ],
             "sample_presets": [
                 {"id": "math_analysis", "label": "📐 数学分析 / 高数（大一核心）"},

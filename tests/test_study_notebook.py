@@ -1079,8 +1079,20 @@ def test_workbench_static_assets_and_js_syntax():
         ):
             r = client.get(path)
             assert r.status_code == 200, path
-        html = client.get("/").text
-        assert "study_workbench.js" in html and "vendor/katex/katex.min.js" in html and "vendor/katex/katex.min.css" in html
+            if not path.startswith("/vendor/"):
+                assert "no-cache" in r.headers.get("cache-control", ""), path
+        index_res = client.get("/")
+        assert index_res.status_code == 200
+        assert "no-cache" in index_res.headers.get("cache-control", "")
+        html = index_res.text
+        assert "study_workbench.js?v=" in html and "study_workbench.css?v=" in html
+        assert "vendor/katex/katex.min.js" in html and "vendor/katex/katex.min.css" in html
+        prov = client.get("/api/study/providers").json()
+        assert prov.get("app_version")
+        if (ROOT / "docs" / "index.html").is_file():
+            home_res = client.get("/home/")
+            assert home_res.status_code == 200 and "SyllabusGuard" in home_res.text
+            assert "no-cache" in home_res.headers.get("cache-control", "")
     node = shutil.which("node")
     if node:
         res = subprocess.run([node, "--check", str(ROOT / "web/study_workbench.js")],

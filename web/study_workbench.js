@@ -14,6 +14,8 @@
   const UI_KEY = "syllabusguard.ui_language";
   const VIEW_KEY = "syllabusguard.view_mode";
   const ACTIVE_COURSE_KEY = "syllabusguard.active_course_id";
+  const ACTIVE_TAB_KEY = "syllabusguard.active_tab";
+  const VALID_TABS = new Set(["preview", "planner", "chat", "handwriting", "records", "quiz", "notes", "ecosystem", "profile"]);
 
   const TEXT = {
     "zh-CN": {
@@ -335,6 +337,8 @@
     busyQuiz: false,
     busyHw: false,
     edition: null, // { id: "cn"|"global", brand_name, brand_short, brand_mark, tagline, hide_legacy_policy_ui, sample_presets }
+    appVersion: "1.2.1",
+    hasLocalHomepage: false,
     providers: [],
     localLatex: null,
     customVault: {}, // provider_id -> { base_url, model, api_key }
@@ -375,6 +379,8 @@
     if (storedView === "legacy" || storedView === "study") state.viewMode = storedView;
     const storedCourse = localStorage.getItem(ACTIVE_COURSE_KEY);
     if (storedCourse) state.activeId = storedCourse;
+    const storedTab = localStorage.getItem(ACTIVE_TAB_KEY);
+    if (storedTab && VALID_TABS.has(storedTab)) state.activeTab = storedTab;
   } catch { /* ignore storage restrictions */ }
 
   const T = (key) => (TEXT[state.lang] || TEXT["zh-CN"])[key] || key;
@@ -973,11 +979,27 @@
   const brandTitleEl = document.querySelector(".brand h1");
   const brandMarkEl = document.querySelector(".brand-mark");
 
-  function applyEditionBranding() {
+  function applyEditionBranding(isInitial = false) {
     const ed = state.edition;
     if (!ed) return;
+    const verPill = el("span", {
+      class: "sw-version-badge",
+      id: "sw-version-badge",
+      text: `v${state.appVersion || "1.2.1"}`,
+    });
+    const homeLink = state.hasLocalHomepage
+      ? el("a", {
+          class: "sw-home-link",
+          id: "sw-home-link",
+          href: "/home/",
+          target: "_blank",
+          rel: "noopener",
+          text: state.lang === "zh-CN" ? "🏠 项目主页" : "🏠 Homepage",
+        })
+      : null;
+
     if (ed.id === "cn") {
-      state.lang = "zh-CN";
+      if (isInitial) state.lang = "zh-CN";
       state.viewMode = "study";
       document.title = ed.brand_name;
       if (brandMarkEl) brandMarkEl.textContent = ed.brand_mark || "学";
@@ -985,13 +1007,22 @@
         brandTitleEl.replaceChildren(
           document.createTextNode("学脉 · SyllabusGuard"),
           el("span", { class: "sw-edition-badge", id: "sw-edition-badge", text: "🇨🇳 国内专门版" }),
+          verPill,
+          homeLink,
         );
       }
       if (taglineEl) taglineEl.textContent = ed.tagline;
-      const zhRadio = document.querySelector('input[name="ui-language"][value="zh-CN"]');
-      if (zhRadio) zhRadio.checked = true;
-    } else if (brandTitleEl && !document.getElementById("sw-edition-badge")) {
-      brandTitleEl.append(el("span", { class: "sw-edition-badge", id: "sw-edition-badge", text: "🌐 Global" }));
+      if (isInitial) {
+        const zhRadio = document.querySelector('input[name="ui-language"][value="zh-CN"]');
+        if (zhRadio) zhRadio.checked = true;
+      }
+    } else if (brandTitleEl) {
+      brandTitleEl.replaceChildren(
+        document.createTextNode("SyllabusGuard"),
+        el("span", { class: "sw-edition-badge", id: "sw-edition-badge", text: "🌐 Global" }),
+        verPill,
+        homeLink,
+      );
     }
   }
 
@@ -5650,7 +5681,11 @@
         id: `sw-tab-${id}`,
         class: "sw-tab" + (state.activeTab === id ? " active" : ""),
         "aria-selected": state.activeTab === id ? "true" : "false",
-        onclick: () => { state.activeTab = id; renderWorkbench(); },
+        onclick: () => {
+          state.activeTab = id;
+          try { localStorage.setItem(ACTIVE_TAB_KEY, id); } catch { /* ignore */ }
+          renderWorkbench();
+        },
       }, icon + " " + T(labelKey), count !== null ? el("span", { class: "sw-tab-count", text: String(count) }) : null));
     }
     card.append(tabs);
@@ -5704,6 +5739,7 @@
   }
 
   function renderAll() {
+    applyEditionBranding(false);
     applyViewMode();
     renderModeBar();
     renderWorkbench();
@@ -5716,6 +5752,7 @@
       if (event.target && event.target.name === "ui-language") {
         state.lang = event.target.value === "zh-CN" ? "zh-CN" : "en-US";
         renderAll();
+        setTimeout(() => { applyEditionBranding(false); applyViewMode(); }, 0);
       }
     });
   }
@@ -5736,9 +5773,11 @@
       if (prov && Array.isArray(prov.providers)) {
         state.providers = prov.providers;
         if (prov.edition) state.edition = prov.edition;
+        if (prov.app_version) state.appVersion = prov.app_version;
+        state.hasLocalHomepage = Boolean(prov.has_local_homepage);
         if (prov.max_upload_mb) state.maxUploadMb = prov.max_upload_mb;
         if (prov.local_latex) state.localLatex = prov.local_latex;
-        applyEditionBranding();
+        applyEditionBranding(true);
       }
     } catch { /* ignore */ }
     try {
