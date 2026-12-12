@@ -909,7 +909,7 @@ def _format_source_ref(chunk: dict) -> dict:
         "title": chunk["title"],
         "location": chunk.get("location", ""),
         "label": label,
-        "excerpt": chunk["excerpt"][:240],
+        "excerpt": chunk["excerpt"][:680],
     }
 
 
@@ -978,8 +978,9 @@ def _extract_takeaway(reply: str, message: str) -> str:
 
 
 def run_study_chat(store, workspace_id: str, message: str, *, client=None,
-                   ui_language: str = "zh-CN", focus_record_id: str | None = None) -> dict:
-    """Run one context-aware Socratic tutoring turn backed by uploaded materials & mistake memory."""
+                   ui_language: str = "zh-CN", focus_record_id: str | None = None,
+                   strict_grounded: bool = False, coach_style: str = "socratic") -> dict:
+    """Run one context-aware Socratic / Strict-Examiner tutoring turn backed by uploaded materials & mistake memory."""
     course = store.get_workspace(workspace_id)
     if course is None:
         raise LookupError("Course workspace not found.")
@@ -1046,17 +1047,46 @@ def run_study_chat(store, workspace_id: str, message: str, *, client=None,
     if prof_block:
         context_sections.append(prof_block)
 
+    # Inject active Pre-Class Preview blind spots & circled classroom doubts so post-class tutor targets them FIRST!
+    previews = store.list_course_previews(workspace_id) if hasattr(store, "list_course_previews") else []
+    gap_lines: list[str] = []
+    for pv in previews[:3]:
+        for g in (pv.get("preview_gaps") or [])[:4]:
+            loc = f" (纸书p.{g['book_page']}/PDF p.{g['pdf_page']})" if g.get("book_page") else ""
+            gap_lines.append(f"- [预习盲区{loc}] {g['topic']} | 卡点步骤：{g['step']} | 要点：{g.get('explanation', '')[:120]}")
+        for cq in (pv.get("classroom_questions") or [])[:3]:
+            gap_lines.append(f"- [学生课前圈出的听课疑问 · {pv['topic'][:24]}] {cq}")
+    if gap_lines:
+        context_sections.append("=== Student's Pre-Class Preview Blind Spots & Circled Doubts (PRIORITY FOLLOW-UP!) ===\n" + "\n".join(gap_lines[:8]))
+
     prefer_zh = _has_cjk(text) or ui_language == "zh-CN"
-    lang_directive = "Reply primarily in natural, clear Simplified Chinese (keeping standard English technical terms in parentheses when helpful)." if prefer_zh else "Reply in clear, concise English."
+    lang_directive = "Reply primarily in natural, clear Simplified Chinese (keeping standard English technical terms in parentheses when helpful). Always wrap math expressions in $...$ or $$...$$." if prefer_zh else "Reply in clear, concise English. Always wrap math expressions in $...$ or $$...$$."
+
+    strict_directive = (
+        "\n5. STRICT GROUNDING (ANTI-HALLUCINATION MODE ON): Base EVERY definition, theorem, formula, and claim STRICTLY on the uploaded course materials above, citing [Title · Location] inline. "
+        "If the uploaded materials do NOT cover part of the question, you MUST explicitly label that part with 「⚠️ 上传资料未直接提及，以下为通用知识补充（请对照课本核实）」 before speaking. NEVER invent textbook page numbers, theorem numbers, or nonexistent citations."
+        if strict_grounded else ""
+    )
+    if coach_style == "examiner":
+        pedagogy_directive = (
+            "3. STRICT EXAMINER & RUBRIC DRILL MODE (NO FLUFF): Act as a sharp university exam grader. "
+            "Cut all filler and boilerplate praise. If the student wrote an answer/attempt, score it explicitly by **踩分点** (✅ 得分关键词 / ❌ 漏答扣分点 such as missing theorem hypotheses, quantifiers, or boundary checks). "
+            "List the exact required scoring keywords in 2-4 crisp bullets, and finish with 1 pointed exam follow-up question for active recall."
+        )
+    else:
+        pedagogy_directive = (
+            "3. TRUE SOCRATIC PEDAGOGY: Never dump a full final solution to a graded homework/exam problem outright. Instead, explain the core intuition/concept clearly in 2-4 crisp sentences or short bullets, show how to set up the reasoning, and ALWAYS finish with 1 concrete, targeted Socratic guiding question that nudges the student to take the next step themselves."
+        )
 
     system_prompt = (
-        "You are a brilliant, warm, Socratic private course tutor inside the student's personal course study notebook.\n"
+        "You are a brilliant, rigorous private course tutor inside the student's personal course study notebook.\n"
         f"{lang_directive}\n"
         "Core coaching principles:\n"
         "1. GROUNDED IN UPLOADED MATERIALS: Directly reference the student's uploaded syllabus, textbook, teacher notes, or PPT slides (citing document title & slide/page number when relevant).\n"
         "2. MISTAKE-AWARE MEMORY: Actively connect the current question to any relevant past homework or exam mistakes recorded in the student's profile. Call out recurring pitfalls gently and specifically.\n"
-        "3. TRUE SOCRATIC PEDAGOGY: Never dump a full final solution to a graded homework/exam problem outright. Instead, explain the core intuition/concept clearly in 2-4 crisp sentences or short bullets, show how to set up the reasoning, and ALWAYS finish with 1 concrete, targeted Socratic guiding question that nudges the student to take the next step themselves.\n"
-        "4. PRACTICAL & ZERO BUREAUCRACY: Never lecture the student about abstract compliance frameworks, policy lattices, or abstention rules. Focus 100% on helping them deeply understand the material and stop repeating past mistakes.\n\n"
+        f"{pedagogy_directive}\n"
+        "4. PRACTICAL & ZERO BUREAUCRACY: Never lecture the student about abstract compliance frameworks, policy lattices, or abstention rules. Focus 100% on helping them deeply understand the material, hit exam rubric points, and stop repeating past mistakes."
+        f"{strict_directive}\n\n"
         + "\n\n".join(context_sections)
     )
 
@@ -1092,6 +1122,11 @@ def run_study_chat(store, workspace_id: str, message: str, *, client=None,
 
     if not reply_text:
         reply_text = _offline_socratic_reply(text, course["title"], chunks, recalled, ui_language)
+        if strict_grounded and not chunks:
+            prefix = "⚠️ **严守资料模式提醒**：当前上传的课程资料里没有直接检索到该词条原文，建议先上传对应章节或对扫描教材按页提取 OCR。\n\n" if prefer_zh else "⚠️ **Strict Grounding Notice**: No direct passage matched in your uploaded materials yet.\n\n"
+            reply_text = prefix + reply_text
+        if coach_style == "examiner" and prefer_zh:
+            reply_text = "🎯 **严厉考官抽考模式（踩分点核查）**\n" + reply_text
 
     latency_ms = round(1000 * (monotonic() - started))
     takeaway = _extract_takeaway(reply_text, text)

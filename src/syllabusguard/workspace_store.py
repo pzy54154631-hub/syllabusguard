@@ -111,6 +111,23 @@ class WorkspaceStore:
                 created_at TEXT NOT NULL,
                 submitted_at TEXT);
             CREATE INDEX IF NOT EXISTS quizzes_by_workspace ON mock_quizzes(workspace_id, created_at);
+            CREATE TABLE IF NOT EXISTS course_previews (
+                preview_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+                material_id TEXT,
+                title TEXT NOT NULL,
+                topic TEXT NOT NULL,
+                book_page_offset INTEGER NOT NULL DEFAULT 0,
+                anchors_json TEXT NOT NULL DEFAULT '[]',
+                pack_json TEXT NOT NULL,
+                answers_json TEXT NOT NULL DEFAULT '{}',
+                questions_json TEXT NOT NULL DEFAULT '[]',
+                gaps_json TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL DEFAULT 'ready',
+                generated_by TEXT NOT NULL DEFAULT 'offline',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS previews_by_workspace ON course_previews(workspace_id, updated_at);
         """)
         # Forward-compatible migration for existing SQLite files created before PDF caching & Ebbinghaus columns.
         existing_cols = {row[1] for row in self._db.execute("PRAGMA table_info(course_materials)")}
@@ -636,6 +653,71 @@ class WorkspaceStore:
         with self.transaction() as db:
             ok = bool(db.execute("DELETE FROM mock_quizzes WHERE workspace_id=? AND quiz_id=?",
                                  (workspace_id, quiz_id)).rowcount)
+            if ok:
+                db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
+            return ok
+
+    # ------------------------------------------------- pre-class preview packs
+
+    @staticmethod
+    def _decode_preview(row):
+        d = dict(row)
+        d["anchors"] = json.loads(d.pop("anchors_json"))
+        d["pack"] = json.loads(d.pop("pack_json"))
+        d["answers"] = json.loads(d.pop("answers_json"))
+        d["classroom_questions"] = json.loads(d.pop("questions_json"))
+        d["preview_gaps"] = json.loads(d.pop("gaps_json"))
+        return d
+
+    def create_course_preview(self, workspace_id, *, material_id=None, title, topic,
+                              book_page_offset=0, anchors=None, pack=None, generated_by="offline"):
+        pid, now = uuid4().hex, _now()
+        with self.transaction() as db:
+            db.execute("""INSERT INTO course_previews
+                (preview_id,workspace_id,material_id,title,topic,book_page_offset,anchors_json,
+                 pack_json,answers_json,questions_json,gaps_json,status,generated_by,created_at,updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,'ready',?,?,?)""",
+                (pid, workspace_id, material_id, title, topic, int(book_page_offset or 0),
+                 json.dumps(list(anchors or []), ensure_ascii=False),
+                 json.dumps(pack or {}, ensure_ascii=False),
+                 "{}", "[]", "[]", generated_by, now, now))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_course_preview(pid)
+
+    def get_course_preview(self, preview_id):
+        with self.lock:
+            row = self._db.execute("SELECT * FROM course_previews WHERE preview_id=?", (preview_id,)).fetchone()
+            return self._decode_preview(row) if row else None
+
+    def list_course_previews(self, workspace_id):
+        with self.lock:
+            rows = self._db.execute("SELECT * FROM course_previews WHERE workspace_id=? ORDER BY updated_at DESC",
+                                    (workspace_id,))
+            return [self._decode_preview(row) for row in rows]
+
+    def update_course_preview(self, workspace_id, preview_id, *, answers=None, classroom_questions=None,
+                              preview_gaps=None, status=None):
+        existing = self.get_course_preview(preview_id)
+        if not existing or existing["workspace_id"] != workspace_id:
+            return None
+        now = _now()
+        new_ans = existing["answers"] if answers is None else dict(answers)
+        new_qs = existing["classroom_questions"] if classroom_questions is None else list(classroom_questions)
+        new_gaps = existing["preview_gaps"] if preview_gaps is None else list(preview_gaps)
+        new_status = status or existing["status"]
+        with self.transaction() as db:
+            db.execute("""UPDATE course_previews
+                SET answers_json=?, questions_json=?, gaps_json=?, status=?, updated_at=?
+                WHERE workspace_id=? AND preview_id=?""",
+                (json.dumps(new_ans, ensure_ascii=False), json.dumps(new_qs, ensure_ascii=False),
+                 json.dumps(new_gaps, ensure_ascii=False), new_status, now, workspace_id, preview_id))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_course_preview(preview_id)
+
+    def delete_course_preview(self, workspace_id, preview_id):
+        with self.transaction() as db:
+            ok = bool(db.execute("DELETE FROM course_previews WHERE workspace_id=? AND preview_id=?",
+                                 (workspace_id, preview_id)).rowcount)
             if ok:
                 db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
             return ok

@@ -612,11 +612,19 @@ def run_local_handwriting_to_latex(store, workspace_id: str, *, filename: str, r
         if emb_lines:
             pymupdf_used = True
 
-        rapid_lines, rapid_text = _ocr_rapidocr(png_bytes)
+        emb_chars = sum(len(x) for x in emb_lines)
+        # Skip heavy CPU image OCR on multi-page PDFs that already have clean embedded text layers;
+        # always run full OCR on scanned / handwritten / sparse pages (emb_chars < 60).
+        skip_ocr_digital = (emb_chars >= 60) and (len(images) >= 5 or emb_chars >= 180)
+        rapid_lines, rapid_text = ([], "") if skip_ocr_digital else _ocr_rapidocr(png_bytes)
         if rapid_lines:
             rapid_used = True
 
-        win_lines = _ocr_windows_native(png_bytes) if (sum(len(x) for x in emb_lines) < 220) else []
+        # Only invoke slower PowerShell Windows.Media.Ocr subprocess when embedded text is absent
+        # AND either it's a small batch (<= 4 pages) or RapidOCR had low confidence (< 0.80).
+        rapid_avg = (sum(ln["score"] for ln in rapid_lines) / len(rapid_lines)) if rapid_lines else 0.0
+        need_win_ocr = (emb_chars < 40) and (len(images) <= 4 or not rapid_lines or rapid_avg < 0.80)
+        win_lines = _ocr_windows_native(png_bytes) if need_win_ocr else []
         if win_lines:
             win_used = True
 

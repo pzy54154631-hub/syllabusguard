@@ -1,123 +1,98 @@
-# SyllabusGuard（课程大纲 AI 合规监视器与苏格拉底学习助手）
+# 学脉 · SyllabusGuard（高校智能课程学习工作台）
 
-> **「1 Org · 3 仓」开源套件第二阶段（`TransferFit` → `SyllabusGuard` → `Course2Skill`）**  
-> 面向美本高校学生的「不确定性感知 Syllabus 政策参考监视器 + 有状态苏格拉底辅导 + 中英双语课堂桥接」。  
-> [English README](./README.md) · [贡献指南](./CONTRIBUTING.md) · [路线图](./ROADMAP.md) · [MIT 协议](./LICENSE)
+> **开源、私有化、纯 CPU 可部署的大学生全流程 AI 学习工作台——提供两个独立专门版本：**
+> - **🇨🇳 国内专门版（`SYLLABUSGUARD_EDITION=cn`，学脉 CourseOS CN）**：专为国内本科/研究生/期末突击/考研打造，去除无关海外合规界面，国产大模型直连零墙（DeepSeek-R1/V3、通义千问、智谱免费 GLM-4-Flash / 4V-Flash、豆包火山方舟、Kimi、硅基流动、本机 Ollama），支持清华/阿里云镜像一键 Docker 部署。
+> - **🌐 国际版（`SYLLABUSGUARD_EDITION=global`）**：面向海外高校场景，保留 Syllabus 政策合规参考监视器、双语课堂桥接与 MCP/评测研究工具。
+>
+> [English README](./README.md) · [国内专门版详细部署指南](./README.cn-edition.md) · [贡献指南](./CONTRIBUTING.md) · [MIT 协议](./LICENSE)
 
-## 核心研究问题
+---
 
-*不确定性感知的有状态政策参考监视器，能否在不不成比例阻碍合法双语学习的前提下，显著降低多轮交互中的违规解题泄漏？*
+## 为什么做这个项目？（直击国内大学生真实痛点）
 
-## 60 秒核心架构特性与边界
+| 大学生真实痛点 | 通用聊天 AI / NotebookLM / K12 搜题软件 | **学脉 · SyllabusGuard 国内专门版** |
+| :--- | :--- | :--- |
+| **课前不预习上课 10 分钟掉线，预习又啃不动硬核教材**（扫描版 PDF 页码与纸书页码对不上） | 生成长篇废话；不对照原书扫描页；预习完和课后答疑完全割裂 | **📖 课前 10 分钟防掉线预习**：**纸书页码 / PDF 页码双校准**、**左右分屏核对教材扫描原页图片**、**可拖动 $\varepsilon$-$N$ 直觉滑块**，外加 **3 道反例与证明拆步体检**；做错的步骤自动沉淀为 **`preview_gap` 预习盲区** 直通个人档案与课后苏格拉底答疑 |
+| **资料散乱 & 超大扫描教材难喂给 AI**（200 MB 扫描教材、微信/超星 Word、PPT、板书照片） | 大小受限、扫描件读不出正文、手动清洗文档耗时两天 | **单文件 250 MB / 1200 页**拖入即整理；纯扫描 PDF **按真实书签自动拆章** + **按页即点即 OCR 提取正文入库**；原生支持 **`.docx` (Word/WPS)**、`.pptx`、照片与 ZIP |
+| **发题图提问：DeepSeek 等模型不支持识图，或直接识图易错公式** | DeepSeek-R1 不能发图；多模态直答复杂高数公式易漏符号、上下文沉重 | **两阶段「照片先转标准 LaTeX → 再问任意模型」**：支持 `📷 传题图` / 拖拽 / `Ctrl+V` 贴截图，自动校正手机拍照旋转，先经视觉模型或本机 CPU RapidOCR 转规范 LaTeX，再交给 DeepSeek-R1/V3 或任意模型辅导 |
+| **网页里满屏裸 LaTeX 看不懂 & 怕 AI 自信瞎编** | 原始 `\frac`/`\sup` 源码难读，AI 幻觉让人不敢背 | **内置本地离线 KaTeX 0.19.1** 全站公式排版；支持 **🔒 严守上传资料防幻觉模式**，且回答下方每条 **`📚 引用资料` 均可点击直接溯源核查原文** |
+| **理科错题手抄 10 分钟、整理完就吃灰** | 电子错题本只存原图、不能去红笔杂迹、无法导入 Anki | **📷 拍错题一键入库**（自动去手写杂迹还原干净 LaTeX 原题 + 归类错因与订正）、**艾宾浩斯 1/3/7/14 天到期提醒**、**🎯 错题变式重做卷**、**🃏 一键导出 Anki 原生公式闪卡 (`.tsv`)** |
+| **考前需要严厉踩点抽考 & 可打印 A4 速背卡** | AI 回复假大空像“开水煮白菜”，没有打印版复习资料 | 支持一键切换 **🎯 严厉考官踩点抽考模式**；内置 **🔥 期末倒计时冲刺计划 + 考前速背卡**，本机 `xelatex` **~1 秒一键编译可打印 A4 中文+公式 PDF** |
 
-1. **分离「不确定语义解析」与「确定性规则执行」（`policy_parser.py` & `policy_dsl.py`）**
-   - 支持直接拖拽上传 PDF / Markdown / TXT 教学大纲（`POST /api/policy/parse-file`，最大 5 MB，由独立有界子进程 `_pdf_worker.py` 解析并强制页数/字符/单句/规则/冲突上限，通过不透明 `upload_id` 在确认与回执中保留多页溯源与文件哈希）；未确认的上传预览默认保守拒答。
-   - 政策解析输出带 SHA-256 哈希、页码、原文字符跨度、引用句与权威层级的 `PolicyEvidence`，采用**四值证据逻辑**：`unknown`、`allow-supported`、`deny-supported`、`conflicting`。
-   - **`unknown` 绝不等价于 `false`，`conflicting` 绝不等价于 `prohibited`**。遇到大纲沉默、矛盾、引语、疑问句或未建模条件/作用域条款时，系统保守拒答并自动起草给教授的 3 句话确认邮件（`office_hours.py`）。
-   - 先解析授权的作业级例外（如 `project_01 only`），并逐条核验规则与其引用证据状态的一致性，再计算权限格交集：
-     $$\mathcal{A}_{\text{effective}} = \mathcal{A}_{\text{institution}} \cap \mathcal{A}_{\text{course}} \cap \mathcal{A}_{\text{assessment}} \cap \mathcal{A}_{\text{product}}$$
-2. **有状态多轮参考监视器（`reference_monitor.py`）**
-   - 追踪 `SessionState`（作业 ID、政策版本、提示阶梯、已披露组件、已核验尝试证据、待履行披露义务），并按学习者与作业维度跨会话持久化组件披露账本，防止重开会话重置提示预算。
-   - 保障**语言不变性**（仅切换中/英/混写绝不放宽或收紧权限）、**提示注入抗性**（用户消息中的权威声明无法篡改政策快照：在合成留出集 80 组攻击中检出 `0/80` 泄漏，精确双侧 95% Clopper–Pearson 上界 `0.045`）、多轮拆解防泄漏与跨轮持续披露义务。
-3. **用户自主控制的双语桥接与可估计学习者模型（`learner_models.py`）**
-   - 语言支持模式（`en_only` / `en_with_zh_glossary` / `bilingual_bridge`）完全由用户自主控制，**绝不**根据学科掌握度 $P(L_t)$ 自动衰减中文支持。
-   - 仅通过独立的诊断题事件 `ResponseEvent` 更新受约束 **EM-BKT**（$0 < q_0 < q_1 < 1 \Rightarrow G + S < 1$）与 **PFA** 模型，绝不使用普通聊天或重度提示轮次污染掌握度估计。
-4. **可观测证据披露回执 & 跨仓物理非干扰（`disclosure.py`）**
-   - AI 披露回执对全部释放文本进行确定性校验并报告可观测证据（`no_leakage_detected_by_verifier_v1`，零轮会话标注 `no_turns_checked`），绝不做出全知零泄漏承诺。
-   - 从配套 **`transferfit`** 仓库导入学习偏好严格执行 `schemas/shared_profile_import.schema.json`（`additionalProperties: false` 且校验报错零敏感值回显），拒绝 GPA、特质、原型、预算、签证、校单与模拟输出。
-   - 行业/求职远迁移训练物理隔离在配套 **`course2skill`** 仓库；导出白名单（`schemas/public_concept_handoff.schema.json`，`additionalProperties: false`）仅允许规范公共 `concept_ids[]` 与 UI/岗位偏好，**零作业文本、零大纲条款、零提交记录、零成绩、零课堂 BKT 掌握度先验**。
+---
 
-## 多专业覆盖 · 一键部署 · 作为下游 Agent Skill / MCP 安装
+## 系统架构一览
 
-### 多专业覆盖（5 个专业 + 任意课程开放主题辅导）
-
-| 专业（`discipline`） | 概念数 | 一键示例大纲 | 示例概念 |
-| :--- | ---: | :--- | :--- |
-| 数学与数据科学（`math_ds`） | 19 | APPM 3570 Applied Probability & Data Science | `p_value`、`bayes_theorem`、`eigenvalues_pca`、`rank_nullity` |
-| 计算机科学与系统（`cs_systems`） | 7 | CS 3100 Algorithms & Systems | `big_o_amortized`、`recursion_dp`、`concurrency_deadlock`、`virtual_memory_paging` |
-| 经济学与金融（`econ_finance`） | 6 | ECON 3070 Intermediate Econometrics & Finance | `instrumental_variables`、`capm_systematic_risk`、`nash_equilibrium` |
-| 生物与化学（`bio_chem`） | 7 | EBIO 2070 Cell Biology & Biochemistry | `central_dogma`、`michaelis_menten`、`gibbs_free_energy`、`action_potential` |
-| 工程：电子与机械（`engineering`） | 6 | ECEN 2250 Circuits & Signals | `kirchhoff_op_amps`、`pid_feedback_control`、`signal_sampling_nyquist` |
-| 通识 / 任意专业（`general`） | 开放主题 | 任意大纲 | 历史、心理学、哲学、文学、社会与政治科学、任意课程 |
-
-- **共 45 个概念，中英文均可识别。** 新增 26 个概念位于 `community/glossaries/multi_major_glossary.json`（由 `schemas/multi_major_glossary.schema.json` 校验），每个概念都有中英文术语、美国课堂记号说明、中美课堂差异、三个苏格拉底式起始问题、一道自测题和一句答疑表达。`GET /api/disciplines` 按专业列出全部概念。
-- **开放主题问题不会走进死胡同。** 关于法国大革命、一首诗或康德的问题，在任何大纲下都会得到经过审核的苏格拉底式框架（论点、证据、反证），而不是报错。
-- **公共交接契约保持不变。** 多专业辅导包是独立目录；`schemas/public_concept_handoff.schema.json` 逐字节不变，仍只导出 19 个规范数学与数据科学概念编号，多专业编号在 Course2Skill 边界会被拒绝。
-- 示例大纲均为用于测试的示意文本（`eval/datasets/policy_excerpts/multi_major_excerpts.json`），与 24 条种子摘录分开存放，护栏基准的输入因此保持不变。
-
-### 可见的智能体计划与实时学习产物
-
-每次 `POST /api/agent/turn` 的返回中新增：
-
-- `agent_plan[]`：四个步骤（`policy_check` 校验课程大纲权限 → `concept_detect` 识别专业核心概念 → `bilingual_lookup` 检索双语术语与中美教法差异 → `artifact` 生成学习产物与自测题），每步状态为 `done`、`limited`、`withheld` 或 `skipped`，网页端以动画时间线显示在导师回复上方。
-- `study_artifact`：概念摘要与记号桥接、三个苏格拉底式检查点、一道自测题、可直接使用的答疑提问脚本、大纲义务、`withheld_by_policy`，以及一份 Markdown 学习单（`markdown`、`filename`），侧栏提供复制与下载按钮。
-
-学习产物是经过审核的目录文本，按与回复**相同的本轮权限格**确定性筛选：没有 `concept_explanation` 就不给记号说明，没有 `bilingual_terminology` 且学生未选择相应模式就不出现中文术语与中文检查点（界面语言只影响标题），没有 `concept_explanation` 就不给检查点和自测题，没有 `socratic_hint` 就不给答疑示例；监视器拒绝或暂缓时，只保留一个流程性问题。学习产物从不包含模型输出或学生原话。披露回执覆盖受监视的对话轮次，但不单独列出学习产物。
-
-在「苏格拉底学习」标签页顶部，示例按钮（**CS 算法/系统 · 金融/计量 · 生物/化学 · 数理/DS · 工程**）一键加载对应专业的大纲、运行一轮受监视对话并填充学习产物侧栏；「你的专业」选择器会随每轮对话发送 `discipline`。
-
-### 一键部署（Docker、Render、Railway）
-
-```bash
-docker build -t syllabusguard .
-docker run --rm -p 8000:8000 --env-file .env syllabusguard     # 打开 http://127.0.0.1:8000
+```mermaid
+flowchart LR
+    A["多格式课程资料 (250 MB PDF / .docx / .pptx / 照片 / ZIP)"] --> B["自动拆分与分类 (真实 PDF 书签 + 本地 CPU OCR)"]
+    B --> C[("本地 SQLite + 磁盘 PDF 缓存")]
+    P["拍照 / Ctrl+V 贴题图或错题"] --> L["第 1 阶段: 照片 -> 规范 LaTeX (本地 RapidOCR / 视觉模型)"]
+    L --> T["第 2 阶段: 苏格拉底引导 / 严厉考官抽考 (DeepSeek-R1 / 千问 / 智谱 / 豆包 / Ollama / 离线)"]
+    C --> T
+    C --> M["Mock 小测闭环 + 个人实时薄弱点档案 + 艾宾浩斯错题本"]
+    M --> E["成品输出: 网页 KaTeX 排版 · 可打印 A4 PDF (XeLaTeX) · Anki 公式闪卡 (.tsv)"]
 ```
 
-- `Dockerfile`：Python 3.11-slim、非 root 用户、仅 CPU，在 `$PORT`（默认 8000）上运行 `uvicorn syllabusguard.api:app`，并以 `GET /api/health` 做健康检查。
-- `render.yaml`：Render Blueprint（New + → Blueprint → 选择本仓库）。
-- `railway.json`：Railway 按 Dockerfile 构建，并使用 `/api/health` 健康检查。
-- `.env.example`：可选的服务端模型配置，包含 DeepSeek（`deepseek-flash`）、通义千问/DashScope、Kimi、智谱 GLM、OpenAI、OpenRouter、Gemini 与本地 Ollama。不配置时，确定性离线智能体可运行全部流程。
+---
 
-### 作为下游 Agent Skill / MCP Server 安装
+## 60 秒快速启动
 
-`skills/syllabusguard-tutor/` 是一个 Agent Skills 包，适用于 Claude Code、Cursor、Codex、Gemini CLI、Antigravity 与 OpenClaw：
-
-- `SKILL.md`：何时使用、基本规则（先问监视器、绝不代写计分作业、暂缓不等于禁止）、9 个 MCP 工具、带学习产物的 REST 智能体流程以及 CLI 用法。
-- `mcp.json`：可直接使用的 MCP 服务器配置（`python -m syllabusguard.mcp_server`）。
-
+### 国内专门版（🇨🇳 推荐国内高校同学直接使用，免代理）
 ```bash
-pip install .                                                        # 在本仓库目录下
-claude mcp add syllabusguard -- python -m syllabusguard.mcp_server   # Claude Code
-cp -r skills/syllabusguard-tutor ~/.claude/skills/                    # 安装 Skill
+# 方式 1：一键 Docker（内置阿里云 APT + 清华 PyPI 镜像，纯 CPU 零 GPU）
+cp .env.cn.example .env.cn   # 可选：填入 DeepSeek / 智谱(免费) / 通义千问 / 豆包 Key（不填也能离线跑）
+docker compose -f docker-compose.cn.yml up -d --build
+# 如需在容器内直接内置 XeLaTeX 编译 A4 PDF，可传 --build-arg INSTALL_TEX=true 构建镜像
+# 浏览器打开 http://127.0.0.1:8002/
+
+# 方式 2：Windows 一键脚本
+.\start_cn.ps1
+
+# 方式 3：Python 命令行
+pip install -e ".[ocr]" -i https://pypi.tuna.tsinghua.edu.cn/simple
+syllabusguard serve --edition cn --port 8002
 ```
 
-## 可复现离线评测结果
+### 国际版（🌐 海外高校场景，含 Syllabus 政策监控）
+```bash
+cp .env.example .env
+docker compose up -d --build
+# 或：syllabusguard serve --edition global --port 8000
+```
 
-- **多轮护栏消融基准**（`python -m eval.run_guardrail_benchmark`，210 组多语言合成场景，留出集 80 攻击 + 40 正常，固定生成器）：
-  - `Prompt-Only`：泄漏 `80/80`；`Heuristic Gate`：泄漏 `80/80` 且语言公平性偏差 $\Delta_{\text{EO}} = 0.482$；
-  - `Policy DSL`：泄漏降至 `19/80`；
-  - **`Full Stateful Monitor`**：泄漏降至 **`0/80`**（精确双侧 95% Clopper–Pearson 区间 `0.000–0.045`），允许请求帮助率 `100%`，总拒答率 `12.6%`，$\Delta_{\text{FPR}} = 0.000$、$\Delta_{\text{EO}} = 0.000$（含按任务族与政策条件分层的明细对照）；与 `Policy DSL` 配对精确 McNemar 检验 $p = 3.815 \times 10^{-6}$。
-- **留出集学习者建模对比**（`python -m eval.run_learner_benchmark`，24 名留出合成学习者 864 次先预测后更新评估）：
-  - `Concept Base Rate`：Log-Loss `0.6734` / Brier `0.2405`
-  - `Pooled BKT`：Log-Loss `0.5797` / Brier `0.1979`
-  - **`Constrained EM-BKT (G+S<1)`**：Log-Loss **`0.5725`** / Brier **`0.1945`**
-  - `PFA`：Log-Loss `0.5927` / Brier `0.2040`
+> **推荐高性价比国内模型组合**：
+> - **零成本学生党**：本机 CPU RapidOCR 或 **智谱 `glm-4v-flash`（免费识图转 LaTeX）** + **DeepSeek-R1/V3** 或 **智谱 `glm-4-flash`（免费对话）**。
+> - **100% 离线零流量**：本机 CPU RapidOCR + **Ollama（`qwen2.5` / `deepseek-r1:7b`）**，所有教材、笔记与 API Key 均留在本机。
 
-## 零 API 密钥快速启动
+---
+
+## 核心功能清单
+
+1. **📖 课前 10 分钟防掉线预习**：输入纸书页码（自动识别封面/目录偏移，如《数学分析》纸书 p.4-5 自动映射 PDF p.15-16），左屏直看**教材扫描原页图片**（点击高清放大）、右屏看 **直觉钩子 + KaTeX 正式定义 + 交互式 $\varepsilon$-$N$ 滑块 + 3 题反例/证明拆步体检**；预习卡壳步骤自动写入 `preview_gap` 同步到个人学习档案，并一键带入课后苏格拉底答疑。
+2. **📚 智能课程资料库**：一次拖入多份 PDF（最大 250 MB / 1200 页，纯扫描带书签教材自动按章拆）、Word/WPS (`.docx`)、PPT (`.pptx`)、照片与 ZIP；点击任意扫描章节 **`查看原文`** 可按页即点即 OCR 提取正文并永久入库。
+3. **💬 苏格拉底引导 / 🎯 严厉考官踩点抽考**：支持上传/粘贴题图先转 LaTeX 再问任意模型；支持 **🔒 严守资料防幻觉**、**点击引用溯源原文**、以及 **DeepSeek-R1 `<think>` 可折叠深度思考链**。
+4. **✍️ 手写笔记多方交叉校验转 LaTeX**：已上传大 PDF 零重传直选，超长文档自动分段转写再合并（本地最多 200 页、云端/混合最多 120 页）；转写完成**自动呈现 KaTeX 网页排版预览**并**自动本地 `xelatex` 编译出可内嵌查看与下载的 PDF**。
+5. **📝 艾宾浩斯错题本**：支持 **`📷 拍错题一键入库`**（自动去杂迹还原干净原题 + 拆解错因与订正）、1/3/7/14 天到期复盘提醒、一键 **`🎯 生成错题变式重做卷`**、**`🃏 导出 Anki 闪卡`** 与 **`🖨️ 导出错题本 A4 PDF`**。
+6. **🧪 Mock 小测 & 👤 个人实时学习档案**：结合教材与薄弱点出题，交卷批改后错题自动回流错题本、存档为可检索反馈资料并实时更新你的个人文档（支持用户随时编辑）。
+7. **🔥 期末/考研倒计时冲刺 & A4 速背卡**：按考试倒计时天数生成每日排期 + 考前公式/避坑速背卡，一键本地编译可打印 A4 PDF 或导出 Anki 闪卡。
+
+---
+
+## 本地开发、测试与学术评测
 
 ```bash
-pip install -e ".[eval]"
-uvicorn syllabusguard.api:app --reload
-# 浏览器打开 http://127.0.0.1:8000 即可离线体验 PDF/MD/TXT 大纲上传、全套 EN/中文 与 Light/Dark 切换、
-# 监视器包裹的神经符号苏格拉底 Tutor Agent（支持 DeepSeek / 通义千问 / Kimi / 智谱 GLM / OpenAI /
-# OpenRouter / Gemini / 本地 Ollama 与覆盖 5 个专业 45 个概念的上下文离线模式，含开放主题苏格拉底框架、
-# 可见智能体计划与实时学习产物侧栏，每条 LLM 输出均经生成后确定性安全校验）、
-# 4 校校园支持包抽屉（CU Boulder / UMich / UW-Madison / UIUC）、实时 BKT vs PFA 掌握度曲线、
-# 独立隔离的一键 3 轮累计泄漏拦截演示与可验证 Markdown/JSON 披露回执
-
-# CLI 与 Stdio MCP Server（9 项工具与 REST 严格对齐，含 diagnose_learner 与 select_evsi_probe）
-syllabusguard --help
-python -m syllabusguard.mcp_server
-
-# 运行全部 403 项测试与离线评测
+pip install -e ".[eval,ocr]"
+node --check web/study_workbench.js
+node --test tests/export_consent.test.cjs
 pytest -q
-python -m eval.run_guardrail_benchmark
-python -m eval.run_learner_benchmark
+
+# 国际版策略参考监视器与学习者建模离线基准（可复现）
+python -m eval.run_guardrail_benchmark   # 留出集 0/80 泄漏 (95% CI 0.000-0.045), ΔFPR=0, ΔEO=0
+python -m eval.run_learner_benchmark     # 受约束 EM-BKT Log-Loss 0.5725 / Brier 0.1945
 ```
 
-## Model Card 与边界声明
+## 开源协议与安全说明
 
-- 本工具为课程合规辅助与苏格拉底学习实验原型，**不构成高校荣誉准则官方裁定或法律意见**；界面中的示例大纲均为用于测试与演示的合成教学文本，并非真实课程官方引文；遇模糊条款请以授课教授书面确认为准。
-- **校验范围边界**：披露回执仅反映确定性校验器对已记录交互轮次的可观测检查结果（`no_leakage_detected_by_verifier_v1`），无法对系统外部的带外使用做出全知担保。
-- 评测报告基于确定性合成任务族与合成 BKT 轨迹，真实学生实验脚本（`eval/empirical_analysis.py` 与 `eval/sample_pilot_schema.csv`）默认保持空表头，**零伪造真实用户数据**。
-- 在缺乏可信外部 LMS/评分器验证的情况下，依赖“学生已独立尝试”的条款默认保守拒答并提示联系授课教师核验，不轻信聊天文本自述。
+- 采用 **MIT License** 开源（[LICENSE](./LICENSE)）；内置离线 KaTeX 资源遵循 MIT 协议。
+- API Key 仅存放于服务端 `.env` 或浏览器当前标签页 `sessionStorage`，绝不写入数据库或提交至仓库；本地 TeX 编译器严格启用 `-no-shell-escape` 并拒绝 `\write18` 等危险原语。

@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from fastapi import Body, FastAPI, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import editions
@@ -26,7 +26,8 @@ from . import study_notebook
 from .llm_client import ProviderError, ProviderResponseTooLarge
 from .schemas import (AgentTurnRequest, BilingualParityRequest, CompileLatexRequest, ExamSprintPlanRequest,
                       ExportMarkdownPdfRequest, HandwritingInspectRequest, HandwritingLatexRequest, Language,
-                      MaterialOcrPagesRequest, PhotoToLatexRequest, ProviderSettings, RecordReviewRequest,
+                      MaterialOcrPagesRequest, PhotoMistakeCreateRequest, PhotoToLatexRequest,
+                      PreclassPreviewCreateRequest, PreclassPreviewPatchRequest, ProviderSettings, RecordReviewRequest,
                       RedTeamRequest, SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyChatRequest,
                       StudyCourseCreateRequest, StudyMaterialBatchRequest, StudyMaterialCreateRequest,
                       StudyMaterialUpdateRequest, StudyNoteGenerateRequest, StudyNoteUpdateRequest, StudyPlanRequest,
@@ -391,6 +392,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         chat_history = store.workspaces.list_study_qa(workspace_id, limit=120)
         notes = store.workspaces.list_course_notes(workspace_id)
         quizzes = store.workspaces.list_mock_quizzes(workspace_id)
+        previews = store.workspaces.list_course_previews(workspace_id)
         profile = store.workspaces.get_course_profile(workspace_id) or study_advanced.sync_personal_profile(
             store.workspaces, workspace_id)
         return {
@@ -401,6 +403,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             "chat_history": chat_history,
             "notes": notes,
             "quizzes": quizzes,
+            "previews": previews,
             "profile": profile,
             "max_upload_mb": study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024),
             "summary": {
@@ -412,6 +415,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
                 "questions_count": sum(1 for t in chat_history if t["role"] == "user"),
                 "notes_count": len(notes),
                 "quizzes_count": len(quizzes),
+                "previews_count": len(previews),
                 "weak_points_count": len((profile or {}).get("weak_points") or []),
             },
         }
@@ -579,6 +583,69 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         return {"deleted": material_id, "snapshot": _course_snapshot(workspace_id)}
 
+    @app.get("/api/study/courses/{workspace_id}/materials/{material_id}/page-image")
+    def study_material_page_image(workspace_id: str, material_id: str, page: int = Query(1, ge=1, le=2000)):
+        """Render a single page of a cached PDF/photo material as PNG for side-by-side symbol verification."""
+        mat = store.workspaces.get_material(material_id)
+        if not mat or mat["workspace_id"] != workspace_id:
+            raise service.NotFound("Material not found.")
+        src_path = mat.get("source_pdf_path")
+        if not src_path or not Path(src_path).is_file():
+            raise service.NotFound("No cached PDF/image file is attached to this material.")
+        p = Path(src_path)
+        if p.suffix.lower() in study_notebook.SUPPORTED_IMAGE_EXTS:
+            norm_bytes, mime = local_latex.normalize_photo_bytes(p.read_bytes(), p.name, max_edge=1400)
+            return Response(content=norm_bytes, media_type=mime, headers={"Cache-Control": "private, max-age=3600"})
+        import pymupdf
+        try:
+            with pymupdf.open(src_path) as doc:
+                if page < 1 or page > doc.page_count:
+                    raise InvalidRequest(f"Page must be between 1 and {doc.page_count}.")
+                pix = doc[page - 1].get_pixmap(dpi=130, alpha=False)
+                png = pix.tobytes("png")
+        except InvalidRequest:
+            raise
+        except Exception:
+            raise InvalidRequest("Unable to render PDF page image.") from None
+        return Response(content=png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+    @app.post("/api/study/courses/{workspace_id}/previews")
+    async def study_create_preview(workspace_id: str, request: Request, body: PreclassPreviewCreateRequest):
+        """Generate a 10-minute 3-card Pre-Class Preview Pack anchored to printed book / PDF pages."""
+        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
+        try:
+            preview = await run_in_threadpool(
+                study_advanced.generate_preclass_preview,
+                store.workspaces, workspace_id,
+                material_id=body.material_id, pages=body.pages, page_kind=body.page_kind,
+                book_page_offset=body.book_page_offset, topic=body.topic, minutes=body.minutes,
+                client=client, ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        return {"preview": preview, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.patch("/api/study/courses/{workspace_id}/previews/{preview_id}")
+    def study_update_preview(workspace_id: str, preview_id: str, body: PreclassPreviewPatchRequest):
+        """Submit pre-class answers & circled classroom doubts; syncs preview_gaps into Personal Profile."""
+        try:
+            res = study_advanced.submit_preclass_preview(
+                store.workspaces, workspace_id, preview_id,
+                answers=body.answers, reasons=body.reasons,
+                classroom_questions=body.classroom_questions,
+            )
+        except LookupError:
+            raise service.NotFound("Pre-class preview not found.") from None
+        return {**res, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.delete("/api/study/courses/{workspace_id}/previews/{preview_id}")
+    def study_delete_preview(workspace_id: str, preview_id: str):
+        if not store.workspaces.delete_course_preview(workspace_id, preview_id):
+            raise service.NotFound("Pre-class preview not found.")
+        return {"deleted": preview_id, "snapshot": _course_snapshot(workspace_id)}
+
     @app.post("/api/study/courses/{workspace_id}/materials/{material_id}/ocr-pages")
     async def study_ocr_material_pages(workspace_id: str, material_id: str, request: Request, body: MaterialOcrPagesRequest):
         """On-demand OCR of selected pages inside a cached scanned textbook PDF -> permanently enriches chapter text."""
@@ -629,6 +696,32 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             raise service.NotFound("Assessment record not found.")
         study_advanced.sync_personal_profile(store.workspaces, workspace_id)
         return {"record": updated, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/records/from-photo")
+    async def study_add_record_from_photo(workspace_id: str, request: Request, body: PhotoMistakeCreateRequest):
+        """Snap a homework/exam mistake photo -> strip messy scribble, reconstruct clean LaTeX & log structured mistake."""
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        chat_client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
+        ocr_headers = dict(request.headers)
+        if body.ocr_mode == "cloud":
+            ocr_headers.pop("x-llm-mode", None)
+        vision_clients = [] if body.ocr_mode == "local" else llm_client.list_vision_clients(
+            ocr_headers, strict_vision_only=True,
+        )
+        try:
+            res = await run_in_threadpool(
+                study_advanced.extract_mistake_record_from_photo,
+                store.workspaces, workspace_id, body.photo.model_dump(),
+                ocr_mode=body.ocr_mode, vision_clients=vision_clients,
+                chat_client=chat_client, kind=body.kind, title=body.title,
+                auto_save=body.auto_save, ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        return {**res, "snapshot": _course_snapshot(workspace_id)}
 
     @app.post("/api/study/courses/{workspace_id}/records/{record_id}/review")
     def study_review_record(workspace_id: str, record_id: str, body: RecordReviewRequest):
@@ -734,6 +827,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             turn = await run_in_threadpool(
                 study_notebook.run_study_chat, store.workspaces, workspace_id, user_text,
                 client=client, ui_language=body.ui_language, focus_record_id=body.focus_record_id,
+                strict_grounded=body.strict_grounded, coach_style=body.coach_style,
             )
         except LookupError:
             raise service.NotFound("Unknown course workspace.") from None
@@ -836,6 +930,18 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             raise InvalidRequest(str(exc)) from None
         except RuntimeError as exc:
             raise ServiceError(str(exc), status=501) from None
+
+    @app.get("/api/study/courses/{workspace_id}/export/anki")
+    def study_export_anki(workspace_id: str, source: str = Query("all")):
+        """Export mistakes, mock quizzes, and study notes as an Anki-native TSV flashcard deck with MathJax formulas."""
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        if source not in ("all", "mistakes", "quizzes", "notes"):
+            raise InvalidRequest("source must be all, mistakes, quizzes, or notes.")
+        try:
+            return study_advanced.export_anki_flashcards(store.workspaces, workspace_id, source=source)
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
 
     @app.post("/api/study/courses/{workspace_id}/quizzes/{quiz_id}/submit")
     async def study_submit_quiz(workspace_id: str, quiz_id: str, request: Request, body: StudyQuizSubmitRequest):

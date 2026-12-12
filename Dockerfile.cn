@@ -19,9 +19,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SYLLABUSGUARD_DB_PATH=/data/workspaces_cn.sqlite3
 
 # 切换阿里云 Debian 镜像并安装 RapidOCR ONNX + Pillow 所需最小 CPU 运行库
+# 可选：构建时加 --build-arg INSTALL_TEX=true 即在容器内自带 XeLaTeX + Noto 中文字体，支持容器内一键编译 A4 中文 PDF
+ARG INSTALL_TEX=false
 RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || true \
     && apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 libglib2.0-0 \
+    && if [ "$INSTALL_TEX" = "true" ]; then apt-get install -y --no-install-recommends texlive-xetex texlive-lang-chinese fonts-noto-cjk; fi \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build

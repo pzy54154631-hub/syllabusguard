@@ -335,12 +335,25 @@ class StudyChatRequest(Record):
     message: Annotated[str, Field(max_length=16000)] = ""
     ui_language: StudyUILanguage = "zh-CN"
     focus_record_id: Annotated[str, Field(max_length=80)] | None = None
+    strict_grounded: StrictBool = False
+    coach_style: Literal["socratic", "examiner"] = "socratic"
     provider_id: Annotated[str, Field(max_length=40)] | None = None
     model: Annotated[str, Field(max_length=160)] | None = None
     photos: Annotated[list[ChatPhotoInput], Field(max_length=3)] | None = None
     photo_ocr_mode: Literal["auto", "local", "cloud"] = "auto"
     ocr_provider_id: Annotated[str, Field(max_length=40)] | None = None
     ocr_model: Annotated[str, Field(max_length=160)] | None = None
+
+
+class PhotoMistakeCreateRequest(Record):
+    photo: ChatPhotoInput
+    ocr_mode: Literal["auto", "local", "cloud"] = "auto"
+    kind: RecordKind = "homework"
+    title: Annotated[str, Field(max_length=160)] | None = None
+    auto_save: StrictBool = True
+    ui_language: StudyUILanguage = "zh-CN"
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
 
 
 class StudyNoteGenerateRequest(Record):
@@ -444,3 +457,21 @@ class ExamSprintPlanRequest(Record):
 class ExportMarkdownPdfRequest(Record):
     title: Annotated[str, Field(min_length=1, max_length=200)]
     markdown: Annotated[str, Field(min_length=1, max_length=250_000)]
+
+
+class PreclassPreviewCreateRequest(Record):
+    material_id: Annotated[str, Field(max_length=80)] | None = None
+    pages: Annotated[str, Field(max_length=60)] = ""
+    page_kind: Literal["book", "pdf"] = "book"
+    book_page_offset: Annotated[StrictInt, Field(ge=0, le=200)] | None = None
+    topic: Annotated[str, Field(max_length=200)] | None = None
+    minutes: Annotated[StrictInt, Field(ge=5, le=45)] = 10
+    ui_language: StudyUILanguage = "zh-CN"
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
+
+
+class PreclassPreviewPatchRequest(Record):
+    answers: dict[str, Annotated[str, Field(max_length=40)]] | None = None
+    reasons: dict[str, Annotated[str, Field(max_length=600)]] | None = None
+    classroom_questions: list[Annotated[str, Field(min_length=1, max_length=300)]] | None = None

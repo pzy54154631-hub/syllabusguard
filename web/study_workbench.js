@@ -54,6 +54,7 @@
       openCount: "待攻克",
       masteredCount: "已掌握",
       noMistakesShort: "还没有错题记录，每次 HW 或考试后顺手记一条，AI 会自动帮你盯防。",
+      tabPreview: "课前预习",
       tabChat: "苏格拉底对话",
       tabQuiz: "Mock 小测",
       tabProfile: "个人学习档案",
@@ -165,6 +166,7 @@
       openCount: "Open",
       masteredCount: "Mastered",
       noMistakesShort: "No mistakes logged yet. Record HW or exam misses so the tutor watches out for them.",
+      tabPreview: "Pre-Class Preview",
       tabChat: "Socratic Tutor",
       tabQuiz: "Mock Quiz",
       tabProfile: "My Profile",
@@ -255,6 +257,21 @@
     focusRecord: null,
     activeNoteId: null,
     editingNote: false,
+    activePreviewId: null,
+    prevMatId: "",
+    prevPageKind: "book",
+    prevPages: "",
+    prevOffset: "",
+    prevTopic: "",
+    prevAnswers: {},
+    prevReasons: {},
+    prevCheckedQs: {},
+    prevCustomQ: "",
+    prevActiveAnchorIdx: 0,
+    prevEpsVal: 0.22,
+    busyPreview: false,
+    busyPreviewSubmit: false,
+    lastPreviewResult: null,
     activeQuizId: null,
     quizAnswers: {},
     lastQuizFeedback: null,
@@ -290,6 +307,9 @@
     serverModel: null,
     busyChat: false,
     busyPhotoOcr: false,
+    busyPhotoMistake: false,
+    strictGrounded: false,
+    coachStyle: "socratic", // "socratic" | "examiner"
     chatPhotos: [], // [{ id, filename, size, dataUrl, base64 }]
     chatPhotoOcrMode: "auto", // "auto" | "local" | "cloud"
     chatDraft: "",
@@ -1536,6 +1556,16 @@
     state.lastBatchReport = null;
     state.materialFilter = "all";
     state.activeQuizId = null;
+    state.activePreviewId = null;
+    state.prevMatId = "";
+    state.prevPages = "";
+    state.prevOffset = "";
+    state.prevTopic = "";
+    state.prevAnswers = {};
+    state.prevReasons = {};
+    state.prevCheckedQs = {};
+    state.prevCustomQ = "";
+    state.lastPreviewResult = null;
     state.quizAnswers = {};
     state.lastQuizFeedback = null;
     state.hwResult = null;
@@ -2036,6 +2066,69 @@
     }
   }
 
+  function openCitationPopover(src) {
+    const dlg = el("dialog", { class: "modal", style: "max-width:min(680px,92vw);" },
+      el("div", { class: "modal-head" },
+        el("h2", { text: `📚 原文溯源核查 · ${src.label || src.title || "课程资料"}` }),
+        el("button", { class: "sw-btn small", type: "button", text: "✕", onclick: () => { dlg.close(); dlg.remove(); } }),
+      ),
+      el("p", { class: "sw-card-sub", style: "margin:0.35rem 0 0.6rem;", text: "以下为 AI 回答时实际检索到的上传资料原文片段（用于核实定义、公式与页码，防止模型幻觉）：" }),
+      el("div", { class: "sw-note-view", style: "min-height:auto;max-height:48vh;overflow:auto;padding:0.85rem 1rem;" },
+        renderMarkdown(src.excerpt || "（未缓存摘录片段，请点击下方查看整份资料原文）"),
+      ),
+      el("div", { style: "display:flex;justify-content:flex-end;gap:0.5rem;margin-top:0.75rem;" },
+        src.material_id ? el("button", {
+          class: "sw-btn primary", type: "button", text: "📖 查看整份资料原文",
+          onclick: () => { dlg.close(); dlg.remove(); openMaterialPreview(src.material_id); },
+        }) : null,
+        el("button", { class: "sw-btn", type: "button", text: "关闭", onclick: () => { dlg.close(); dlg.remove(); } }),
+      ),
+    );
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
+  async function downloadAnkiDeck(source = "all") {
+    if (!state.activeId) return;
+    try {
+      const res = await api(`/api/study/courses/${state.activeId}/export/anki?source=${encodeURIComponent(source)}`);
+      if (!res.card_count) {
+        alert("当前课程还没有可导出的错题、Mock 小测或笔记要点，先记录一条错题或生成笔记/小测即可导出 Anki 闪卡！");
+        return;
+      }
+      // UTF-8 BOM guarantees Chinese characters open cleanly in Anki Desktop & Excel/WPS!
+      const blob = new Blob(["\uFEFF" + res.tsv_content], { type: "text/tab-separated-values;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = el("a", { href: url, download: res.filename || "anki_cards.tsv" });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+      const dlg = el("dialog", { class: "modal", style: "max-width:min(720px,92vw);" },
+        el("div", { class: "modal-head" },
+          el("h2", { text: `🃏 已导出 ${res.card_count} 张 Anki 原生公式闪卡` }),
+          el("button", { class: "sw-btn small", type: "button", text: "✕", onclick: () => { dlg.close(); dlg.remove(); } }),
+        ),
+        el("p", { class: "sw-card-sub", style: "margin:0.35rem 0 0.65rem;", text: `文件 ${res.filename} 已开始下载！所有公式已自动转为 Anki 原生 MathJax（\\(...\\) / \\[...\\]），打开 Anki → 文件 → 导入 选择该 TSV 即可零乱码直接背诵。` }),
+        el("div", { style: "max-height:46vh;overflow:auto;display:grid;gap:0.5rem;" },
+          ...(res.preview_cards || []).slice(0, 6).map((c, idx) => el("div", {
+            style: "padding:0.6rem 0.8rem;border-radius:8px;border:1px solid var(--rule);background:var(--surface-sunken);font-size:0.84rem;",
+          },
+            el("div", { style: "display:flex;justify-content:space-between;gap:0.4rem;margin-bottom:0.25rem;" },
+              el("strong", { text: `卡片 #${idx + 1} · ${c.kind}` }),
+              el("span", { class: "sw-tag muted", text: c.tags }),
+            ),
+            el("div", {}, el("strong", { text: "正面：" }), renderInline(c.front)),
+            el("div", { style: "margin-top:0.25rem;color:var(--ink-muted);" }, el("strong", { text: "背面：" }), renderInline(c.back)),
+          )),
+        ),
+      );
+      document.body.append(dlg);
+      dlg.showModal();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
   function buildChatTab() {
     const snap = state.snapshot;
     const summary = snap.summary;
@@ -2073,6 +2166,34 @@
     );
     container.append(memStrip);
 
+    // Research-backed anti-hallucination toggle & Socratic vs Strict-Examiner mode switcher!
+    const stylePills = el("div", { style: "display:flex;flex-wrap:wrap;gap:0.3rem;align-items:center;" },
+      el("button", {
+        type: "button", id: "sw-style-socratic",
+        class: "sw-pill" + (state.coachStyle === "socratic" ? " active" : ""),
+        text: "💡 苏格拉底引导",
+        onclick: () => { state.coachStyle = "socratic"; renderWorkbench(); },
+      }),
+      el("button", {
+        type: "button", id: "sw-style-examiner",
+        class: "sw-pill" + (state.coachStyle === "examiner" ? " active" : ""),
+        text: "🎯 严厉考官踩点抽考",
+        title: "无废话、按期末/考研阅卷踩分点严查前提与专有名词",
+        onclick: () => { state.coachStyle = "examiner"; renderWorkbench(); },
+      }),
+    );
+    const strictCb = el("input", {
+      type: "checkbox", id: "sw-strict-grounded", checked: state.strictGrounded,
+      onchange: (e) => { state.strictGrounded = Boolean(e.target.checked); },
+    });
+    container.append(el("div", { class: "sw-chat-controls", id: "sw-chat-modebar" },
+      stylePills,
+      el("label", { class: "sw-split-toggle", style: "margin:0;", title: "开启后严格仅基于已上传资料回答，资料未提及部分强制标红提醒，防止模型幻觉" },
+        strictCb,
+        el("span", { text: "🔒 严守上传资料（防幻觉 · 点击下方引用可溯源原文）" }),
+      ),
+    ));
+
     if (state.focusRecord) {
       const r = state.focusRecord;
       container.append(el("div", {
@@ -2104,7 +2225,13 @@
           msg.append(renderMarkdown(turn.content));
           const refs = el("div", { class: "sw-msg-refs" });
           for (const src of (turn.cited_sources || [])) {
-            refs.append(el("span", { class: "sw-tag", text: `📚 ${src.label}` }));
+            refs.append(el("button", {
+              type: "button",
+              class: "sw-tag sw-cite-btn",
+              title: "点击核查上传资料原文摘录（防幻觉溯源）",
+              text: `📚 ${src.label}`,
+              onclick: () => openCitationPopover(src),
+            }));
           }
           for (const mk of (turn.recalled_mistakes || [])) {
             refs.append(el("span", { class: "sw-tag open", text: `🧠 ${mk.label}` }));
@@ -2285,6 +2412,8 @@
         message: msg,
         ui_language: state.lang,
         focus_record_id: state.focusRecord ? state.focusRecord.record_id : undefined,
+        strict_grounded: Boolean(state.strictGrounded),
+        coach_style: state.coachStyle || "socratic",
         ...selectedModelFields(),
       };
       if (attachedPhotos.length) {
@@ -2395,17 +2524,78 @@
           }
         },
       }) : null;
+      const ankiMistakeBtn = el("button", {
+        class: "sw-btn small", type: "button", id: "sw-rec-export-anki", text: "🃏 导出 Anki 闪卡",
+        onclick: () => downloadAnkiDeck("mistakes"),
+      });
       body.append(
         el("div", { class: "sw-due-banner", id: "sw-ebbinghaus-banner" },
           el("span", {},
             el("strong", { text: `🔔 艾宾浩斯记忆曲线：今日到期复盘 ${dueRecs.length} 题` }),
             `（共 ${openRecs.length} 题未完全攻克，建议 1/3/7/14 天规律过关）`,
           ),
-          el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;" }, drillBtn, exportMistakePdfBtn),
+          el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;" }, drillBtn, ankiMistakeBtn, exportMistakePdfBtn),
         ),
         recExportSlot,
       );
     }
+
+    // One-click Photo -> Clean Mistake Capture (去手写杂迹 + 还原干净 LaTeX 原题 + 自动拆解错因与订正!)
+    const photoMistakeStatus = el("p", { class: "sw-status", id: "sw-photo-mistake-status" });
+    const photoMistakeInput = el("input", {
+      type: "file", id: "sw-rec-photo-input", accept: "image/*", style: "display:none",
+      onchange: async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file || state.busyPhotoMistake) return;
+        photoMistakeInput.value = "";
+        state.busyPhotoMistake = true;
+        renderWorkbench();
+        const st = document.getElementById("sw-photo-mistake-status");
+        if (st) { st.className = "sw-status"; st.textContent = "📷 正在识别错题照片 → 去手写杂迹还原干净 LaTeX 原题 → 自动归类错因并入库…"; }
+        try {
+          const buf = await file.arrayBuffer();
+          const b64 = arrayBufferToBase64(buf);
+          const res = await api(`/api/study/courses/${state.activeId}/records/from-photo`, {
+            body: {
+              photo: { filename: file.name, content_base64: b64 },
+              ocr_mode: "auto",
+              kind: "homework",
+              auto_save: true,
+              ui_language: state.lang,
+              ...selectedModelFields(),
+            },
+          });
+          state.busyPhotoMistake = false;
+          await refreshCourses(state.activeId, res.snapshot);
+          const st2 = document.getElementById("sw-photo-mistake-status");
+          if (st2) {
+            st2.className = "sw-status ok";
+            st2.textContent = `✅ 拍错题入库成功！（引擎：${res.photo_transcription.engine} · ${(res.latency_ms / 1000).toFixed(1)}s）已自动还原干净原题 LaTeX、定位知识点「${res.draft.topic}」并排入艾宾浩斯复盘计划！`;
+          }
+        } catch (err) {
+          state.busyPhotoMistake = false;
+          renderWorkbench();
+          const st2 = document.getElementById("sw-photo-mistake-status");
+          if (st2) { st2.className = "sw-status err"; st2.textContent = err.message; }
+        }
+      },
+    });
+    body.append(
+      photoMistakeInput,
+      el("div", { class: "sw-photo-mistake-bar", id: "sw-rec-photo-box" },
+        el("div", {},
+          el("strong", { text: "📷 拍错题一键入库（拒绝手抄 10 分钟！）" }),
+          el("div", { style: "font-size:0.78rem;color:var(--ink-muted);margin-top:0.15rem;", text: "上传作业本/雨课堂/学习通错题照片 → 自动去红笔与乱涂杂迹、还原干净 LaTeX 原题并归类错因与订正思路。" }),
+        ),
+        el("button", {
+          class: "sw-btn primary small", type: "button", id: "sw-rec-photo-btn",
+          disabled: state.busyPhotoMistake,
+          text: state.busyPhotoMistake ? "正在识别并自动录错题…" : "📷 上传错题照片一键录错题",
+          onclick: () => photoMistakeInput.click(),
+        }),
+      ),
+      photoMistakeStatus,
+    );
 
     const kindSel = el("select", { class: "sw-select", id: "sw-rec-kind" },
       el("option", { value: "homework", text: T("recKindHw") }),
@@ -2698,6 +2888,13 @@
             URL.revokeObjectURL(url);
           },
         }),
+        el("button", {
+          class: "sw-btn small",
+          type: "button",
+          id: "sw-note-export-anki",
+          text: "🃏 导出 Anki 闪卡",
+          onclick: () => downloadAnkiDeck("all"),
+        }),
         (state.localLatex && state.localLatex.tex_compiler_available) ? el("button", {
           class: "sw-btn small primary",
           type: "button",
@@ -2858,10 +3055,15 @@
       text: "🎯 专攻错题出变式卷",
       onclick: () => runQuizGen(true),
     });
+    const quizAnkiBtn = el("button", {
+      class: "sw-btn", type: "button", id: "sw-quiz-export-anki",
+      text: "🃏 导出 Anki",
+      onclick: () => downloadAnkiDeck("quizzes"),
+    });
 
     body.append(
       el("p", { class: "sw-card-sub", style: "margin-bottom:0.6rem;", text: "基于你上传的课程资料 + 个人薄弱点定向出题；交卷批改后，错题会自动记入错题档案、存档为学习反馈资料，并实时更新个人学习档案！" }),
-      el("div", { class: "sw-note-toolbar" }, focusIn, countSel, diffSel, genBtn, drillMistakesBtn),
+      el("div", { class: "sw-note-toolbar" }, focusIn, countSel, diffSel, genBtn, drillMistakesBtn, quizAnkiBtn),
       statusLine,
     );
 
@@ -3864,6 +4066,511 @@
     return body;
   }
 
+  // =========================================================================
+  // Tab: Pre-Class 10-Min Preview (Codex x Claude Code Converged Design)
+  // =========================================================================
+
+  function buildEpsilonIntuitionWidget() {
+    const details = el("details", { class: "sw-eps-card", id: "sw-eps-widget", open: true });
+    const summary = el("summary", { text: "🎛️ 拖动 ε 看 N(ε) 与上确界邻域动态变化（打破符号恐惧 · 直观理解 ∀ε>0, ∃N）" });
+    const svgNs = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNs, "svg");
+    svg.setAttribute("class", "sw-eps-svg");
+    svg.setAttribute("viewBox", "0 0 600 175");
+    const readout = el("div", { style: "font-size:0.82rem;color:var(--ink-muted);margin-top:0.35rem;" });
+
+    function draw(eps) {
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      const W = 600, H = 175, padL = 42, padR = 16, padT = 16, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      // Sequence a_n = 1 + (-1)^n / n approaching L = 1 (n = 1..28), y in [0, 2.05]
+      const yToPx = (y) => padT + plotH * (1 - y / 2.05);
+      const xToPx = (n) => padL + ((n - 1) / 27) * plotW;
+      const yL = yToPx(1.0);
+      const yTop = yToPx(Math.min(2.02, 1.0 + eps));
+      const yBot = yToPx(Math.max(0.02, 1.0 - eps));
+      const N_thresh = Math.ceil(1.0 / eps);
+
+      const mk = (tag, attrs) => {
+        const node = document.createElementNS(svgNs, tag);
+        for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+        return node;
+      };
+      // Shaded epsilon tube (L - eps, L + eps)
+      svg.append(mk("rect", { x: padL, y: yTop, width: plotW, height: Math.max(2, yBot - yTop), fill: "#2e8b57", "fill-opacity": "0.18" }));
+      // Limit line L = 1
+      svg.append(mk("line", { x1: padL, y1: yL, x2: W - padR, y2: yL, stroke: "#2e8b57", "stroke-width": "1.5", "stroke-dasharray": "5,4" }));
+      // Axes
+      svg.append(mk("line", { x1: padL, y1: padT, x2: padL, y2: H - padB, stroke: "currentColor", "stroke-opacity": "0.35" }));
+      svg.append(mk("line", { x1: padL, y1: H - padB, x2: W - padR, y2: H - padB, stroke: "currentColor", "stroke-opacity": "0.35" }));
+
+      // Threshold vertical guide x = N(eps)
+      if (N_thresh <= 28) {
+        const xN = xToPx(N_thresh);
+        svg.append(mk("line", { x1: xN, y1: padT, x2: xN, y2: H - padB, stroke: "#d97706", "stroke-width": "1.6", "stroke-dasharray": "3,3" }));
+        const lbl = mk("text", { x: Math.min(W - 62, xN + 4), y: padT + 12, fill: "#d97706", "font-size": "11", "font-weight": "700" });
+        lbl.textContent = `N = ${N_thresh}`;
+        svg.append(lbl);
+      }
+
+      // Labels for L, L+eps, L-eps
+      const tL = mk("text", { x: 6, y: yL + 4, fill: "#2e8b57", "font-size": "11", "font-weight": "700" });
+      tL.textContent = "L=1";
+      svg.append(tL);
+
+      // Plot points a_n = 1 + (-1)^n / n
+      for (let n = 1; n <= 28; n++) {
+        const val = 1.0 + (n % 2 === 0 ? 1.0 : -1.0) / n;
+        const inside = Math.abs(val - 1.0) < eps;
+        svg.append(mk("circle", {
+          cx: xToPx(n).toFixed(1),
+          cy: yToPx(val).toFixed(1),
+          r: inside ? "3.6" : "4.2",
+          fill: inside ? "#2e8b57" : "#c0392b",
+        }));
+      }
+
+      readout.replaceChildren(
+        renderInline(`当前容差 $\\varepsilon = ${eps.toFixed(2)}$：取门槛 $N(\\varepsilon) = \\lceil 1/\\varepsilon \\rceil = ${N_thresh}$，所有 $n > ${N_thresh}$ 的绿点全部落入绿色带宽 $(1-${eps.toFixed(2)},\\, 1+${eps.toFixed(2)})$ 内（红色为 $n \\le ${N_thresh}$ 的早期点）。`),
+      );
+    }
+
+    const slider = el("input", {
+      type: "range", id: "sw-eps-slider", min: "0.05", max: "0.50", step: "0.01", value: String(state.prevEpsVal),
+      style: "width:220px;vertical-align:middle;",
+      oninput: (e) => {
+        state.prevEpsVal = Number(e.target.value) || 0.22;
+        draw(state.prevEpsVal);
+      },
+    });
+    draw(state.prevEpsVal);
+
+    details.append(
+      summary,
+      el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:0.6rem;margin-top:0.45rem;font-size:0.82rem;" },
+        el("span", {}, renderInline("示例数列 $a_n = 1 + \\frac{(-1)^n}{n} \\to 1$ · 拖动容差 $\\varepsilon$：")),
+        slider,
+      ),
+      svg,
+      readout,
+    );
+    return details;
+  }
+
+  function buildPreviewTab() {
+    const snap = state.snapshot;
+    const previews = snap.previews || [];
+    const materials = snap.materials || [];
+    const body = el("div", { class: "sw-card-body" });
+    const statusLine = el("p", { class: "sw-status", id: "sw-prev-status" });
+
+    // Helper: estimate printed book page offset from Chapter 1 bookmark if present
+    const estimateOffsetForMat = (mid) => {
+      const m = materials.find(x => x.material_id === mid);
+      if (!m) return 0;
+      const ch1 = materials.find(x => /第一章|第\s*1\s*章|Chapter\s*1\b/i.test(x.title || "") && (x.page_start || 0) > 1);
+      return ch1 ? (ch1.page_start - 1) : 0;
+    };
+
+    if (!state.prevMatId && materials.length) {
+      const firstBook = materials.find(m => m.kind === "textbook" && /第一章|第\s*1\s*章|Chapter\s*1/i.test(m.title || ""))
+        || materials.find(m => m.kind === "textbook")
+        || materials[0];
+      state.prevMatId = firstBook.material_id;
+      const est = estimateOffsetForMat(state.prevMatId);
+      if (est > 0 && state.prevOffset === "") state.prevOffset = String(est);
+    }
+
+    const matSel = el("select", {
+      class: "sw-select", id: "sw-prev-mat", style: "flex:1;min-width:210px;",
+      onchange: (e) => {
+        state.prevMatId = e.target.value;
+        const est = estimateOffsetForMat(state.prevMatId);
+        if (est > 0) state.prevOffset = String(est);
+        renderWorkbench();
+      },
+    }, el("option", { value: "", text: "— 按主题自由生成（不绑定具体教材页）—" }));
+    for (const m of materials) {
+      const span = (m.page_start && m.page_end) ? ` [PDF p.${m.page_start}-${m.page_end}]` : ` (${m.page_count}p)`;
+      matSel.append(el("option", { value: m.material_id, text: `${m.title}${span}`, selected: m.material_id === state.prevMatId }));
+    }
+
+    const pageKindSel = el("select", {
+      class: "sw-select", id: "sw-prev-page-kind", style: "width:auto;",
+      onchange: (e) => { state.prevPageKind = e.target.value; },
+    },
+      el("option", { value: "book", text: "📖 纸书页码 (自动换算PDF)", selected: state.prevPageKind === "book" }),
+      el("option", { value: "pdf", text: "📄 PDF 物理页码", selected: state.prevPageKind === "pdf" }),
+    );
+    const pagesIn = el("input", {
+      class: "sw-input", id: "sw-prev-pages", style: "width:105px;",
+      value: state.prevPages, placeholder: "如 4-5",
+      oninput: (e) => { state.prevPages = e.target.value; },
+    });
+    const offsetIn = el("input", {
+      class: "sw-input", id: "sw-prev-offset", type: "number", min: "0", max: "200", style: "width:76px;",
+      value: state.prevOffset, placeholder: "0",
+      title: "PDF物理页码 - 纸书页码（如封面+目录11页则填11，纸书p.4自动对应PDF p.15）",
+      oninput: (e) => { state.prevOffset = e.target.value; },
+    });
+    const topicIn = el("input", {
+      class: "sw-input", id: "sw-prev-topic", style: "flex:1;min-width:170px;",
+      value: state.prevTopic, placeholder: "本节主题（可选，如：§2 数集·确界原理 / 数列极限）",
+      oninput: (e) => { state.prevTopic = e.target.value; },
+    });
+    const genBtn = el("button", {
+      class: "sw-btn primary", type: "button", id: "sw-prev-gen",
+      disabled: state.busyPreview,
+      text: state.busyPreview ? "正在生成 10 分钟预习卡…" : "🚀 生成 10 分钟课前预习卡",
+      onclick: async () => {
+        state.busyPreview = true;
+        state.lastPreviewResult = null;
+        renderWorkbench();
+        try {
+          const offsetNum = state.prevOffset !== "" ? Number(state.prevOffset) : undefined;
+          const res = await api(`/api/study/courses/${state.activeId}/previews`, {
+            body: {
+              material_id: state.prevMatId || undefined,
+              pages: state.prevPages.trim(),
+              page_kind: state.prevPageKind,
+              book_page_offset: Number.isFinite(offsetNum) ? offsetNum : undefined,
+              topic: state.prevTopic.trim() || undefined,
+              minutes: 10,
+              ui_language: state.lang,
+              ...selectedModelFields(),
+            },
+          });
+          state.busyPreview = false;
+          state.activePreviewId = res.preview.preview_id;
+          state.prevAnswers = {};
+          state.prevReasons = {};
+          state.prevCheckedQs = {};
+          state.prevCustomQ = "";
+          state.prevActiveAnchorIdx = 0;
+          await refreshCourses(state.activeId, res.snapshot);
+        } catch (err) {
+          state.busyPreview = false;
+          renderWorkbench();
+          const st = document.getElementById("sw-prev-status");
+          if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+        }
+      },
+    });
+
+    body.append(
+      el("div", { class: "sw-sprint-box", id: "sw-preview-controls" },
+        el("div", { style: "font-weight:700;font-size:0.9rem;" }, "📖 课前 10 分钟防掉线预习（三卡闭环：2分钟定义+原页图核验 · 5分钟反例与证明步诊断 · 3分钟带疑问进教室）"),
+        el("div", { class: "sw-note-toolbar", style: "margin:0;" }, matSel, pageKindSel, pagesIn,
+          el("span", { style: "font-size:0.78rem;color:var(--ink-muted);", text: "纸书偏移:" }), offsetIn,
+        ),
+        el("div", { class: "sw-note-toolbar", style: "margin:0;" }, topicIn, genBtn),
+      ),
+      statusLine,
+    );
+
+    if (!previews.length) {
+      body.append(el("div", { class: "sw-empty" },
+        el("h3", { text: "📖 选定明天要讲的章节页码，10 分钟搞懂直觉与防踩坑" }),
+        el("p", { text: "支持按老师报的「纸书页码」自动换算 PDF 物理页码、并排显示扫描原页核对 ∀/∃ 符号；预习答错的证明步骤会记为 preview_gap，课后苏格拉底助教优先帮你补齐！" }),
+      ));
+      return body;
+    }
+
+    if (!previews.some(p => p.preview_id === state.activePreviewId)) {
+      state.activePreviewId = previews[0].preview_id;
+    }
+    const picker = el("div", { class: "sw-note-picker" });
+    for (const pv of previews) {
+      const gapTag = (pv.preview_gaps || []).length ? ` (盲区 ${pv.preview_gaps.length})` : (pv.status === "completed" ? " ✓" : "");
+      picker.append(el("button", {
+        type: "button",
+        class: "sw-pill" + (pv.preview_id === state.activePreviewId ? " active" : ""),
+        text: pv.title + gapTag,
+        onclick: () => {
+          state.activePreviewId = pv.preview_id;
+          state.prevAnswers = { ...(pv.answers || {}) };
+          state.prevActiveAnchorIdx = 0;
+          state.lastPreviewResult = null;
+          renderWorkbench();
+        },
+      }));
+    }
+    body.append(picker);
+
+    const active = previews.find(p => p.preview_id === state.activePreviewId) || previews[0];
+    const pack = active.pack || {};
+    const anchors = active.anchors || [];
+    const curAnchor = anchors[state.prevActiveAnchorIdx] || anchors[0] || null;
+    const savedAnswers = Object.keys(state.prevAnswers).length ? state.prevAnswers : (active.answers || {});
+    const gapMap = {};
+    for (const g of (active.preview_gaps || [])) gapMap[g.check_id] = g;
+    const prevPdfSlot = el("div");
+
+    // Top metadata & export bar
+    const headRow = el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.4rem;margin-bottom:0.75rem;" },
+      el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;" },
+        el("strong", { text: active.title }),
+        el("span", { class: "sw-tag muted", text: active.generated_by }),
+        active.book_page_offset > 0 ? el("span", { class: "sw-tag", text: `📐 双页码校准：PDF = 纸书 + ${active.book_page_offset}` }) : null,
+        (active.preview_gaps || []).length
+          ? el("span", { class: "sw-tag open", text: `⚠️ 已同步 ${active.preview_gaps.length} 个课前盲区至个人档案` })
+          : (active.status === "completed" ? el("span", { class: "sw-tag mastered", text: "✓ 预习诊断全过关" }) : null),
+      ),
+      el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;" },
+        (state.localLatex && state.localLatex.tex_compiler_available) ? el("button", {
+          class: "sw-btn small", type: "button", id: "sw-prev-export-pdf", text: "🖨️ 导出预习单 A4 PDF",
+          onclick: async () => {
+            const md = [
+              `# ${active.title}`,
+              "## 1. 一分钟破冰直觉", pack.intuition || "",
+              "## 2. 核心定义与定理", pack.formal_definition || "",
+              "## 3. 逆向证明拆步脚手架", pack.proof_scaffold || "",
+              "## 4. 课前反例与证明步自测",
+              ...(pack.checks || []).map((c, i) => `- **Q${i + 1} [${c.step_label}]**：${c.prompt} → **答案 ${c.answer}**：${c.explanation}`),
+              "## 5. 带着进教室的疑问",
+              ...((active.classroom_questions || []).length ? active.classroom_questions : (pack.suggested_questions || [])).map(q => `- ${q}`),
+            ].join("\n\n");
+            const cres = await api(`/api/study/courses/${state.activeId}/export/pdf`, { body: { title: active.title, markdown: md } });
+            if (cres.ok && cres.pdf_base64) {
+              const bin = atob(cres.pdf_base64);
+              const arr = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+              const url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
+              prevPdfSlot.replaceChildren(el("div", { class: "sw-feedback-banner", style: "display:flex;justify-content:space-between;align-items:center;" },
+                el("strong", { text: `✅ 预习单 A4 PDF 已编译（${cres.compiler} · ${(cres.pdf_bytes_len / 1024).toFixed(1)} KB · ${(cres.latency_ms / 1000).toFixed(1)}s）` }),
+                el("a", { class: "sw-btn small primary", href: url, download: `${active.topic.replace(/[^\w\u4e00-\u9fff-]+/g, "_")}_预习单A4.pdf`, text: "📥 下载 A4 PDF" }),
+              ));
+            }
+          },
+        }) : null,
+        el("button", {
+          class: "sw-btn danger", type: "button", text: T("del"),
+          onclick: async () => {
+            const res = await api(`/api/study/courses/${state.activeId}/previews/${active.preview_id}`, { method: "DELETE" });
+            state.activePreviewId = null;
+            await refreshCourses(state.activeId, res.snapshot);
+          },
+        }),
+      ),
+    );
+    body.append(headRow, prevPdfSlot);
+
+    // Card ①: 2-Min Intuition + Core Definition + Symbol Scanner + Side-by-Side Original Scan Page!
+    const defLeft = el("div", {},
+      el("h3", { text: "① 2 分钟破冰直觉 & 核心定义（拒绝上课第 10 分钟掉线）" }),
+      pack.intuition ? el("div", { style: "padding:0.55rem 0.75rem;border-radius:6px;background:var(--accent-soft);margin-bottom:0.6rem;font-size:0.86rem;" },
+        el("strong", { text: "💡 直觉与历史钩子：" }), renderInline(pack.intuition),
+      ) : null,
+      pack.formal_definition ? renderMarkdown(pack.formal_definition) : null,
+    );
+    if (pack.symbols && pack.symbols.length) {
+      const symGrid = el("div", { class: "sw-sym-grid" });
+      for (const s of pack.symbols) {
+        symGrid.append(el("div", { class: "sw-sym-item" },
+          el("strong", {}, renderInline(s.symbol || "")),
+          el("span", { style: "color:var(--ink-muted);" }, renderInline(s.meaning || "")),
+        ));
+      }
+      defLeft.append(el("div", { style: "font-size:0.8rem;font-weight:700;margin-top:0.45rem;", text: "🔤 本节生疏符号扫盲：" }), symGrid);
+    }
+    if (pack.proof_scaffold) {
+      defLeft.append(
+        el("div", { style: "margin-top:0.55rem;padding:0.55rem 0.75rem;border-left:3px solid var(--good);background:var(--surface-sunken);border-radius:4px;font-size:0.85rem;" },
+          renderMarkdown(pack.proof_scaffold),
+        ),
+      );
+    }
+
+    const card1 = el("div", { class: "sw-prev-card", id: "sw-prev-card-1" });
+    if (curAnchor && curAnchor.image_url) {
+      const scanImg = el("img", {
+        class: "sw-scan-img",
+        id: "sw-prev-scan-img",
+        src: curAnchor.image_url,
+        alt: `Textbook Scan Book p.${curAnchor.book_page} / PDF p.${curAnchor.pdf_page}`,
+        title: "点击放大原页扫描图核对 ∀ / ∃ / 上下标符号",
+        onclick: () => {
+          const zDlg = el("dialog", { class: "modal", style: "max-width:min(920px,95vw);" },
+            el("div", { class: "modal-head" },
+              el("h2", { text: `🔍 教材原页高清核验 · 纸书 p.${curAnchor.book_page}（PDF p.${curAnchor.pdf_page}）` }),
+              el("button", { class: "sw-btn small", type: "button", text: "✕", onclick: () => { zDlg.close(); zDlg.remove(); } }),
+            ),
+            el("img", { src: curAnchor.image_url, style: "width:100%;max-height:76vh;object-fit:contain;background:#fff;border-radius:6px;" }),
+          );
+          document.body.append(zDlg);
+          zDlg.showModal();
+        },
+      });
+      const anchorBtns = el("div", { style: "display:flex;flex-wrap:wrap;justify-content:center;gap:0.25rem;margin-bottom:0.4rem;" },
+        ...anchors.map((a, idx) => el("button", {
+          type: "button",
+          class: "sw-pill" + (idx === state.prevActiveAnchorIdx ? " active" : ""),
+          text: `纸书p.${a.book_page} / PDF p.${a.pdf_page}`,
+          onclick: () => { state.prevActiveAnchorIdx = idx; renderWorkbench(); },
+        })),
+      );
+      const scanRight = el("div", { class: "sw-scan-box" },
+        el("div", { style: "font-size:0.78rem;font-weight:700;margin-bottom:0.35rem;", text: "📄 扫描原页实景核验（点击放大核对 ∀/∃）" }),
+        anchorBtns,
+        scanImg,
+      );
+      card1.append(el("div", { class: "sw-prev-split" }, defLeft, scanRight));
+    } else {
+      card1.append(defLeft);
+    }
+    body.append(card1);
+
+    // Interactive ε-N / Supremum visual slider for Math Analysis topics!
+    if (pack.show_epsilon_widget) {
+      body.append(buildEpsilonIntuitionWidget());
+    }
+
+    // Card ②: 5-Min Interactive Counterexample & Proof-Step Diagnosis -> preview_gap Closed Loop!
+    const card2 = el("div", { class: "sw-prev-card", id: "sw-prev-card-2" },
+      el("h3", { text: "② 5 分钟反例辨析 & 证明拆步微诊断（答错自动记为 preview_gap 注入课后辅导）" }),
+    );
+    const kindTagMap = { counterexample: "💣 反例辨析", proof_step: "🪜 证明步诊断", prerequisite: "🧭 前置体检" };
+    for (let i = 0; i < (pack.checks || []).length; i++) {
+      const ch = pack.checks[i];
+      const isDone = active.status === "completed";
+      const curChoice = savedAnswers[ch.id] || "";
+      const isMiss = isDone && Boolean(gapMap[ch.id]);
+      const isHit = isDone && !isMiss && Boolean(curChoice);
+      const qBox = el("div", { class: "sw-quiz-q" + (isHit ? " correct" : (isMiss ? " wrong" : "")) },
+        el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.35rem;margin-bottom:0.35rem;" },
+          el("div", { style: "display:flex;flex-wrap:wrap;gap:0.3rem;align-items:center;" },
+            el("span", { class: "sw-tag", text: kindTagMap[ch.kind] || "诊断题" }),
+            el("strong", { text: ch.step_label || `第 ${i + 1} 题` }),
+            ch.book_page ? el("span", { class: "sw-tag muted", text: `锚点：纸书p.${ch.book_page}/PDF p.${ch.pdf_page}` }) : null,
+          ),
+          isDone ? el("span", { class: "sw-tag " + (isHit ? "mastered" : "open"), text: isHit ? "✓ 已过关" : "⚠️ 已记入预习盲区" }) : null,
+        ),
+        renderMarkdown(ch.prompt),
+      );
+      const optsWrap = el("div", { class: "sw-quiz-opts" });
+      for (const opt of (ch.options || [])) {
+        const m = opt.match(/^\s*([A-D])/i);
+        const val = m ? m[1].toUpperCase() : opt;
+        optsWrap.append(el("label", { class: "sw-quiz-opt" },
+          el("input", {
+            type: "radio",
+            name: `prev_${active.preview_id}_${ch.id}`,
+            value: val,
+            checked: curChoice.toUpperCase() === val,
+            onchange: () => { state.prevAnswers[ch.id] = val; },
+          }),
+          el("span", {}, renderInline(opt)),
+        ));
+      }
+      qBox.append(optsWrap);
+      if (isDone) {
+        qBox.append(el("div", { style: "margin-top:0.5rem;padding-top:0.45rem;border-top:1px dashed var(--rule);font-size:0.84rem;" },
+          el("strong", { text: `解析（正确答案 ${ch.answer}）：` }),
+          renderInline(ch.explanation || ""),
+        ));
+      }
+      card2.append(qBox);
+    }
+
+    // Card ③: 3-Min Circled Classroom Doubts + 1-Click Handoff to Post-Class Socratic Tutor!
+    const suggested = pack.suggested_questions || [];
+    const existingQs = active.classroom_questions || [];
+    const qChecksWrap = el("div", { style: "display:grid;gap:0.35rem;margin-bottom:0.55rem;" });
+    for (const sq of suggested) {
+      const checked = state.prevCheckedQs[sq] !== undefined ? state.prevCheckedQs[sq] : existingQs.includes(sq);
+      qChecksWrap.append(el("label", { class: "sw-quiz-opt", style: "padding:0.4rem 0.65rem;" },
+        el("input", {
+          type: "checkbox", checked,
+          onchange: (e) => { state.prevCheckedQs[sq] = Boolean(e.target.checked); },
+        }),
+        el("span", {}, renderInline(sq)),
+      ));
+    }
+    const customQIn = el("input", {
+      class: "sw-input", id: "sw-prev-custom-q",
+      value: state.prevCustomQ,
+      placeholder: "再圈一个你上课想听老师重点讲的疑问（可选）…",
+      oninput: (e) => { state.prevCustomQ = e.target.value; },
+    });
+
+    const submitPreviewBtn = el("button", {
+      class: "sw-btn primary", type: "button", id: "sw-prev-submit",
+      disabled: state.busyPreviewSubmit,
+      text: state.busyPreviewSubmit ? "正在诊断并同步盲区…" : "✅ 提交预习诊断 & 同步盲区到课后辅导",
+      onclick: async () => {
+        state.busyPreviewSubmit = true;
+        renderWorkbench();
+        try {
+          const pickedQs = suggested.filter(sq => (state.prevCheckedQs[sq] !== undefined ? state.prevCheckedQs[sq] : existingQs.includes(sq)));
+          if (state.prevCustomQ.trim()) pickedQs.push(state.prevCustomQ.trim());
+          const res = await api(`/api/study/courses/${state.activeId}/previews/${active.preview_id}`, {
+            method: "PATCH",
+            body: {
+              answers: savedAnswers,
+              reasons: state.prevReasons,
+              classroom_questions: pickedQs,
+            },
+          });
+          state.busyPreviewSubmit = false;
+          state.lastPreviewResult = res;
+          await refreshCourses(state.activeId, res.snapshot);
+        } catch (err) {
+          state.busyPreviewSubmit = false;
+          renderWorkbench();
+          const st = document.getElementById("sw-prev-status");
+          if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+        }
+      },
+    });
+
+    const jumpChatBtn = el("button", {
+      class: "sw-btn", type: "button", id: "sw-prev-to-chat",
+      text: "💬 带着预习盲区与原页进入苏格拉底答疑",
+      onclick: () => {
+        const gaps = active.preview_gaps || [];
+        const qs = active.classroom_questions || [];
+        const anchorTxt = curAnchor ? `（纸书 p.${curAnchor.book_page} / PDF p.${curAnchor.pdf_page}）` : "";
+        let prompt = `我刚预习完《${active.topic}》${anchorTxt}。`;
+        if (gaps.length) {
+          prompt += `我在预习诊断的「${gaps.map(g => g.step).join("、")}」这一步卡住了，请直接针对这个证明步骤用苏格拉底方式一步步追问并带我补齐！`;
+        } else if (qs.length) {
+          prompt += `我带着这个课堂疑问来请你引导：${qs[0]}`;
+        } else {
+          prompt += `请用苏格拉底方式抽考我这节最容易踩坑的定义与反例！`;
+        }
+        state.chatDraft = prompt;
+        state.activeTab = "chat";
+        renderWorkbench();
+        const box = document.getElementById("sw-chat-input");
+        if (box) { box.value = prompt; box.focus(); }
+      },
+    });
+
+    if (state.lastPreviewResult && state.lastPreviewResult.preview && state.lastPreviewResult.preview.preview_id === active.preview_id) {
+      const lr = state.lastPreviewResult;
+      card2.append(el("div", { class: "sw-feedback-banner", id: "sw-prev-result-banner", style: "margin-top:0.55rem;" },
+        el("strong", {
+          text: lr.preview_gaps.length
+            ? `🔁 预习诊断完成（${lr.correct_count}/${lr.total_checks} 过关）！已将 ${lr.preview_gaps.length} 个薄弱步骤（${lr.preview_gaps.map(g => g.step).join("、")}）写入个人档案，课后苏格拉底助教将优先追问！`
+            : `🎉 预习诊断全部过关（${lr.correct_count}/${lr.total_checks}）！你可以带着下方疑问轻松进教室听课。`,
+        }),
+      ));
+    }
+
+    const card3 = el("div", { class: "sw-prev-card", id: "sw-prev-card-3" },
+      el("h3", { text: "③ 3 分钟圈出上课想问的疑问 → 课后无缝接入苏格拉底答疑" }),
+      qChecksWrap,
+      customQIn,
+      el("div", { style: "display:flex;flex-wrap:wrap;justify-content:space-between;gap:0.5rem;margin-top:0.75rem;" },
+        submitPreviewBtn,
+        jumpChatBtn,
+      ),
+    );
+
+    body.append(card2, card3);
+    return body;
+  }
+
   function buildMainWorkspace() {
     const snap = state.snapshot;
     const summary = snap.summary;
@@ -3871,12 +4578,13 @@
 
     const tabs = el("div", { class: "sw-tabs", role: "tablist" });
     for (const [id, icon, labelKey, count] of [
+      ["preview", "📖", "tabPreview", summary.previews_count || 0],
       ["chat", "💬", "tabChat", summary.questions_count],
-      ["quiz", "🧪", "tabQuiz", summary.quizzes_count || 0],
-      ["profile", "👤", "tabProfile", summary.weak_points_count || 0],
       ["handwriting", "✍️", "tabHandwriting", null],
       ["records", "📝", "tabRecords", summary.mistakes_open],
+      ["quiz", "🧪", "tabQuiz", summary.quizzes_count || 0],
       ["notes", "✨", "tabNotes", summary.notes_count],
+      ["profile", "👤", "tabProfile", summary.weak_points_count || 0],
     ]) {
       tabs.append(el("button", {
         type: "button",
@@ -3889,7 +4597,8 @@
     }
     card.append(tabs);
 
-    if (state.activeTab === "chat") card.append(buildChatTab());
+    if (state.activeTab === "preview") card.append(buildPreviewTab());
+    else if (state.activeTab === "chat") card.append(buildChatTab());
     else if (state.activeTab === "quiz") card.append(buildQuizTab());
     else if (state.activeTab === "profile") card.append(buildProfileTab());
     else if (state.activeTab === "handwriting") card.append(buildHandwritingTab());

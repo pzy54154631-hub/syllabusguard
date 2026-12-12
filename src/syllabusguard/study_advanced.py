@@ -66,6 +66,7 @@ def sync_personal_profile(store, workspace_id: str) -> dict | None:
     records = store.list_assessment_records(workspace_id)
     qa_turns = store.list_study_qa(workspace_id, limit=80)
     quizzes = store.list_mock_quizzes(workspace_id)
+    previews = store.list_course_previews(workspace_id)[:8]
 
     weak_stats = study_notebook.compute_weak_topics(records)
     agent_weak: list[dict] = []
@@ -111,6 +112,25 @@ def sync_personal_profile(store, workspace_id: str) -> dict | None:
                 "open_count": 1,
                 "exam_hits": 0,
                 "note": f"Mock 小测《{quiz['title']}》未完全掌握：{item.get('feedback', '')[:80]}",
+                "status": "open",
+            })
+
+    # Also capture active Pre-Class Preview gaps (preview_gaps -> Personal Profile & Post-Class Socratic Tutor loop!)
+    for prev in previews[:6]:
+        for gap in (prev.get("preview_gaps") or [])[:4]:
+            topic = (gap.get("topic") or gap.get("step") or "").strip()
+            if not topic or topic.lower() in seen_topics:
+                continue
+            seen_topics.add(topic.lower())
+            p_hint = f"纸书p.{gap['book_page']}/PDF p.{gap['pdf_page']}" if gap.get("book_page") else ""
+            agent_weak.append({
+                "id": f"pg_{prev['preview_id'][-4:]}_{gap.get('check_id') or uuid4().hex[:4]}",
+                "topic": topic,
+                "severity": "high",
+                "source": "agent",
+                "open_count": 1,
+                "exam_hits": 0,
+                "note": f"【课前预习盲区 {p_hint}】卡在「{gap.get('step') or topic}」：{(gap.get('explanation') or '')[:140]}",
                 "status": "open",
             })
 
@@ -1381,4 +1401,617 @@ def generate_exam_sprint_plan(
         "daily_hours": daily_hours,
         "due_mistakes_count": len(due_records),
         "generated_by": generated_by,
+    }
+
+
+# =========================================================================
+# 7. Snap-a-Photo Mistake Capture (去手写杂迹 + 还原干净 LaTeX 原题 + 错因入库)
+# =========================================================================
+
+def extract_mistake_record_from_photo(
+    store,
+    workspace_id: str,
+    photo: dict,
+    *,
+    ocr_mode: str = "auto",
+    vision_clients: list[tuple[str, object]] | None = None,
+    chat_client=None,
+    kind: str = "homework",
+    title: str | None = None,
+    auto_save: bool = True,
+    ui_language: str = "zh-CN",
+) -> dict:
+    """Convert a snapped homework/exam mistake photo into a clean structured mistake record (stripping scribble)."""
+    course = store.get_workspace(workspace_id)
+    if course is None:
+        raise LookupError("Course workspace not found.")
+
+    started = monotonic()
+    # Stage 1: Photo -> Clean Markdown + LaTeX (works offline on CPU or via vision+RapidOCR!)
+    trans = transcribe_chat_photos_to_latex(
+        store, workspace_id, [photo],
+        ocr_mode=ocr_mode, vision_clients=vision_clients, ui_language=ui_language,
+    )
+    raw_md = trans["latex_markdown"]
+    fname = trans["filenames"][0] if trans["filenames"] else "mistake_photo.png"
+
+    # Stage 2: Separate clean original problem (strip messy handwriting/red marks) & diagnose mistake
+    struct_client = chat_client or (vision_clients[0][1] if vision_clients else None)
+    zh = ui_language == "zh-CN" or study_notebook._has_cjk(course["title"] + raw_md)
+    draft = {
+        "kind": kind if kind in study_notebook.RECORD_KINDS else "homework",
+        "title": (title or Path(fname).stem.replace("_", " ")[:40] or "拍照错题").strip(),
+        "problem_ref": "",
+        "topic": (study_notebook.extract_topics(raw_md, title=course["title"], limit=1) or [course["title"]])[0],
+        "clean_problem_latex": raw_md[:1200],
+        "mistake_summary": raw_md[:1500],
+        "root_cause": "待复盘（拍照自动录入）" if zh else "Captured from photo (pending review)",
+        "correction_note": "请对照课本定理前提与关键步骤重新独立推演一遍。" if zh else "Re-derive step by step checking every hypothesis.",
+    }
+
+    if struct_client is not None:
+        sys_prompt = (
+            "You are a university STEM teaching assistant organizing a student's snapped mistake photo into a clean error log.\n"
+            "Tasks:\n"
+            "1. Reconstruct the CLEAN original problem statement in standard Markdown + LaTeX (`$...$` / `$$...$$`), "
+            "removing messy student scratchwork, red grading crosses, or scribbled corrections.\n"
+            "2. Identify the exact knowledge point (`topic`), summarize what went wrong or what the key trap is (`mistake_summary`), "
+            "categorize `root_cause` concisely (e.g. 概念混淆 / 漏证前提 / 计算符号错误 / 边界漏看), and provide a crisp rubric `correction_note`.\n"
+            "Return STRICT JSON ONLY:\n"
+            '{"title": "short source label", "problem_ref": "e.g. 第3题 or empty", "topic": "exact concept", '
+            '"clean_problem_latex": "clean problem in Markdown+LaTeX", '
+            '"mistake_summary": "clean problem + concise error summary", '
+            '"root_cause": "concise root cause", "correction_note": "rubric steps & pitfall takeaway"}'
+            + ("\nWrite all fields in Simplified Chinese." if zh else "")
+        )
+        try:
+            if hasattr(struct_client, "timeout") and getattr(struct_client, "timeout", 25) < 55:
+                struct_client.timeout = 55
+            reply = struct_client.chat([
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": f"Course: {course['title']}\nPhoto file: {fname}\n\nTranscribed LaTeX:\n{raw_md[:3500]}"},
+            ], max_tokens=1400)
+            parsed = _extract_json_block(reply.content)
+            if isinstance(parsed, dict):
+                if parsed.get("title") and not title:
+                    draft["title"] = str(parsed["title"]).strip()[:120]
+                if parsed.get("problem_ref"):
+                    draft["problem_ref"] = str(parsed["problem_ref"]).strip()[:80]
+                if parsed.get("topic"):
+                    draft["topic"] = str(parsed["topic"]).strip()[:140]
+                if parsed.get("clean_problem_latex"):
+                    draft["clean_problem_latex"] = str(parsed["clean_problem_latex"]).strip()[:2000]
+                if parsed.get("mistake_summary"):
+                    draft["mistake_summary"] = str(parsed["mistake_summary"]).strip()[:3500]
+                if parsed.get("root_cause"):
+                    draft["root_cause"] = str(parsed["root_cause"]).strip()[:400]
+                if parsed.get("correction_note"):
+                    draft["correction_note"] = str(parsed["correction_note"]).strip()[:3500]
+        except Exception:
+            pass
+
+    saved_record = None
+    if auto_save:
+        saved_record = store.add_assessment_record(
+            workspace_id,
+            kind=draft["kind"],
+            title=draft["title"],
+            problem_ref=draft["problem_ref"] or None,
+            topic=draft["topic"],
+            mistake_summary=draft["mistake_summary"],
+            root_cause=draft["root_cause"] or None,
+            correction_note=draft["correction_note"] or None,
+            status="open",
+        )
+        sync_personal_profile(store, workspace_id)
+
+    return {
+        "record": saved_record,
+        "draft": draft,
+        "photo_transcription": trans,
+        "latency_ms": round(1000 * (monotonic() - started)),
+    }
+
+
+# =========================================================================
+# 8. Anki Active-Recall Flashcard Exporter (Native MathJax \(...\) / \[...\])
+# =========================================================================
+
+def _to_anki_html(text: str) -> str:
+    """Convert Markdown + $...$/$$...$$ math into Anki-native HTML + MathJax (\\(...\\) / \\[...\\])."""
+    s = (text or "").replace("\r\n", "\n").strip()
+    s = re.sub(r"<think>[\s\S]*?</think>\s*", "", s, flags=re.IGNORECASE)
+    # Protect math before HTML escaping
+    math_slots: list[str] = []
+
+    def _keep_disp(m):
+        idx = len(math_slots)
+        math_slots.append(r"\[" + m.group(1).strip() + r"\]")
+        return f"@@AMATH_{idx}@@"
+
+    def _keep_inl(m):
+        idx = len(math_slots)
+        math_slots.append(r"\(" + m.group(1).strip() + r"\)")
+        return f"@@AMATH_{idx}@@"
+
+    s = re.sub(r"\$\$([\s\S]+?)\$\$", _keep_disp, s)
+    s = re.sub(r"\\\[([\s\S]+?)\\\]", _keep_disp, s)
+    s = re.sub(r"\\\(([\s\S]+?)\\\)", _keep_inl, s)
+    s = re.sub(r"(?<!\\)\$(?!\$)((?:\\\$|[^$\n])+?)(?<!\\)\$", _keep_inl, s)
+
+    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    s = re.sub(r"\*\*([^*\n]+)\*\*", r"<b>\1</b>", s)
+    s = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", s)
+    s = s.replace("\t", "    ").replace("\n", "<br>")
+
+    for idx, expr in enumerate(math_slots):
+        s = s.replace(f"@@AMATH_{idx}@@", expr.replace("\t", " ").replace("\n", " "))
+    return s
+
+
+def export_anki_flashcards(store, workspace_id: str, *, source: str = "all", limit: int = 80) -> dict:
+    """Export mistakes, mock quizzes, and study notes as an Anki-ready TSV deck with native MathJax formulas."""
+    course = store.get_workspace(workspace_id)
+    if course is None:
+        raise LookupError("Course workspace not found.")
+
+    course_tag = re.sub(r"[^\w\u4e00-\u9fff-]+", "_", course["title"]).strip("_")[:28] or "Course"
+    cards: list[dict] = []
+    seen_fronts: set[str] = set()
+
+    def _add_card(front_md: str, back_md: str, tag_suffix: str, kind_label: str):
+        f_clean = (front_md or "").strip()
+        b_clean = (back_md or "").strip()
+        if not f_clean or not b_clean or len(cards) >= limit:
+            return
+        sig = f_clean[:80].lower()
+        if sig in seen_fronts:
+            return
+        seen_fronts.add(sig)
+        safe_tag = re.sub(r"[^\w\u4e00-\u9fff:-]+", "_", f"{course_tag}::{tag_suffix}").strip("_:")
+        cards.append({
+            "kind": kind_label,
+            "front_md": f_clean,
+            "back_md": b_clean,
+            "front_html": _to_anki_html(f_clean),
+            "back_html": _to_anki_html(b_clean),
+            "tags": safe_tag,
+        })
+
+    if source in ("all", "mistakes"):
+        for r in store.list_assessment_records(workspace_id):
+            pref = f" {r['problem_ref']}" if r.get("problem_ref") else ""
+            front = f"【错题重做 · {r['topic']}】\n{r['mistake_summary']}\n\n（请先写出关键前提/推导第一步，再核对背面踩分点）"
+            back_parts = [f"**来源**：{r['title']}{pref}（{r.get('ebbinghaus_stage') or r['status']}）"]
+            if r.get("root_cause"):
+                back_parts.append(f"**错因定位**：{r['root_cause']}")
+            if r.get("correction_note"):
+                back_parts.append(f"**踩分订正与避坑**：{r['correction_note']}")
+            _add_card(front, "\n".join(back_parts), f"错题::{r['topic'][:18]}", "错题")
+
+    if source in ("all", "quizzes"):
+        for qz in store.list_mock_quizzes(workspace_id):
+            for q in qz.get("questions") or []:
+                opts = "\n".join(q.get("options") or [])
+                front = f"【自测抽考 · {q.get('topic') or qz['title']}】\n{q.get('prompt', '')}" + (f"\n\n{opts}" if opts else "")
+                back = f"**参考答案**：{q.get('answer', '')}\n\n**解析与避坑**：{q.get('explanation', '')}"
+                if q.get("source_ref"):
+                    back += f"\n\n*出处：{q['source_ref']}*"
+                _add_card(front, back, f"小测::{(q.get('topic') or '综合')[:18]}", "Mock小测")
+
+    if source in ("all", "notes"):
+        for n in store.list_course_notes(workspace_id):
+            for ln in (n.get("markdown") or "").splitlines():
+                t = ln.strip()
+                m_kv = re.match(r"^[-*•]\s+\*\*([^*\n]{2,56})\*\*\s*[：:]\s*(.{8,})$", t)
+                if m_kv:
+                    _add_card(
+                        f"【核心考点 · {n['title'][:20]}】\n请背诵/阐述：**{m_kv.group(1).strip()}** 的定义、公式或适用前提？",
+                        m_kv.group(2).strip(),
+                        f"笔记::{m_kv.group(1).strip()[:16]}",
+                        "速背卡",
+                    )
+
+    tsv_lines = [
+        "#separator:tab",
+        "#html:true",
+        "#tags column:3",
+    ]
+    for c in cards:
+        tsv_lines.append(f"{c['front_html']}\t{c['back_html']}\t{c['tags']}")
+
+    return {
+        "card_count": len(cards),
+        "filename": f"{course_tag}_anki_cards.tsv",
+        "tsv_content": "\n".join(tsv_lines) + "\n",
+        "preview_cards": [
+            {"kind": c["kind"], "front": c["front_md"][:240], "back": c["back_md"][:240], "tags": c["tags"]}
+            for c in cards[:12]
+        ],
+    }
+
+
+# =========================================================================
+# 9. Pre-Class 10-Min Preview Engine (Codex x Claude Code Converged Spec)
+#    Dual Book/PDF Page Calibration + Scan Image Anchor + Interactive Checks
+#    + preview_gap -> Personal Profile & Post-Class Socratic Tutor Loop!
+# =========================================================================
+
+def _infer_book_page_offset(materials: list[dict], target_mat: dict | None) -> int:
+    """Estimate (PDF page - printed book page) offset from Chapter 1 / 第一章 bookmark if present."""
+    if not target_mat:
+        return 0
+    src_path = target_mat.get("source_pdf_path")
+    siblings = [m for m in materials if src_path and m.get("source_pdf_path") == src_path] or [target_mat]
+    for m in siblings:
+        title = (m.get("title") or "").strip()
+        if re.search(r"第一章|第\s*1\s*章|Chapter\s*1\b", title, re.IGNORECASE) and (m.get("page_start") or 0) > 1:
+            return int(m["page_start"]) - 1
+    # Fallback: if target chapter starts at p.12+ and is a bookmarked textbook, frontmatter is usually p_start - 1 when Ch1
+    return 0
+
+
+def _resolve_preview_pages(mat: dict | None, pages_spec: str, page_kind: str, offset: int) -> tuple[list[dict], int]:
+    """Convert user-entered book pages or PDF pages into paired (book_page, pdf_page) anchors."""
+    if not mat:
+        return [], offset
+    total_pages = int(mat.get("page_count") or 1)
+    pdf_path = mat.get("source_pdf_path")
+    if pdf_path and Path(pdf_path).is_file():
+        try:
+            import pymupdf
+            with pymupdf.open(pdf_path) as d:
+                total_pages = d.page_count
+        except Exception:
+            pass
+
+    p_start = int(mat.get("page_start") or 1)
+    p_end = int(mat.get("page_end") or min(total_pages, p_start + 3))
+    raw_spec = (pages_spec or "").strip()
+
+    if not raw_spec:
+        pdf_pages = list(range(p_start, min(p_end, p_start + 2) + 1))
+    else:
+        parsed = _parse_page_indices(raw_spec, total_pages + max(0, offset), max_pages=6)
+        raw_nums = [idx + 1 for idx in parsed]
+        if page_kind == "book" and offset > 0:
+            pdf_pages = [max(1, min(total_pages, bp + offset)) for bp in raw_nums]
+        else:
+            pdf_pages = [max(1, min(total_pages, pp)) for pp in raw_nums]
+
+    # Deduplicate preserving order
+    seen: set[int] = set()
+    uniq_pdf: list[int] = []
+    for pp in pdf_pages:
+        if pp not in seen:
+            seen.add(pp)
+            uniq_pdf.append(pp)
+
+    anchors = [
+        {
+            "pdf_page": pp,
+            "book_page": max(1, pp - offset) if offset > 0 else pp,
+            "material_id": mat["material_id"],
+        }
+        for pp in uniq_pdf[:4]
+    ]
+    return anchors, offset
+
+
+def generate_preclass_preview(
+    store,
+    workspace_id: str,
+    *,
+    material_id: str | None = None,
+    pages: str = "",
+    page_kind: str = "book",
+    book_page_offset: int | None = None,
+    topic: str | None = None,
+    minutes: int = 10,
+    client=None,
+    ui_language: str = "zh-CN",
+) -> dict:
+    """Generate a compact 3-card 10-min Pre-Class Preview Pack anchored to real scanned pages."""
+    course = store.get_workspace(workspace_id)
+    if course is None:
+        raise LookupError("Course workspace not found.")
+
+    materials = store.list_materials(workspace_id, include_text=True)
+    target_mat = next((m for m in materials if m["material_id"] == material_id), None) if material_id else None
+    if target_mat is None and materials:
+        # Prefer first textbook chapter or teacher note
+        target_mat = next((m for m in materials if m["kind"] == "textbook"), materials[0])
+
+    eff_offset = int(book_page_offset) if book_page_offset is not None else _infer_book_page_offset(materials, target_mat)
+    anchors, eff_offset = _resolve_preview_pages(target_mat, pages, page_kind, eff_offset)
+    for a in anchors:
+        a["image_url"] = (
+            f"/api/study/courses/{workspace_id}/materials/{a['material_id']}/page-image?page={a['pdf_page']}"
+            if (target_mat and target_mat.get("has_source_pdf")) else None
+        )
+
+    # Pull source excerpt (and quickly local-OCR first target scanned page if chapter only has bookmark outline!)
+    excerpt = (target_mat.get("content_text") or "")[:1800] if target_mat else ""
+    if target_mat and target_mat.get("source_pdf_path") and Path(target_mat["source_pdf_path"]).is_file() and anchors:
+        if "章节目录（PDF 书签）" in excerpt and "正文 OCR 提取" not in excerpt:
+            try:
+                import pymupdf
+                from . import local_latex
+                with pymupdf.open(target_mat["source_pdf_path"]) as doc:
+                    pno = anchors[0]["pdf_page"]
+                    if 1 <= pno <= doc.page_count:
+                        pix = doc[pno - 1].get_pixmap(dpi=135, alpha=False)
+                        _, otxt = local_latex._ocr_rapidocr(pix.tobytes("png"))
+                        if otxt and otxt.strip():
+                            excerpt = f"{excerpt}\n\n[扫描原页 p.{pno} 快速摘录]\n{otxt.strip()[:1200]}"
+            except Exception:
+                pass
+
+    focus_topic = (topic or "").strip() or (target_mat["title"] if target_mat else course["title"])
+    profile = sync_personal_profile(store, workspace_id)
+    weak_points = [w["topic"] for w in (profile.get("weak_points") or []) if w.get("status") != "mastered"][:5]
+
+    first_anchor = anchors[0] if anchors else {"book_page": 1, "pdf_page": 1}
+    zh = ui_language == "zh-CN" or study_notebook._has_cjk(course["title"] + focus_topic)
+    is_analysis_math = bool(re.search(r"确界|极限|实数|连续|完备|数分|数学分析|sup|inf|limit|epsilon|ε", focus_topic + " " + course["title"] + " " + excerpt, re.IGNORECASE))
+
+    pack: dict | None = None
+    generated_by = "offline"
+
+    if client is not None:
+        sys_prompt = (
+            "You are a brilliant university STEM professor designing a ZERO-FLUFF 10-minute Pre-Class Preview Pack (课前10分钟防掉线预习卡).\n"
+            "Goal: Prevent students from zoning out in minute 10 of class by pairing intuition + exact definition + interactive counterexample/proof-step checks.\n"
+            "Rules:\n"
+            "1. Keep EVERY text short and scannable (NO long essays!). Wrap all math in `$...$` or `$$...$$`.\n"
+            "2. Produce EXACTLY 3 interactive checks mixing: (a) a True/False counterexample trap, (b) a proof-step gap diagnosis (e.g., forgetting least-upper-bound ε-step), and (c) a prerequisite quantifier/condition check.\n"
+            "3. Each check MUST have `step_label` naming the exact proof step or prerequisite being tested.\n"
+            "Return STRICT JSON ONLY:\n"
+            '{"intuition": "2-3 sentences: geometric/life intuition + historical pain-point hook", '
+            '"formal_definition": "crisp core definition/theorem in Markdown+LaTeX", '
+            '"symbols": [{"symbol": "$\\\\sup A$", "meaning": "concise plain meaning"}], '
+            '"proof_scaffold": "backward scratchpad (how to find ε/δ or N) -> forward proof structure", '
+            '"checks": [{"id": "c1", "kind": "counterexample"|"proof_step"|"prerequisite", "step_label": "short step name", '
+            '"prompt": "short sharp question", "options": ["A. ...", "B. ...", "C. ...", "D. ..."], '
+            '"answer": "B", "explanation": "concise counterexample or proof-step fix"}], '
+            '"suggested_questions": ["question 1 to listen for in class", "question 2"]}'
+            + ("\nWrite all fields in crisp Simplified Chinese." if zh else "")
+        )
+        user_prompt = (
+            f"Course: {course['title']}\nTarget Chapter/Topic: {focus_topic}\nPrep Time: {minutes} minutes\n"
+            f"Page Anchors: Book p.{first_anchor['book_page']} (PDF p.{first_anchor['pdf_page']})\n"
+            f"Student's Existing Weak Points: {', '.join(weak_points) if weak_points else 'None yet'}\n\n"
+            f"=== UPLOADED TEXTBOOK / NOTE EXCERPT ===\n{excerpt or '(No text yet)'}"
+        )
+        try:
+            if hasattr(client, "timeout") and getattr(client, "timeout", 25) < 55:
+                client.timeout = 55
+            reply = client.chat([
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_prompt},
+            ], max_tokens=2000)
+            parsed = _extract_json_block(reply.content)
+            if isinstance(parsed, dict) and isinstance(parsed.get("checks"), list) and parsed.get("checks"):
+                clean_checks = []
+                for idx, ch in enumerate(parsed["checks"][:3], start=1):
+                    opts = [str(o).strip() for o in (ch.get("options") or [])[:4] if str(o).strip()]
+                    if len(opts) < 2:
+                        continue
+                    ans = str(ch.get("answer") or "A").strip().upper()[:1]
+                    if ans not in ("A", "B", "C", "D"):
+                        ans = "A"
+                    clean_checks.append({
+                        "id": str(ch.get("id") or f"c{idx}"),
+                        "kind": str(ch.get("kind") or "proof_step"),
+                        "step_label": str(ch.get("step_label") or f"关键步骤 {idx}")[:60],
+                        "prompt": str(ch.get("prompt") or "").strip(),
+                        "options": opts,
+                        "answer": ans,
+                        "explanation": str(ch.get("explanation") or "").strip(),
+                        "book_page": first_anchor["book_page"],
+                        "pdf_page": first_anchor["pdf_page"],
+                    })
+                if clean_checks:
+                    pack = {
+                        "intuition": str(parsed.get("intuition") or "").strip(),
+                        "formal_definition": str(parsed.get("formal_definition") or "").strip(),
+                        "symbols": [
+                            {"symbol": str(s.get("symbol") or ""), "meaning": str(s.get("meaning") or "")}
+                            for s in (parsed.get("symbols") or [])[:6] if isinstance(s, dict)
+                        ],
+                        "proof_scaffold": str(parsed.get("proof_scaffold") or "").strip(),
+                        "checks": clean_checks,
+                        "suggested_questions": [str(q).strip() for q in (parsed.get("suggested_questions") or [])[:3] if str(q).strip()],
+                        "show_epsilon_widget": is_analysis_math,
+                    }
+                    generated_by = reply.model or client.model or "live-llm"
+        except Exception:
+            pass
+
+    if pack is None:
+        # High-signal offline fallback (tailored cleanly for Mathematical Analysis or general courses!)
+        if is_analysis_math:
+            pack = {
+                "intuition": (
+                    "为什么数学家要发明「上确界 $\\sup A$」而不是直接用「最大值 $\\max A$」？"
+                    "想象开区间 $(0, 1)$：里面的数无限逼近 $1$ 却永远碰不到 $1$，所以没有最大值，但 $1$ 是它「紧贴着天花板的最小上界」。"
+                    "柯西与戴德金正是用确界原理补齐了有理数轴上的“缝隙”，才让微积分的极限大厦不再坍塌。"
+                ),
+                "formal_definition": (
+                    "设 $S \\subseteq \\mathbb{R}$ 非空，称实数 $\\beta$ 为 $S$ 的**上确界**（记作 $\\beta = \\sup S$），当且仅当同时满足：\n"
+                    "1. **上界性**：$\\forall x \\in S,\\; x \\le \\beta$；\n"
+                    "2. **最小性（$\\varepsilon$ 刻画）**：$\\forall \\varepsilon > 0,\\; \\exists x_0 \\in S$，使得 $x_0 > \\beta - \\varepsilon$。"
+                ),
+                "symbols": [
+                    {"symbol": "$\\forall \\varepsilon > 0$", "meaning": "任给一个无论多小的正容差（对手出题）"},
+                    {"symbol": "$\\exists x_0 \\in S$", "meaning": "总能在集合里挑出一个具体元素回击（我方构造）"},
+                    {"symbol": "$\\sup S / \\inf S$", "meaning": "最小上界（上确界）/ 最大下界（下确界）"},
+                    {"symbol": "$A + B$", "meaning": "点集和 $\\{x + y \\mid x \\in A,\\; y \\in B\\}$"},
+                ],
+                "proof_scaffold": (
+                    "**草稿纸逆向拆步 → 卷面正向书写**：\n"
+                    "- **逆向找构造**：想让 $x_0 + y_0 > \\alpha + \\beta - \\varepsilon$，把总误差 $\\varepsilon$ 对半拆成 $\\frac{\\varepsilon}{2} + \\frac{\\varepsilon}{2}$，分别对 $\\sup A$ 和 $\\sup B$ 用一次最小性！\n"
+                    "- **正向写满两步**：第一步证上界（$\\forall z=x+y \\in A+B,\\; z \\le \\alpha+\\beta$）；第二步证最小性（任给 $\\varepsilon>0$，取 $x_0>\\alpha-\\varepsilon/2, y_0>\\beta-\\varepsilon/2$ 相加）。"
+                ),
+                "checks": [
+                    {
+                        "id": "c1", "kind": "counterexample", "step_label": "有上界≠有最大数（反例辨析）",
+                        "prompt": "判断：若非空实数集 $A \\subseteq \\mathbb{R}$ 有上界，则 $A$ 一定有最大数 $\\max A$，且 $\\sup A \\in A$？",
+                        "options": [
+                            "A. 成立，由确界原理保证最大数必存在",
+                            "B. 伪命题！反例 $A = (0, 1)$ 有上确界 $\\sup A = 1$，但 $1 \\notin A$ 且无最大数",
+                            "C. 只要 $A$ 无限就一定有最大数",
+                            "D. 只有离散点集才没有上确界",
+                        ],
+                        "answer": "B",
+                        "explanation": "经典反例 $A = (0, 1)$ 或 $A = \\{1 - 1/n\\}$：有上界且 $\\sup A = 1$，但 $1 \\notin A$，因此不存在最大数。",
+                        "book_page": first_anchor["book_page"], "pdf_page": first_anchor["pdf_page"],
+                    },
+                    {
+                        "id": "c2", "kind": "proof_step", "step_label": "漏证最小性 (ε 定义步骤)",
+                        "prompt": "证明 $\\sup(A+B) = \\alpha + \\beta$ 时，某同学只写出「对任意 $x\\in A, y\\in B$ 有 $x+y \\le \\alpha+\\beta$」就下结论，这步够不够？",
+                        "options": [
+                            "A. 够了，不等式已经成立",
+                            "B. 不够！只证出 $\\alpha+\\beta$ 是上界，还缺第二步「$\\forall \\varepsilon>0, \\exists x_0+y_0 > \\alpha+\\beta-\\varepsilon$」证明它是最小上界",
+                            "C. 不够，还需要证明 $A, B$ 都是闭区间",
+                            "D. 只需要再验证 $x=y$ 的情况即可",
+                        ],
+                        "answer": "B",
+                        "explanation": "这是《数学分析》第一章最高频丢分点！只证上界只能得出 $\\sup(A+B) \\le \\alpha+\\beta$，必须用 $\\varepsilon/2$ 构造才能把 $\\le$ 升级成 $=$。",
+                        "book_page": first_anchor["book_page"], "pdf_page": first_anchor["pdf_page"],
+                    },
+                    {
+                        "id": "c3", "kind": "prerequisite", "step_label": "量词否定（∀ 与 ∃ 互换）",
+                        "prompt": "前置体检：「$\\forall x \\in S,\\; x \\le M$（$M$ 是 $S$ 的上界）」的严格数学否定命题是什么？",
+                        "options": [
+                            "A. $\\forall x \\in S,\\; x > M$",
+                            "B. $\\exists x_0 \\in S,\\; x_0 > M$",
+                            "C. $\\exists x_0 \\in S,\\; x_0 \\ge M$",
+                            "D. $M \\notin S$",
+                        ],
+                        "answer": "B",
+                        "explanation": "否定全称量词 $\\forall$ 必须变为存在量词 $\\exists$，同时 $\\le$ 变为严格大于 $>$。反证法证明最小性全靠这一步！",
+                        "book_page": first_anchor["book_page"], "pdf_page": first_anchor["pdf_page"],
+                    },
+                ],
+                "suggested_questions": [
+                    "老师讲「确界原理」时，如果把实数集 $\\mathbb{R}$ 换成有理数集 $\\mathbb{Q}$，为什么原理就失效了？",
+                    "证明 $\\sup(A+B) = \\sup A + \\sup B$ 时，为什么要把 $\\varepsilon$ 拆成 $\\varepsilon/2$，拆成 $\\varepsilon/3$ 行不行？",
+                ],
+                "show_epsilon_widget": True,
+            }
+        else:
+            pack = {
+                "intuition": f"课前 10 分钟先抓住《{focus_topic}》解决的核心问题：不要一上来死背细节，先问自己“没有这个概念之前，旧方法卡在哪里？”",
+                "formal_definition": excerpt[:420] or f"围绕《{focus_topic}》梳理核心定义、适用前提与边界条件。",
+                "symbols": [{"symbol": focus_topic[:18], "meaning": "本节核心概念（结合教材原文核对记号）"}],
+                "proof_scaffold": "先写已知条件与前提假设 → 列出要验证的目标结论 → 检查最容易漏掉的边界或反例条件。",
+                "checks": [
+                    {
+                        "id": "c1", "kind": "prerequisite", "step_label": "前提条件核对",
+                        "prompt": f"学习「{focus_topic}」时，应用核心定理/方法前最先应该检查什么？",
+                        "options": [
+                            "A. 定理成立的全部前提假设与定义域边界",
+                            "B. 直接代入数字算答案",
+                            "C. 只看特例不看一般条件",
+                            "D. 跳过符号定义直接背结论",
+                        ],
+                        "answer": "A",
+                        "explanation": "90% 的大学专业课丢分来自忽略定理前提或边界条件。",
+                        "book_page": first_anchor["book_page"], "pdf_page": first_anchor["pdf_page"],
+                    },
+                ],
+                "suggested_questions": [
+                    f"《{focus_topic}》这个结论如果去掉其中一个前提条件，有没有最简单的反例？",
+                    "这节内容和前面哪一章的概念联系最紧密？",
+                ],
+                "show_epsilon_widget": False,
+            }
+
+    preview_title = f"📖 课前预习 · {focus_topic[:36]}" + (f" (纸书p.{first_anchor['book_page']}/PDF p.{first_anchor['pdf_page']})" if anchors else "")
+    saved = store.create_course_preview(
+        workspace_id,
+        material_id=target_mat["material_id"] if target_mat else None,
+        title=preview_title,
+        topic=focus_topic,
+        book_page_offset=eff_offset,
+        anchors=anchors,
+        pack=pack,
+        generated_by=generated_by,
+    )
+    return saved
+
+
+def submit_preclass_preview(
+    store,
+    workspace_id: str,
+    preview_id: str,
+    *,
+    answers: dict[str, str] | None = None,
+    reasons: dict[str, str] | None = None,
+    classroom_questions: list[str] | None = None,
+) -> dict:
+    """Grade Pre-Class Preview checks, save circled classroom doubts, and push preview_gaps to Personal Profile!"""
+    prev = store.get_course_preview(preview_id)
+    if not prev or prev["workspace_id"] != workspace_id:
+        raise LookupError("Pre-class preview not found.")
+
+    pack = prev.get("pack") or {}
+    checks = pack.get("checks") or []
+    ans_map = dict(prev.get("answers") or {})
+    if answers:
+        for k, v in answers.items():
+            ans_map[str(k)] = str(v).strip().upper()
+    reason_map = dict(reasons or {})
+
+    graded_items: list[dict] = []
+    gaps: list[dict] = []
+    correct_count = 0
+    for ch in checks:
+        cid = ch["id"]
+        user_ans = (ans_map.get(cid) or "").strip().upper()[:1]
+        expected = (ch.get("answer") or "A").strip().upper()[:1]
+        is_ok = bool(user_ans) and (user_ans == expected)
+        if is_ok:
+            correct_count += 1
+        item = {
+            "id": cid,
+            "step_label": ch.get("step_label") or cid,
+            "user_answer": user_ans,
+            "expected": expected,
+            "correct": is_ok,
+            "reason": (reason_map.get(cid) or "").strip(),
+            "explanation": ch.get("explanation") or "",
+            "book_page": ch.get("book_page"),
+            "pdf_page": ch.get("pdf_page"),
+        }
+        graded_items.append(item)
+        if not is_ok:
+            gaps.append({
+                "check_id": cid,
+                "topic": f"{prev['topic'][:28]} · {item['step_label']}",
+                "step": item["step_label"],
+                "prompt": (ch.get("prompt") or "")[:180],
+                "user_answer": user_ans or "未作答",
+                "expected": expected,
+                "explanation": item["explanation"][:260],
+                "book_page": item["book_page"],
+                "pdf_page": item["pdf_page"],
+            })
+
+    clean_qs = [str(q).strip() for q in (classroom_questions if classroom_questions is not None else prev.get("classroom_questions") or []) if str(q).strip()][:8]
+    updated = store.update_course_preview(
+        workspace_id, preview_id,
+        answers=ans_map, classroom_questions=clean_qs, preview_gaps=gaps, status="completed",
+    )
+
+    # Sync preview_gaps directly into Personal Learning Profile weak_points so post-class Socratic Tutor targets them!
+    sync_personal_profile(store, workspace_id)
+
+    return {
+        "preview": updated,
+        "graded": graded_items,
+        "correct_count": correct_count,
+        "total_checks": len(checks),
+        "preview_gaps": gaps,
     }

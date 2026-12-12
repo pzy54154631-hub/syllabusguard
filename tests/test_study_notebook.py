@@ -834,6 +834,115 @@ def test_cn_edition_and_pain_point_upgrades(tmp_path):
         m2 = app_store.upsert_material_by_title(wid, kind="teacher_notes", title="笔记 (LaTeX 校对版 p.6-7)", content_text="v2")
         assert m1["material_id"] == m2["material_id"] and m2["content_text"] == "v2"
 
+        # 9. Strict Grounding (Anti-Hallucination) + Strict Examiner Mode + Clickable Citation Excerpt
+        exam_chat = client.post(
+            f"/api/study/courses/{wid}/chat",
+            json={
+                "message": "请抽考我 PV 信号量死锁的得分点",
+                "strict_grounded": True,
+                "coach_style": "examiner",
+                "ui_language": "zh-CN",
+            },
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert exam_chat.status_code == 200, exam_chat.text
+        ec_data = exam_chat.json()
+        assert "严厉考官" in ec_data["assistant_turn"]["content"]
+        assert ec_data["assistant_turn"]["cited_sources"]
+        assert len(ec_data["assistant_turn"]["cited_sources"][0]["excerpt"]) > 20
+
+        # 10. Snap-a-Photo Mistake Capture (/records/from-photo) -> clean auto-saved Ebbinghaus record
+        with pymupdf.open() as mdoc:
+            mp = mdoc.new_page(width=580, height=200)
+            mp.insert_text((32, 70), "HW3 Q4: Prove sup(A+B) = sup A + sup B", fontsize=16)
+            mp_png = mp.get_pixmap(dpi=130, alpha=False).tobytes("png")
+        pm_res = client.post(
+            f"/api/study/courses/{wid}/records/from-photo",
+            json={
+                "photo": {"filename": "hw3_wrong_q4.png", "content_base64": base64.b64encode(mp_png).decode("ascii")},
+                "ocr_mode": "local",
+                "auto_save": True,
+                "ui_language": "zh-CN",
+            },
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert pm_res.status_code == 200, pm_res.text
+        pm_data = pm_res.json()
+        assert pm_data["record"] is not None and pm_data["record"]["is_due"] is True
+
+        # 11. Anki Active-Recall Flashcard Export (/export/anki) with native MathJax \(...\)
+        anki = client.get(f"/api/study/courses/{wid}/export/anki?source=all")
+        assert anki.status_code == 200, anki.text
+        adata = anki.json()
+        assert adata["card_count"] >= 3
+        assert adata["tsv_content"].startswith("#separator:tab\n#html:true\n#tags column:3\n")
+        assert r"\(" in study_advanced._to_anki_html(r"设 $\sup(A+B) = \alpha + \beta$ 且 $$x_1 < x_2$$")
+        assert r"\[" in study_advanced._to_anki_html(r"设 $\sup(A+B) = \alpha + \beta$ 且 $$x_1 < x_2$$")
+
+        # 12. Pre-Class 10-Min Preview Engine + Side-by-Side Original Scan Image + Dual Page Offset + preview_gap Loop!
+        img_res = client.get(f"/api/study/courses/{wid}/materials/{ch1_id}/page-image?page=2")
+        assert img_res.status_code == 200, img_res.text
+        assert img_res.headers["content-type"].startswith("image/png")
+        assert img_res.content.startswith(b"\x89PNG")
+
+        prev_res = client.post(
+            f"/api/study/courses/{wid}/previews",
+            json={
+                "material_id": ch1_id,
+                "pages": "1",
+                "page_kind": "book",
+                "book_page_offset": 1,
+                "topic": "§2 数集·确界原理",
+                "minutes": 10,
+                "ui_language": "zh-CN",
+            },
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert prev_res.status_code == 200, prev_res.text
+        prev = prev_res.json()["preview"]
+        pid = prev["preview_id"]
+        assert prev["book_page_offset"] == 1
+        assert prev["anchors"] and prev["anchors"][0]["book_page"] == 1 and prev["anchors"][0]["pdf_page"] == 2
+        assert "/page-image?page=2" in (prev["anchors"][0]["image_url"] or "")
+        assert prev["pack"]["show_epsilon_widget"] is True
+        assert len(prev["pack"]["checks"]) == 3
+
+        # Intentionally miss check c2 (forgetting ε least-upper-bound step) + circle a classroom question
+        patch_res = client.patch(
+            f"/api/study/courses/{wid}/previews/{pid}",
+            json={
+                "answers": {"c1": "B", "c2": "A", "c3": "B"},
+                "classroom_questions": ["证明 sup(A+B) 为什么把 ε 拆成 ε/2？"],
+            },
+        )
+        assert patch_res.status_code == 200, patch_res.text
+        pdata = patch_res.json()
+        assert pdata["correct_count"] == 2 and pdata["total_checks"] == 3
+        assert len(pdata["preview_gaps"]) == 1 and pdata["preview_gaps"][0]["check_id"] == "c2"
+
+        # Verify preview_gap was synced directly into Personal Profile & injected into post-class Socratic Chat prompt!
+        prof_after = client.get(f"/api/study/courses/{wid}/profile").json()["profile"]
+        assert any("课前预习盲区" in (w.get("note") or "") for w in prof_after["weak_points"])
+
+        from syllabusguard import study_notebook
+        captured_msgs = []
+
+        class _CaptureChatClient:
+            model = "capture-test"
+            def chat(self, messages, **_):
+                captured_msgs.extend(messages)
+                return type("R", (), {"content": "收到预习盲区，我们先补最小性那一步！", "model": "capture-test"})()
+
+        study_notebook.run_study_chat(
+            client.app.state.sessions.workspaces, wid,
+            "刚听完确界原理，请针对我预习时卡住的地方提问",
+            client=_CaptureChatClient(), ui_language="zh-CN",
+        )
+        prompt_blob = "\n".join(str(m.get("content") or "") for m in captured_msgs)
+        assert "Pre-Class Preview Blind Spots & Circled Doubts" in prompt_blob
+        assert "漏证最小性" in prompt_blob
+        assert "拆成 ε/2" in prompt_blob
+
 
 def test_workbench_static_assets_and_js_syntax():
     with TestClient(create_app(db_path=":memory:")) as client:
