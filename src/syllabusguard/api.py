@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from fastapi import Body, FastAPI, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import editions
@@ -44,7 +44,8 @@ from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiReq
 logger = logging.getLogger(__name__)
 WEB = service.resource("web")
 DOCS_DIR = Path(__file__).resolve().parents[2] / "docs"
-APP_RELEASE = "1.2.1"
+DEMO_PACK_DIR = Path(__file__).resolve().parents[2] / "demo_packs" / "math_analysis_demo"
+APP_RELEASE = "1.2.2"
 # A 5 MB file as base64 inside JSON, with room for the other fields.
 MAX_UPLOAD_BODY = 4 * (service.MAX_UPLOAD_BYTES // 3 + 1) + 64 * 1024
 UPLOAD_BODY = {"required": True, "content": {
@@ -184,7 +185,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         response = await call_next(request)
         path = request.url.path
         if (
-            path in ("/", "/home", "/home/")
+            path in ("/", "/home", "/home/", "/demo", "/demo/", "/home/demo", "/home/demo/")
             or (not path.startswith("/vendor/") and path.endswith((".html", ".js", ".css")))
         ):
             response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
@@ -455,6 +456,7 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             "edition": edition_info,
             "app_version": APP_RELEASE,
             "has_local_homepage": (DOCS_DIR / "index.html").is_file(),
+            "has_demo_tutorial": (DOCS_DIR / "demo" / "index.html").is_file(),
             "providers": llm_client.list_provider_catalog(edition=active_edition),
             "max_upload_mb": study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024),
             "max_pdf_pages": study_notebook.MAX_PDF_PAGES,
@@ -1226,7 +1228,16 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         except RuntimeError as exc:
             raise ServiceError(str(exc), status=501) from None
 
+    if DEMO_PACK_DIR.is_dir():
+        app.mount("/demo-pack", StaticFiles(directory=DEMO_PACK_DIR), name="demo_pack")
+
     if (DOCS_DIR / "index.html").is_file():
+        if (DOCS_DIR / "demo" / "index.html").is_file():
+            @app.get("/demo", include_in_schema=False)
+            @app.get("/demo/", include_in_schema=False)
+            def local_demo_tutorial_redirect():
+                return RedirectResponse(url="/home/demo/", status_code=307)
+
         app.mount("/home", StaticFiles(directory=DOCS_DIR, html=True), name="home")
 
     if WEB.is_dir():

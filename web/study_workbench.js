@@ -337,8 +337,9 @@
     busyQuiz: false,
     busyHw: false,
     edition: null, // { id: "cn"|"global", brand_name, brand_short, brand_mark, tagline, hide_legacy_policy_ui, sample_presets }
-    appVersion: "1.2.1",
+    appVersion: "1.2.2",
     hasLocalHomepage: false,
+    hasDemoTutorial: false,
     providers: [],
     localLatex: null,
     customVault: {}, // provider_id -> { base_url, model, api_key }
@@ -985,7 +986,7 @@
     const verPill = el("span", {
       class: "sw-version-badge",
       id: "sw-version-badge",
-      text: `v${state.appVersion || "1.2.1"}`,
+      text: `v${state.appVersion || "1.2.2"}`,
     });
     const homeLink = state.hasLocalHomepage
       ? el("a", {
@@ -995,6 +996,16 @@
           target: "_blank",
           rel: "noopener",
           text: state.lang === "zh-CN" ? "🏠 项目主页" : "🏠 Homepage",
+        })
+      : null;
+    const demoLink = state.hasDemoTutorial
+      ? el("a", {
+          class: "sw-home-link",
+          id: "sw-demo-link",
+          href: "/demo/",
+          target: "_blank",
+          rel: "noopener",
+          text: state.lang === "zh-CN" ? "🎬 演示教程" : "🎬 Demo Guide",
         })
       : null;
 
@@ -1009,6 +1020,7 @@
           el("span", { class: "sw-edition-badge", id: "sw-edition-badge", text: "🇨🇳 国内专门版" }),
           verPill,
           homeLink,
+          demoLink,
         );
       }
       if (taglineEl) taglineEl.textContent = ed.tagline;
@@ -1022,6 +1034,7 @@
         el("span", { class: "sw-edition-badge", id: "sw-edition-badge", text: "🌐 Global" }),
         verPill,
         homeLink,
+        demoLink,
       );
     }
   }
@@ -5775,6 +5788,7 @@
         if (prov.edition) state.edition = prov.edition;
         if (prov.app_version) state.appVersion = prov.app_version;
         state.hasLocalHomepage = Boolean(prov.has_local_homepage);
+        state.hasDemoTutorial = Boolean(prov.has_demo_tutorial);
         if (prov.max_upload_mb) state.maxUploadMb = prov.max_upload_mb;
         if (prov.local_latex) state.localLatex = prov.local_latex;
         applyEditionBranding(true);

@@ -1093,6 +1093,35 @@ def test_workbench_static_assets_and_js_syntax():
             home_res = client.get("/home/")
             assert home_res.status_code == 200 and "SyllabusGuard" in home_res.text
             assert "no-cache" in home_res.headers.get("cache-control", "")
+        if (ROOT / "docs" / "demo" / "index.html").is_file():
+            demo_res = client.get("/demo/", follow_redirects=True)
+            assert demo_res.status_code == 200 and "数学分析" in demo_res.text
+        demo_zip = ROOT / "demo_packs" / "math_analysis_demo" / "math_analysis_messy_pack.zip"
+        if demo_zip.is_file():
+            dl = client.get("/demo-pack/math_analysis_messy_pack.zip")
+            assert dl.status_code == 200 and len(dl.content) > 1000
+            wid = client.post("/api/study/courses", json={"title": "数分Mock验证"}).json()["course"]["workspace_id"]
+            batch = client.post(
+                f"/api/study/courses/{wid}/materials/batch",
+                json={
+                    "auto_classify": True,
+                    "auto_split": True,
+                    "files": [{
+                        "filename": demo_zip.name,
+                        "content_base64": base64.b64encode(demo_zip.read_bytes()).decode("ascii"),
+                    }],
+                },
+            )
+            assert batch.status_code == 200, batch.text
+            rep = batch.json()
+            assert not rep.get("skipped"), rep.get("skipped")
+            by_kind = rep.get("by_kind", {})
+            assert by_kind.get("syllabus", 0) >= 1, by_kind
+            assert by_kind.get("textbook", 0) >= 3, by_kind
+            assert by_kind.get("slides", 0) >= 1, by_kind
+            assert by_kind.get("homework", 0) >= 3, by_kind
+            assert by_kind.get("exam", 0) >= 1, by_kind
+            assert by_kind.get("teacher_notes", 0) >= 1, by_kind
     node = shutil.which("node")
     if node:
         res = subprocess.run([node, "--check", str(ROOT / "web/study_workbench.js")],
