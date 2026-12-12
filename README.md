@@ -1,10 +1,27 @@
 # SyllabusGuard · 学脉 CourseOS
 
+[![CI](https://github.com/pzy54154631-hub/syllabusguard/actions/workflows/ci.yml/badge.svg)](https://github.com/pzy54154631-hub/syllabusguard/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/pzy54154631-hub/syllabusguard)](https://github.com/pzy54154631-hub/syllabusguard/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 > **Local-First AI Course Study Workbench — Available in Two Dedicated Editions:**
 > - **🌐 Global Edition (`SYLLABUSGUARD_EDITION=global`)**: Course Materials Vault + Socratic Tutor + Syllabus AI Policy Monitor & Bilingual Classroom Bridge for international / US university students.
 > - **🇨🇳 China Domestic Edition (`SYLLABUSGUARD_EDITION=cn`, 学脉国内专门版)**: Zero-wall domestic model hub (DeepSeek-R1/V3, Qwen, Zhipu free GLM-4-Flash/4V-Flash, Doubao/Ark, Kimi, SiliconFlow, local Ollama), Word `.docx` + 250 MB bookmarked scanned textbook splitting, photo-to-LaTeX tutoring, Ebbinghaus mistake curve, Exam Sprint + printable A4 PDF, and native MathJax Anki export.
 >
 > [简体中文总览 (README.zh-CN.md)](./README.zh-CN.md) · [国内专门版部署指南 (README.cn-edition.md)](./README.cn-edition.md) · [Contributing](./CONTRIBUTING.md) · [MIT License](./LICENSE)
+
+### Live Showcase (Real 740-Page Scanned *Mathematical Analysis* Textbook + Handwritten Notes)
+
+| 📖 10-Min Pre-Class Preview (Scanned Page Anchor + KaTeX + Interactive $\varepsilon$-$N$ Slider) | 🔥 CN Edition Workbench (37-Doc Vault + Exam Sprint + 1.0s Local XeLaTeX A4 PDF) |
+| :---: | :---: |
+| ![Pre-Class Preview with Scanned Page Anchor and Interactive Epsilon-N Slider](./docs/screenshots/preclass-preview-math.png) | ![CN Edition Workbench and Local XeLaTeX A4 PDF Compilation](./docs/screenshots/cn-workbench-sprint-pdf.png) |
+
+<details>
+<summary>📷 Click to view Dark Mode Two-Stage Photo → LaTeX → Socratic Tutor Screenshot</summary>
+
+![Photo to LaTeX Socratic Chat in Dark Mode](./docs/screenshots/photo-to-latex-socratic-chat.png)
+
+</details>
 
 ---
 

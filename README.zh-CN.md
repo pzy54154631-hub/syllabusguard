@@ -1,10 +1,27 @@
 # 学脉 · SyllabusGuard（高校智能课程学习工作台）
 
+[![CI](https://github.com/pzy54154631-hub/syllabusguard/actions/workflows/ci.yml/badge.svg)](https://github.com/pzy54154631-hub/syllabusguard/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/pzy54154631-hub/syllabusguard)](https://github.com/pzy54154631-hub/syllabusguard/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 > **开源、私有化、纯 CPU 可部署的大学生全流程 AI 学习工作台——提供两个独立专门版本：**
 > - **🇨🇳 国内专门版（`SYLLABUSGUARD_EDITION=cn`，学脉 CourseOS CN）**：专为国内本科/研究生/期末突击/考研打造，去除无关海外合规界面，国产大模型直连零墙（DeepSeek-R1/V3、通义千问、智谱免费 GLM-4-Flash / 4V-Flash、豆包火山方舟、Kimi、硅基流动、本机 Ollama），支持清华/阿里云镜像一键 Docker 部署。
 > - **🌐 国际版（`SYLLABUSGUARD_EDITION=global`）**：面向海外高校场景，保留 Syllabus 政策合规参考监视器、双语课堂桥接与 MCP/评测研究工具。
 >
 > [English README](./README.md) · [国内专门版详细部署指南](./README.cn-edition.md) · [贡献指南](./CONTRIBUTING.md) · [MIT 协议](./LICENSE)
+
+### 实机界面一览（以真实 740 页扫描版《数学分析》教材 + 手写课堂笔记实测）
+
+| 📖 课前 10 分钟预习（双页码校准 + 扫描原页并排核验 + 交互式 $\varepsilon$-$N$ 滑块） | 🔥 国内专门版工作台（37 份资料库 + 期末倒计时冲刺 + 1.0 秒本地 XeLaTeX 编译 A4 PDF） |
+| :---: | :---: |
+| ![课前10分钟预习实机截图](./docs/screenshots/preclass-preview-math.png) | ![国内专门版主工作台与本地XeLaTeX编译截图](./docs/screenshots/cn-workbench-sprint-pdf.png) |
+
+<details>
+<summary>📷 点击展开暗色模式「拍照先转标准 LaTeX → 苏格拉底助教追问」实机截图</summary>
+
+![暗色模式拍照转LaTeX苏格拉底对话截图](./docs/screenshots/photo-to-latex-socratic-chat.png)
+
+</details>
 
 ---
 

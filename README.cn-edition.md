@@ -4,6 +4,8 @@
 > - **🇨🇳 国内专门版（`SYLLABUSGUARD_EDITION=cn`）**：面向中国高校本科/研究生/期末突击/考研场景，去除无关海外合规冗余栏，国产模型直连零墙，内置清华/阿里云镜像部署。
 > - **🌐 国际版（`SYLLABUSGUARD_EDITION=global`）**：面向海外高校场景（含英文课程大纲 AI 合规参考监视器与双语桥接），使用 `Dockerfile` / `docker-compose.yml`。
 
+![课前10分钟预习与扫描原页核验实机截图](./docs/screenshots/preclass-preview-math.png)
+
 ## 国内专门版解决的 9 大真实学习痛点
 
 1. **📖 课前 10 分钟防掉线预习（双页码校准 + 扫描原页对照 + 交互式 $\varepsilon$-$N$ 滑块 + `preview_gap` 闭环）**

@@ -575,7 +575,8 @@ def test_cli_lab_parity_and_help(tmp_path):
     assert runner.invoke(cli, ["lab", "parity", "--en", "a", "--zh", "b", "--policy", str(tmp_path / "none.txt")]).exit_code == 2
     listing = runner.invoke(cli, ["lab", "--help"])
     assert listing.exit_code == 0 and all(name in listing.output for name in ("pareto", "redteam", "parity"))
-    assert "lab" in runner.invoke(cli, ["--help"]).output and "--lab" in runner.invoke(cli, ["mcp", "--help"]).output
+    ansi = lambda s: re.sub(r"\x1b\[[0-9;]*m", "", s)
+    assert "lab" in ansi(runner.invoke(cli, ["--help"]).output) and "--lab" in ansi(runner.invoke(cli, ["mcp", "--help"]).output)
 
 
 # --------------------------------------------------------------------------- skill package
@@ -991,4 +992,4 @@ def test_existing_web_suites_still_pass_with_the_fourth_tab():
     ran = subprocess.run([node, "--test", str(ROOT / "tests/export_consent.test.cjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=120)
     assert ran.returncode == 0, ran.stdout[-3000:] + ran.stderr[-1000:]
-    assert re.search(r"^ℹ fail 0$", ran.stdout, re.M) and re.search(r"^ℹ pass (\d+)$", ran.stdout, re.M).group(1) != "0"
+    assert re.search(r"^[ℹ#] fail 0$", ran.stdout, re.M) and re.search(r"^[ℹ#] pass (\d+)$", ran.stdout, re.M).group(1) != "0"
