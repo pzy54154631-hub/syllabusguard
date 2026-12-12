@@ -1249,7 +1249,7 @@
   border: 1px solid var(--rule);
 }
 
-/* Study-Tool Ecosystem Hub, Interactive Mindmap, Audio Overview Podcast & Pomodoro Heatmap */
+/* Study-Tool Ecosystem Hub, Interactive Mindmap & Pomodoro Heatmap */
 .sw-eco-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1330,50 +1330,6 @@
   justify-content: space-between;
   gap: 0.5rem;
   font-size: 0.83rem;
-}
-
-.sw-pod-player {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.65rem 0.85rem;
-  border-radius: var(--radius-small);
-  border: 1px solid var(--rule-strong);
-  background: var(--surface-sunken);
-  margin: 0.55rem 0;
-}
-
-.sw-pod-turns {
-  display: grid;
-  gap: 0.45rem;
-  max-height: 360px;
-  overflow-y: auto;
-  padding-right: 0.2rem;
-}
-
-.sw-pod-turn {
-  padding: 0.55rem 0.78rem;
-  border-radius: var(--radius-small);
-  border: 1px solid var(--rule);
-  background: var(--surface);
-  font-size: 0.85rem;
-  line-height: 1.55;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.sw-pod-turn.host_a {
-  border-left: 3.5px solid var(--accent);
-}
-
-.sw-pod-turn.host_b {
-  border-left: 3.5px solid var(--good);
-}
-
-.sw-pod-turn.speaking {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .sw-pomo-pill {

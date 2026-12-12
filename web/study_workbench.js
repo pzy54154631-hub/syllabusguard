@@ -280,13 +280,6 @@
     mindmapCourseId: null,
     busyMindmap: false,
     selectedMapNode: null,
-    activePodcastId: null,
-    podcastFocus: "",
-    podcastStyle: "feynman_duo",
-    busyPodcast: false,
-    podPlaying: false,
-    podSpeakIdx: -1,
-    podRate: 1.15,
     pomoRunning: false,
     pomoRemainingSec: 25 * 60,
     pomoTotalMin: 25,
@@ -1629,15 +1622,12 @@
     state.mindmapData = null;
     state.mindmapCourseId = null;
     state.selectedMapNode = null;
-    state.activePodcastId = null;
-    state.podcastFocus = "";
     state.activePlanId = null;
     state.activeChapterReviewId = null;
     state.chapMatId = "";
     state.chapTitleDraft = "";
     state.feynmanDraft = "";
     state.lastSimExamMeta = null;
-    stopPodcastSpeech();
     state.quizAnswers = {};
     state.lastQuizFeedback = null;
     state.hwResult = null;
@@ -4771,7 +4761,7 @@
 
   // =========================================================================
   // Study-Tool Ecosystem Hub: Obsidian (.zip+.canvas), Notion/Yuque (.csv),
-  // Overleaf direct launch, Interactive Mindmap, 2-Host Podcast & Pomodoro!
+  // Overleaf direct launch, Interactive Mindmap & Pomodoro Heatmap!
   // =========================================================================
 
   function downloadTextFile(filename, content, mime = "text/plain;charset=utf-8") {
@@ -4905,55 +4895,6 @@
       state.busyPomoLog = false;
       renderModeBar();
     }
-  }
-
-  function stopPodcastSpeech() {
-    state.podPlaying = false;
-    state.podSpeakIdx = -1;
-    try {
-      if (typeof window !== "undefined" && window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-      }
-    } catch { /* ignore */ }
-  }
-
-  function playPodcastTurns(turns, startIdx = 0) {
-    if (!turns || !turns.length) return;
-    stopPodcastSpeech();
-    if (typeof window === "undefined" || !window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
-      const st = document.getElementById("sw-pod-status");
-      if (st) { st.className = "sw-status err"; st.textContent = "当前浏览器不支持语音合成，可直接阅读下方双人脚本或下载 .md/.srt。"; }
-      return;
-    }
-    state.podPlaying = true;
-    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-    const zhVoices = voices.filter(v => /zh|cmn|chinese/i.test(v.lang || v.name || ""));
-    const enVoices = voices.filter(v => /en/i.test(v.lang || ""));
-
-    function speakOne(idx) {
-      if (!state.podPlaying || idx >= turns.length) {
-        state.podPlaying = false;
-        state.podSpeakIdx = -1;
-        renderWorkbench();
-        return;
-      }
-      state.podSpeakIdx = idx;
-      renderWorkbench();
-      const t = turns[idx];
-      const text = t.spoken_text || t.text || "";
-      const utt = new SpeechSynthesisUtterance(text);
-      const isZh = /[\u4e00-\u9fff]/.test(text);
-      utt.lang = isZh ? "zh-CN" : "en-US";
-      utt.rate = state.podRate || 1.15;
-      utt.pitch = t.role === "host_a" ? 0.94 : 1.12;
-      const pool = isZh ? zhVoices : enVoices;
-      if (pool.length >= 2) utt.voice = t.role === "host_a" ? pool[0] : pool[1];
-      else if (pool.length === 1) utt.voice = pool[0];
-      utt.onend = () => { if (state.podPlaying) speakOne(idx + 1); };
-      utt.onerror = () => { if (state.podPlaying) speakOne(idx + 1); };
-      window.speechSynthesis.speak(utt);
-    }
-    speakOne(startIdx);
   }
 
   async function ensureMindmapLoaded(force = false) {
@@ -5212,128 +5153,7 @@
     }
     body.append(mmCard);
 
-    // 3. NotebookLM-Style 2-Host Audio Overview Podcast!
-    const podcasts = snap.podcasts || [];
-    const podStatus = el("p", { class: "sw-status", id: "sw-pod-status" });
-    const podFocusIn = el("input", {
-      class: "sw-input", id: "sw-pod-focus", style: "flex:1;min-width:190px;",
-      value: state.podcastFocus,
-      placeholder: "播客串讲主题（留空则自动聚焦最新课前预习盲区与到期错题）…",
-      oninput: (e) => { state.podcastFocus = e.target.value; },
-    });
-    const podStyleSel = el("select", {
-      class: "sw-select", id: "sw-pod-style", style: "width:auto;",
-      onchange: (e) => { state.podcastStyle = e.target.value; },
-    },
-      el("option", { value: "feynman_duo", text: "🎙️ 费曼双人串讲（教授×同学）", selected: state.podcastStyle === "feynman_duo" }),
-      el("option", { value: "exam_cram", text: "🔥 考前高频踩坑速听", selected: state.podcastStyle === "exam_cram" }),
-      el("option", { value: "socratic_debate", text: "⚡ 苏格拉底反例辩论", selected: state.podcastStyle === "socratic_debate" }),
-    );
-    const podGenBtn = el("button", {
-      class: "sw-btn primary", type: "button", id: "sw-pod-gen",
-      disabled: state.busyPodcast,
-      text: state.busyPodcast ? "正在录制双人考前播客…" : "🎧 生成双人考前音频播客",
-      onclick: async () => {
-        state.busyPodcast = true;
-        renderWorkbench();
-        try {
-          const res = await api(`/api/study/courses/${state.activeId}/audio-overview`, {
-            body: {
-              focus: state.podcastFocus.trim() || undefined,
-              style: state.podcastStyle,
-              ui_language: state.lang,
-              ...selectedModelFields(),
-            },
-          });
-          state.busyPodcast = false;
-          state.activePodcastId = res.podcast.podcast_id;
-          await refreshCourses(state.activeId, res.snapshot);
-        } catch (err) {
-          state.busyPodcast = false;
-          renderWorkbench();
-          const st = document.getElementById("sw-pod-status");
-          if (st) { st.className = "sw-status err"; st.textContent = err.message; }
-        }
-      },
-    });
-
-    const podCard = el("div", { class: "sw-prev-card", id: "sw-podcast-card" },
-      el("h3", { text: "🎧 NotebookLM 式双人考前音频播客（通勤 / 散步 / 睡前磨耳朵 · 浏览器原生双音色免费播放）" }),
-      el("div", { class: "sw-note-toolbar", style: "margin-bottom:0.4rem;" }, podFocusIn, podStyleSel, podGenBtn),
-      podStatus,
-    );
-
-    if (podcasts.length) {
-      if (!podcasts.some(p => p.podcast_id === state.activePodcastId)) {
-        state.activePodcastId = podcasts[0].podcast_id;
-      }
-      const pPicker = el("div", { class: "sw-note-picker" });
-      for (const pd of podcasts) {
-        pPicker.append(el("button", {
-          type: "button",
-          class: "sw-pill" + (pd.podcast_id === state.activePodcastId ? " active" : ""),
-          text: `${pd.title} (~${pd.duration_min}m)`,
-          onclick: () => { stopPodcastSpeech(); state.activePodcastId = pd.podcast_id; renderWorkbench(); },
-        }));
-      }
-      podCard.append(pPicker);
-
-      const curPod = podcasts.find(p => p.podcast_id === state.activePodcastId) || podcasts[0];
-      const turns = curPod.turns || [];
-      const rateSel = el("select", {
-        class: "sw-select", style: "width:auto;",
-        onchange: (e) => { state.podRate = Number(e.target.value) || 1.15; },
-      },
-        ...[1.0, 1.15, 1.35, 1.6, 2.0].map(r => el("option", { value: String(r), text: `${r}x 倍速`, selected: Math.abs(state.podRate - r) < 0.01 })),
-      );
-      const playerBar = el("div", { class: "sw-pod-player", id: "sw-pod-player" },
-        el("button", {
-          class: "sw-btn small primary", type: "button", id: "sw-pod-play",
-          text: state.podPlaying ? "⏹ 停止朗读" : "▶ 播放双人播客",
-          onclick: () => {
-            if (state.podPlaying) { stopPodcastSpeech(); renderWorkbench(); }
-            else { playPodcastTurns(turns, 0); }
-          },
-        }),
-        rateSel,
-        el("span", { class: "sw-tag muted", text: `${curPod.generated_by} · ${turns.length} 轮对谈 · 约 ${curPod.duration_min} 分钟` }),
-        el("button", {
-          class: "sw-btn small", type: "button", text: "📥 下载脚本 .md",
-          onclick: () => {
-            const md = `# ${curPod.title}\n\n` + turns.map(t => `**${t.speaker}**：${t.text}`).join("\n\n") + "\n";
-            downloadTextFile(`${curPod.title.replace(/[^\w\u4e00-\u9fff-]+/g, "_")}.md`, md, "text/markdown;charset=utf-8");
-          },
-        }),
-        el("button", {
-          class: "sw-btn danger", type: "button", style: "margin-left:auto;", text: T("del"),
-          onclick: async () => {
-            stopPodcastSpeech();
-            const res = await api(`/api/study/courses/${state.activeId}/audio-overview/${curPod.podcast_id}`, { method: "DELETE" });
-            state.activePodcastId = null;
-            await refreshCourses(state.activeId, res.snapshot);
-          },
-        }),
-      );
-      const turnsWrap = el("div", { class: "sw-pod-turns", id: "sw-pod-turns" });
-      turns.forEach((t, idx) => {
-        const isNow = state.podPlaying && state.podSpeakIdx === idx;
-        turnsWrap.append(el("div", {
-          class: `sw-pod-turn ${t.role || "host_a"}${isNow ? " speaking" : ""}`,
-          onclick: () => playPodcastTurns(turns, idx),
-          title: "点击从这一轮开始播放",
-          style: "cursor:pointer;",
-        },
-          el("strong", { style: "color:var(--accent);margin-right:0.4rem;", text: `${t.role === "host_a" ? "👨‍🏫" : "🧑‍🎓"} ${t.speaker}：` }),
-          renderInline(t.text || ""),
-        ));
-      });
-      podCard.append(playerBar, turnsWrap);
-    } else {
-      podCard.append(el("p", { style: "font-size:0.83rem;color:var(--ink-muted);margin:0.35rem 0 0;", text: "点击上方按钮，自动把你的教材章节、预习盲区和错题编成一段 3-4 分钟的双人对话播客，支持浏览器零流量双音色倍速朗读！" }));
-    }
-    body.append(podCard);
-
-    // 4. 12-Week Study Activity & Pomodoro Focus Heatmap!
+    // 3. 12-Week Study Activity & Pomodoro Focus Heatmap!
     const hm = snap.focus_heatmap || { total_focus_minutes: 0, total_focus_sessions: 0, active_streak_days: 0, days: [], recent_sessions: [] };
     const hmGrid = el("div", { class: "sw-hm-grid", id: "sw-hm-grid" });
     for (const d of (hm.days || [])) {
@@ -5821,7 +5641,7 @@
       ["records", "📝", "tabRecords", summary.mistakes_open],
       ["quiz", "🧪", "tabQuiz", summary.quizzes_count || 0],
       ["notes", "✨", "tabNotes", summary.notes_count],
-      ["ecosystem", "🗺️", "tabEcosystem", summary.podcasts_count || 0],
+      ["ecosystem", "🗺️", "tabEcosystem", null],
       ["profile", "👤", "tabProfile", summary.weak_points_count || 0],
     ]) {
       tabs.append(el("button", {

@@ -477,14 +477,6 @@ class PreclassPreviewPatchRequest(Record):
     classroom_questions: list[Annotated[str, Field(min_length=1, max_length=300)]] | None = None
 
 
-class AudioOverviewCreateRequest(Record):
-    focus: Annotated[str, Field(max_length=200)] | None = None
-    style: Literal["feynman_duo", "exam_cram", "socratic_debate"] = "feynman_duo"
-    ui_language: Literal["en-US", "zh-CN"] = "zh-CN"
-    provider_id: Annotated[str, Field(max_length=40)] | None = None
-    model: Annotated[str, Field(max_length=160)] | None = None
-
-
 class FocusSessionCreateRequest(Record):
     topic: Annotated[str, Field(max_length=140)] = ""
     minutes: Annotated[int, Field(ge=1, le=240)] = 25

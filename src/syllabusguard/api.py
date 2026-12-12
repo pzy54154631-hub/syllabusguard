@@ -26,7 +26,7 @@ from . import study_advanced
 from . import study_ecosystem
 from . import study_notebook
 from .llm_client import ProviderError, ProviderResponseTooLarge
-from .schemas import (AgentTurnRequest, AudioOverviewCreateRequest, BilingualParityRequest,
+from .schemas import (AgentTurnRequest, BilingualParityRequest,
                       ChapterReviewCreateRequest, ChapterReviewPatchRequest, CompileLatexRequest,
                       ExamSprintPlanRequest, ExportMarkdownPdfRequest, FocusSessionCreateRequest,
                       HandwritingInspectRequest, HandwritingLatexRequest, Language, MaterialOcrPagesRequest,
@@ -397,7 +397,6 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         notes = store.workspaces.list_course_notes(workspace_id)
         quizzes = store.workspaces.list_mock_quizzes(workspace_id)
         previews = store.workspaces.list_course_previews(workspace_id)
-        podcasts = store.workspaces.list_course_podcasts(workspace_id)
         chapter_reviews = store.workspaces.list_chapter_reviews(workspace_id)
         semester_plans = store.workspaces.list_semester_plans(workspace_id)
         focus_heatmap = study_ecosystem.build_focus_heatmap(store.workspaces, workspace_id)
@@ -412,7 +411,6 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             "notes": notes,
             "quizzes": quizzes,
             "previews": previews,
-            "podcasts": podcasts,
             "chapter_reviews": chapter_reviews,
             "semester_plans": semester_plans,
             "focus_heatmap": focus_heatmap,
@@ -428,7 +426,6 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
                 "notes_count": len(notes),
                 "quizzes_count": len(quizzes),
                 "previews_count": len(previews),
-                "podcasts_count": len(podcasts),
                 "chapters_reviewed_count": len(chapter_reviews),
                 "plans_count": len(semester_plans),
                 "focus_minutes": focus_heatmap["total_focus_minutes"],
@@ -1000,26 +997,6 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             return study_ecosystem.build_overleaf_latex_payload(body.title, body.content)
         except ValueError as exc:
             raise InvalidRequest(str(exc)) from None
-
-    @app.post("/api/study/courses/{workspace_id}/audio-overview")
-    async def study_create_audio_overview(workspace_id: str, request: Request, body: AudioOverviewCreateRequest):
-        """Generate a NotebookLM-style 2-host conversational study podcast grounded in materials & weak points."""
-        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
-        try:
-            podcast = await run_in_threadpool(
-                study_ecosystem.generate_audio_overview_podcast,
-                store.workspaces, workspace_id,
-                focus=body.focus, style=body.style, client=client, ui_language=body.ui_language,
-            )
-        except LookupError:
-            raise service.NotFound("Unknown course workspace.") from None
-        return {"podcast": podcast, "snapshot": _course_snapshot(workspace_id)}
-
-    @app.delete("/api/study/courses/{workspace_id}/audio-overview/{podcast_id}")
-    def study_delete_audio_overview(workspace_id: str, podcast_id: str):
-        if not store.workspaces.delete_course_podcast(workspace_id, podcast_id):
-            raise service.NotFound("Audio overview podcast not found.")
-        return {"deleted": podcast_id, "snapshot": _course_snapshot(workspace_id)}
 
     @app.post("/api/study/courses/{workspace_id}/focus-sessions")
     def study_log_focus_session(workspace_id: str, body: FocusSessionCreateRequest):

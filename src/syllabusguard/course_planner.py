@@ -651,7 +651,7 @@ def _parse_syllabus_weeks_deterministic(syllabus_text: str, materials: list[dict
                 "tasks": [
                     {"id": f"w{wn}_t1", "text": "生成期末倒计时冲刺计划并编译可打印 A4 PDF", "done": False},
                     {"id": f"w{wn}_t2", "text": "限时完成 2 套历年期末仿真模拟卷", "done": False},
-                    {"id": f"w{wn}_t3", "text": "通勤听双人考前音频播客巩固避坑清单", "done": False},
+                    {"id": f"w{wn}_t3", "text": "用 Anki 闪卡与章节自检清单过一遍全书核心定理与避坑点", "done": False},
                 ],
             })
         else:

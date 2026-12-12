@@ -5,9 +5,8 @@ students actually use every day:
 1. Interactive Course Knowledge & Weakness Mindmap + XMind/Markmap/Mermaid export
 2. Obsidian Bi-Directional Vault (.zip) with native JSON Canvas v1.0 spatial map
 3. Notion / Yuque (语雀) Exam Progress Database Exporter (UTF-8 BOM CSV + Markdown)
-4. NotebookLM-Style 2-Host Audio Overview Podcast Generator (Markdown + SRT + Browser TTS)
-5. Overleaf 1-Click Direct LaTeX Launch Payload Builder
-6. Pomodoro Focus Session Logger & 12-Week GitHub-Style Study Activity Heatmap
+4. Overleaf 1-Click Direct LaTeX Launch Payload Builder
+5. Pomodoro Focus Session Logger & 12-Week GitHub-Style Study Activity Heatmap
 """
 from __future__ import annotations
 
@@ -18,7 +17,6 @@ import json
 import re
 import zipfile
 from datetime import datetime, timedelta, timezone
-from time import monotonic
 
 from . import local_latex, study_advanced, study_notebook
 
@@ -27,42 +25,6 @@ def _safe_filename(name: str, fallback: str = "course", max_len: int = 44) -> st
     clean = re.sub(r'[\\/:*?"<>|\r\n]+', "_", (name or "").strip())
     clean = re.sub(r"\s+", "_", clean).strip("._ ")
     return (clean[:max_len] or fallback)
-
-
-def _strip_latex_for_speech(text: str) -> str:
-    """Turn common math notation into natural spoken text for browser TTS / podcasts."""
-    s = (text or "").replace("\r\n", "\n")
-    s = re.sub(r"<think>[\s\S]*?</think>\s*", "", s, flags=re.IGNORECASE)
-    replacements = [
-        (r"\\sup\b", "上确界 sup "),
-        (r"\\inf\b", "下确界 inf "),
-        (r"\\forall\b", "对任意 "),
-        (r"\\exists\b", "存在 "),
-        (r"\\varepsilon|\\epsilon", "epsilon "),
-        (r"\\delta\b", "delta "),
-        (r"\\mathbb\{R\}", "实数集 R "),
-        (r"\\mathbb\{Q\}", "有理数集 Q "),
-        (r"\\mathbb\{N\}", "自然数集 N "),
-        (r"\\subseteq|\\subset", "包含于 "),
-        (r"\\in\b", "属于 "),
-        (r"\\notin\b", "不属于 "),
-        (r"\\le|\\leq", "小于等于 "),
-        (r"\\ge|\\geq", "大于等于 "),
-        (r"\\neq", "不等于 "),
-        (r"\\to|\\rightarrow", "趋近于 "),
-        (r"\\infty", "无穷大 "),
-        (r"\\lim\b", "极限 "),
-        (r"\\sum\b", "求和 "),
-        (r"\\int\b", "积分 "),
-        (r"\\frac\{([^{}]+)\}\{([^{}]+)\}", r"\1 除以 \2"),
-    ]
-    for pat, rep in replacements:
-        s = re.sub(pat, rep, s)
-    s = re.sub(r"\\(?:text|mathbf|mathrm|mathcal)\{([^{}]+)\}", r"\1", s)
-    s = re.sub(r"\$\$|\$", "", s)
-    s = re.sub(r"\\[a-zA-Z]+", " ", s)
-    s = re.sub(r"[{}*_`#]+", "", s)
-    return re.sub(r"\s+", " ", s).strip()
 
 
 # =========================================================================
@@ -384,7 +346,6 @@ def export_obsidian_vault_zip(store, workspace_id: str) -> dict:
     records = store.list_assessment_records(workspace_id)
     previews = store.list_course_previews(workspace_id)
     notes = store.list_course_notes(workspace_id)
-    podcasts = store.list_course_podcasts(workspace_id)
     profile = store.get_course_profile(workspace_id) or study_advanced.sync_personal_profile(store, workspace_id)
     mindmap = build_course_mindmap(store, workspace_id)
 
@@ -457,21 +418,12 @@ def export_obsidian_vault_zip(store, workspace_id: str) -> dict:
             )
             _put(fname, body)
 
-        # 5. Podcasts (if any)
-        pod_links = []
-        for idx, pd in enumerate(podcasts, start=1):
-            fname = f"04_考前音频播客/{idx:02d}_{_safe_filename(pd['title'], 'podcast')}.md"
-            stem = fname.rsplit("/", 1)[-1][:-3]
-            pod_links.append(f"- [[{stem}]]（约 {pd.get('duration_min', 4)} 分钟）")
-            turns_md = "\n\n".join(f"**{t.get('speaker', 'Host')}**：{t.get('text', '')}" for t in (pd.get("turns") or []))
-            _put(fname, f"---\ntitle: \"{pd['title'].replace(chr(34), chr(39))}\"\ntags: [syllabusguard, 音频播客]\n---\n\n# {pd['title']}\n\n{turns_md}\n")
-
-        # 6. Personal Learning Profile
+        # 5. Personal Learning Profile
         wps = (profile or {}).get("weak_points") or []
         wp_md = "\n".join(f"- [ ] **[[{w['topic']}]]** ({w.get('severity', 'medium')}): {w.get('note', '')}" for w in wps) or "- 暂无"
         mp_md = "\n".join(f"- [x] [[{t}]]" for t in ((profile or {}).get("mastered_points") or [])) or "- 暂无"
         _put(
-            "05_个人薄弱点档案.md",
+            "04_个人薄弱点档案.md",
             f"---\ntags: [syllabusguard, 学习档案, {course_slug}]\n---\n\n"
             f"# {course['title']} · 个人学习档案\n\n"
             f"> {(profile or {}).get('agent_summary', '')}\n\n"
@@ -480,16 +432,15 @@ def export_obsidian_vault_zip(store, workspace_id: str) -> dict:
             f"## 个人备忘文档\n\n{(profile or {}).get('personal_doc', '')}\n",
         )
 
-        # 7. Root Map of Content (MOC)
+        # 6. Root Map of Content (MOC)
         mat_bullets = "\n".join(f"- `{m['kind']}` **{m['title']}** ({m.get('page_count', 1)}p)" for m in materials[:24]) or "- 暂无"
         moc = (
             f"---\ntitle: \"{course['title']} 课程总览 MOC\"\ntags: [MOC, syllabusguard, {course_slug}]\n---\n\n"
             f"# 🎓 {course['title']} · Obsidian 双链知识库主页 (MOC)\n\n"
-            f"> 由 **学脉 · SyllabusGuard** 一键导出 —— 包含 [[00_课程知识全景.canvas|🗺️ Obsidian 空间画布]]、[[00_思维导图_XMind_Markmap|🧠 思维导图大纲]] 与 [[05_个人薄弱点档案|👤 个人薄弱点档案]]。\n\n"
+            f"> 由 **学脉 · SyllabusGuard** 一键导出 —— 包含 [[00_课程知识全景.canvas|🗺️ Obsidian 空间画布]]、[[00_思维导图_XMind_Markmap|🧠 思维导图大纲]] 与 [[04_个人薄弱点档案|👤 个人薄弱点档案]]。\n\n"
             f"## 📖 课前预习 ({len(prev_links)})\n" + ("\n".join(prev_links) or "- 暂无") + "\n\n"
             f"## 📝 艾宾浩斯错题本 ({len(rec_links)})\n" + ("\n".join(rec_links) or "- 暂无") + "\n\n"
             f"## ✨ 智能笔记与冲刺卡 ({len(note_links)})\n" + ("\n".join(note_links) or "- 暂无") + "\n\n"
-            + (f"## 🎧 考前双人播客 ({len(pod_links)})\n" + "\n".join(pod_links) + "\n\n" if pod_links else "")
             + f"## 📚 已索引课程资料 ({len(materials)})\n{mat_bullets}\n"
         )
         _put("00_课程主页_MOC.md", moc)
@@ -589,153 +540,7 @@ def export_notion_yuque_dashboard(store, workspace_id: str) -> dict:
 
 
 # =========================================================================
-# 4. NotebookLM-Style 2-Host Study Podcast (Audio Overview)
-# =========================================================================
-
-def _format_srt(turns: list[dict]) -> str:
-    """Export spoken podcast turns as standard .srt subtitles."""
-    lines = []
-    cur_sec = 0
-    for idx, t in enumerate(turns, start=1):
-        txt = (t.get("spoken_text") or t.get("text") or "").strip()
-        dur = max(4, min(28, int(len(txt) / 5.5)))
-        s0 = f"{cur_sec // 3600:02d}:{(cur_sec % 3600) // 60:02d}:{cur_sec % 60:02d},000"
-        cur_sec += dur
-        s1 = f"{cur_sec // 3600:02d}:{(cur_sec % 3600) // 60:02d}:{cur_sec % 60:02d},000"
-        lines.append(f"{idx}\n{s0} --> {s1}\n[{t.get('speaker', 'Host')}] {txt}\n")
-    return "\n".join(lines)
-
-
-def generate_audio_overview_podcast(
-    store,
-    workspace_id: str,
-    *,
-    focus: str | None = None,
-    style: str = "feynman_duo",
-    client=None,
-    ui_language: str = "zh-CN",
-) -> dict:
-    """Generate a lively NotebookLM-style 2-host conversational study podcast grounded in the course."""
-    course = store.get_workspace(workspace_id)
-    if course is None:
-        raise LookupError("Course workspace not found.")
-
-    started = monotonic()
-    materials = store.list_materials(workspace_id, include_text=True)
-    records = store.list_assessment_records(workspace_id)
-    previews = store.list_course_previews(workspace_id)
-    profile = store.get_course_profile(workspace_id) or study_advanced.sync_personal_profile(store, workspace_id)
-
-    clean_focus = (focus or "").strip()
-    if not clean_focus:
-        if previews:
-            clean_focus = previews[0]["topic"]
-        elif records:
-            clean_focus = records[0]["topic"]
-        else:
-            clean_focus = course["title"]
-
-    zh = ui_language == "zh-CN" or study_notebook._has_cjk(course["title"] + clean_focus)
-    host_a = "林教授" if zh else "Prof. Lin"
-    host_b = "小脉同学" if zh else "Alex"
-
-    chunks = study_notebook.retrieve_material_context(materials, clean_focus, top_k=3)
-    due_recs = [r for r in records if r["status"] != "mastered"][:4]
-    active_gaps = [g for pv in previews[:2] for g in (pv.get("preview_gaps") or [])][:4]
-
-    turns: list[dict] = []
-    generated_by = "offline"
-
-    if client is not None:
-        mat_ctx = "\n".join(f"- [{c['title']}] {c['excerpt'][:360]}" for c in chunks) or "- 课程综合材料"
-        gap_ctx = "\n".join(f"- 预习盲区「{g.get('step')}」: {g.get('explanation', '')[:120]}" for g in active_gaps) or "- 无"
-        rec_ctx = "\n".join(f"- 错题「{r['topic']}」: {r['mistake_summary'][:120]} (订正: {r.get('correction_note') or ''})" for r in due_recs) or "- 无"
-
-        sys_prompt = (
-            "You are producing a crisp, high-energy NotebookLM-style 2-host academic study podcast (3-4 minutes) for a university student.\n"
-            f"Hosts: host_a = '{host_a}' (sharp, warm professor who nails intuition, exam traps & proof structure), "
-            f"host_b = '{host_b}' (curious student asking the exact naive mistakes & counterexamples everyone trips over).\n"
-            "Rules:\n"
-            "1. Produce 8 to 10 punchy alternating turns (each 35-95 words — conversational, zero dry textbook drone!).\n"
-            "2. Directly address the student's real pre-class preview blind spots & homework mistakes listed below.\n"
-            "3. In `text`, you may include clean inline math `$...$`; in `spoken_text`, write natural read-aloud prose without raw LaTeX backslashes.\n"
-            "Return STRICT JSON ONLY:\n"
-            '{"title": "catchy episode title", "turns": [{"role": "host_a"|"host_b", "speaker": "name", "text": "display text with $math$", "spoken_text": "natural TTS speech"}]}'
-            + ("\nWrite naturally in Simplified Chinese." if zh else "\nWrite naturally in clear English.")
-        )
-        user_prompt = (
-            f"Course: {course['title']} | Episode Focus: {clean_focus} | Style: {style}\n\n"
-            f"=== Relevant Course Material ===\n{mat_ctx}\n\n"
-            f"=== Student's Preview Blind Spots ===\n{gap_ctx}\n\n"
-            f"=== Student's Open Mistakes ===\n{rec_ctx}"
-        )
-        try:
-            if hasattr(client, "timeout") and getattr(client, "timeout", 25) < 55:
-                client.timeout = 55
-            reply = client.chat([
-                {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": user_prompt},
-            ], max_tokens=2000)
-            parsed = study_advanced._extract_json_block(reply.content)
-            if isinstance(parsed, dict) and isinstance(parsed.get("turns"), list) and len(parsed["turns"]) >= 4:
-                for idx, t in enumerate(parsed["turns"][:12]):
-                    if not isinstance(t, dict) or not str(t.get("text") or "").strip():
-                        continue
-                    role = "host_a" if str(t.get("role") or ("host_a" if idx % 2 == 0 else "host_b")) == "host_a" else "host_b"
-                    speaker = str(t.get("speaker") or (host_a if role == "host_a" else host_b)).strip()[:24]
-                    txt = str(t["text"]).strip()
-                    spoken = str(t.get("spoken_text") or "").strip() or _strip_latex_for_speech(txt)
-                    turns.append({"role": role, "speaker": speaker, "text": txt, "spoken_text": spoken})
-                if turns:
-                    ep_title = str(parsed.get("title") or f"🎧 考前音频串讲 · {clean_focus[:30]}").strip()[:90]
-                    generated_by = reply.model or client.model or "live-llm"
-        except Exception:
-            turns = []
-
-    if not turns:
-        ep_title = f"🎧 双人考前串讲 · {clean_focus[:32]}" if zh else f"🎧 Study Audio Overview · {clean_focus[:32]}"
-        gap_line = (
-            f"特别是你刚在课前预习里卡住的「{active_gaps[0].get('step')}」"
-            if active_gaps else "特别是大家考前最容易漏前提的那一步"
-        )
-        mistake_line = (
-            f"还有你错题本里记的那道「{due_recs[0]['topic']}」——{due_recs[0].get('root_cause') or '容易漏掉边界验证'}"
-            if due_recs else "还有证明题里经常把充分性和必要性混在一起写的坑"
-        )
-        raw_script = [
-            ("host_a", host_a, f"欢迎收听《{course['title']}》3 分钟考前双人串讲！今天咱们专门拆解「{clean_focus}」，走路上戴着耳机就能把核心逻辑盘顺。"),
-            ("host_b", host_b, f"林教授，老实说我每次看到这一节满屏符号就发怵——考前最核心到底要抓哪根主线呀？"),
-            ("host_a", host_a, f"别背整页纸！先抓两件事：第一是直觉和反例，问自己如果去掉定理的一个前提会出什么反例；第二是{gap_line}，那一步正是老师阅卷的踩分点。"),
-            ("host_b", host_b, f"哇，说到点子上了！我平时做证明题经常只写完一半不等式就觉得结束了，总漏掉 $\\varepsilon$ 最小性或边界检查。"),
-            ("host_a", host_a, f"太典型了！记住「逆向草稿、正向书写」：草稿纸上先把总误差 $\\varepsilon$ 拆成 $\\varepsilon/2 + \\varepsilon/2$，卷面上再一步步把上界和最小性写满。"),
-            ("host_b", host_b, f"那针对我最近的薄弱点呢？我怕进了考场又在同一个坑里栽第二次。"),
-            ("host_a", host_a, f"我刚翻了你的学习档案，{mistake_line}。今天听完播客后，花 2 分钟回错题本独立默写一遍关键第一步，或者点一下「错题变式小测」抽查自己。"),
-            ("host_b", host_b, f"明白！直觉反例 + 拆步写满前提 + 睡前刷一遍 Anki 公式卡。谢谢林教授，这下心里有底多了！"),
-        ] if zh else [
-            ("host_a", host_a, f"Welcome to your 3-minute Audio Overview for {course['title']}! Today we unpack {clean_focus}."),
-            ("host_b", host_b, "Honestly, the dense notation makes me freeze up—what is the one mental hook I should hold onto?"),
-            ("host_a", host_a, "Start with a crisp counterexample: ask what breaks if you drop one hypothesis, then separate your proof into two explicit rubric checks."),
-            ("host_b", host_b, "Got it! Checking hypotheses first, then closing my weakest proof step with an active-recall Anki card tonight."),
-        ]
-        for role, spk, txt in raw_script:
-            turns.append({"role": role, "speaker": spk, "text": txt, "spoken_text": _strip_latex_for_speech(txt)})
-
-    total_chars = sum(len(t["spoken_text"]) for t in turns)
-    dur_min = max(2, min(12, round(total_chars / 220) or 3))
-    saved = store.create_course_podcast(
-        workspace_id, title=ep_title, focus=clean_focus, style=style,
-        turns=turns, duration_min=dur_min, generated_by=generated_by,
-    )
-    saved["srt_content"] = _format_srt(turns)
-    saved["script_markdown"] = f"# {saved['title']}\n\n" + "\n\n".join(
-        f"**{t['speaker']}**：{t['text']}" for t in turns
-    ) + "\n"
-    saved["latency_ms"] = round(1000 * (monotonic() - started))
-    return saved
-
-
-# =========================================================================
-# 5. Overleaf 1-Click Direct Launch Payload Builder
+# 4. Overleaf 1-Click Direct Launch Payload Builder
 # =========================================================================
 
 def build_overleaf_latex_payload(title: str, content: str) -> dict:

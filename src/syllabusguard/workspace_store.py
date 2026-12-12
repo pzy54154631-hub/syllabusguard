@@ -128,17 +128,6 @@ class WorkspaceStore:
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS previews_by_workspace ON course_previews(workspace_id, updated_at);
-            CREATE TABLE IF NOT EXISTS course_podcasts (
-                podcast_id TEXT PRIMARY KEY,
-                workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
-                title TEXT NOT NULL,
-                focus TEXT,
-                style TEXT NOT NULL DEFAULT 'feynman_duo',
-                turns_json TEXT NOT NULL,
-                duration_min INTEGER NOT NULL DEFAULT 4,
-                generated_by TEXT NOT NULL DEFAULT 'offline',
-                created_at TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS podcasts_by_workspace ON course_podcasts(workspace_id, created_at);
             CREATE TABLE IF NOT EXISTS study_focus_sessions (
                 session_id TEXT PRIMARY KEY,
                 workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
@@ -767,43 +756,6 @@ class WorkspaceStore:
         with self.transaction() as db:
             ok = bool(db.execute("DELETE FROM course_previews WHERE workspace_id=? AND preview_id=?",
                                  (workspace_id, preview_id)).rowcount)
-            if ok:
-                db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
-            return ok
-
-    # ------------------------------------------------- audio overview podcasts
-
-    @staticmethod
-    def _decode_podcast(row):
-        d = dict(row)
-        d["turns"] = json.loads(d.pop("turns_json"))
-        return d
-
-    def create_course_podcast(self, workspace_id, *, title, focus=None, style="feynman_duo",
-                              turns=None, duration_min=4, generated_by="offline"):
-        pid, now = uuid4().hex, _now()
-        with self.transaction() as db:
-            db.execute("""INSERT INTO course_podcasts
-                (podcast_id,workspace_id,title,focus,style,turns_json,duration_min,generated_by,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?)""",
-                (pid, workspace_id, title, focus, style,
-                 json.dumps(list(turns or []), ensure_ascii=False),
-                 int(duration_min or 4), generated_by, now))
-            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
-        with self.lock:
-            row = self._db.execute("SELECT * FROM course_podcasts WHERE podcast_id=?", (pid,)).fetchone()
-            return self._decode_podcast(row)
-
-    def list_course_podcasts(self, workspace_id):
-        with self.lock:
-            rows = self._db.execute("SELECT * FROM course_podcasts WHERE workspace_id=? ORDER BY created_at DESC",
-                                    (workspace_id,))
-            return [self._decode_podcast(row) for row in rows]
-
-    def delete_course_podcast(self, workspace_id, podcast_id):
-        with self.transaction() as db:
-            ok = bool(db.execute("DELETE FROM course_podcasts WHERE workspace_id=? AND podcast_id=?",
-                                 (workspace_id, podcast_id)).rowcount)
             if ok:
                 db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
             return ok
