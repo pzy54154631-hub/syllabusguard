@@ -997,6 +997,90 @@ def test_cn_edition_and_pain_point_upgrades(tmp_path):
         hm = pomo.json()["snapshot"]["focus_heatmap"]
         assert hm["total_focus_minutes"] >= 25 and hm["active_streak_days"] >= 1 and len(hm["days"]) == 84
 
+        # 14. Past-Exam 1:1 Simulator + Chapter Summary/Review (+Feynman) + Syllabus Semester Plan & .ics Export!
+        sim = client.post(
+            f"/api/study/courses/{wid}/exams/simulate",
+            json={
+                "past_exam_text": (
+                    "2025年数学分析期中考试真题\n"
+                    "一、概念辨析选择题（30分）\n1. 若集合 A 有上界，则 sup A 是否必属于 A？\n"
+                    "二、定理证明题（40分）\n2. 设 A, B 非空有上界，用 ε 定义证明 sup(A+B) = sup A + sup B。\n"
+                    "三、极限计算题（30分）\n3. 求递推数列极限。"
+                ),
+                "question_count": 4,
+                "duration_min": 90,
+                "difficulty": "exam_exact",
+                "ui_language": "zh-CN",
+            },
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert sim.status_code == 200, sim.text
+        sdata = sim.json()
+        assert len(sdata["quiz"]["questions"]) == 4
+        assert sdata["blueprint"]["sections"] and sdata["blueprint"]["common_traps"]
+        assert "全真仿真试题卷" in sdata["question_paper_markdown"]
+        assert "参考答案与踩分点解析卷" in sdata["answer_key_markdown"]
+
+        ch_rev = client.post(
+            f"/api/study/courses/{wid}/chapters/review",
+            json={"material_id": ch1_id, "chapter_title": "第一章 实数集与函数", "ui_language": "zh-CN"},
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert ch_rev.status_code == 200, ch_rev.text
+        rev = ch_rev.json()["review"]
+        rid_ch = rev["review_id"]
+        assert rev["key_formulas"] and rev["pitfalls"] and len(rev["checklist"]) >= 4
+
+        ck_upd = list(rev["checklist"])
+        ck_upd[0]["done"] = True
+        ck_upd[1]["done"] = True
+        rev_patch = client.patch(
+            f"/api/study/courses/{wid}/chapters/review/{rid_ch}",
+            json={
+                "checklist": ck_upd,
+                "feynman_attempt": "上确界是最小上界，前提是实数集非空有上界，反例 (0,1) 没有最大数但有上确界 1，证明需要写上界和 ε 最小性两步。",
+                "ui_language": "zh-CN",
+            },
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert rev_patch.status_code == 200, rev_patch.text
+        rp = rev_patch.json()["review"]
+        assert rp["mastery_pct"] == 50 and "费曼复述体检" in rp["feynman_feedback"]
+
+        plan_res = client.post(
+            f"/api/study/courses/{wid}/semester-plan",
+            json={
+                "syllabus_text": (
+                    "第1周：第一章 实数集与函数（确界原理）\n"
+                    "第2周：第二章 数列极限与单调有界定理\n"
+                    "第8周：期中考试与前半学期复盘\n"
+                    "第16周：期末考试冲刺"
+                ),
+                "total_weeks": 16,
+                "weekly_hours": 6,
+                "target_goal": "数学分析满绩拿 A",
+                "ui_language": "zh-CN",
+            },
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert plan_res.status_code == 200, plan_res.text
+        pl = plan_res.json()["plan"]
+        pl_id = pl["plan_id"]
+        assert len(pl["weeks"]) >= 4 and pl["milestones"]
+
+        upd_weeks = list(pl["weeks"])
+        upd_weeks[0]["tasks"][0]["done"] = True
+        pl_patch = client.patch(
+            f"/api/study/courses/{wid}/semester-plan/{pl_id}",
+            json={"weeks": upd_weeks},
+        )
+        assert pl_patch.status_code == 200 and pl_patch.json()["plan"]["completion_pct"] > 0
+
+        ics_res = client.get(f"/api/study/courses/{wid}/semester-plan/{pl_id}/ics")
+        assert ics_res.status_code == 200, ics_res.text
+        ics = ics_res.json()
+        assert ics["events_count"] >= 4 and "BEGIN:VCALENDAR" in ics["ics_content"] and "BEGIN:VEVENT" in ics["ics_content"]
+
 
 def test_workbench_static_assets_and_js_syntax():
     with TestClient(create_app(db_path=":memory:")) as client:

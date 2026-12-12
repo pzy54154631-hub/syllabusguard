@@ -12,7 +12,7 @@
 [![Tests](https://img.shields.io/badge/Tests-620%20Py%20%2B%2015%20JS-15803d?style=for-the-badge)](https://github.com/pzy54154631-hub/syllabusguard/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](./LICENSE)
 
-[**🌐 在线互动产品官网**](https://pzy54154631-hub.github.io/syllabusguard/) · [**English README**](./README.md) · [**🇨🇳 国内版部署指南**](./README.cn-edition.md) · [**🚀 60 秒快速启动**](#60-秒快速启动) · [**📦 Release v1.1.0**](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.1.0)
+[**🌐 在线互动产品官网**](https://pzy54154631-hub.github.io/syllabusguard/) · [**English README**](./README.md) · [**🇨🇳 国内版部署指南**](./README.cn-edition.md) · [**🚀 60 秒快速启动**](#60-秒快速启动) · [**📦 Release v1.2.0**](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.2.0)
 
 <br/>
 
@@ -35,9 +35,9 @@
 
 <br/>
 
-| 🔥 期末倒计时冲刺 + 1.0 秒本地 XeLaTeX 编译 A4 PDF | 📷 暗色模式「拍照先转标准 LaTeX → 苏格拉底助教追问」 |
+| 🔥 期末倒计时冲刺 + 1.0 秒本地 XeLaTeX 编译 A4 PDF | 📄 历年真题命题剖析 → 1:1 仿真模拟卷 + A4 试题 PDF |
 | :---: | :---: |
-| ![国内专门版主工作台与本地XeLaTeX编译截图](./docs/screenshots/cn-workbench-sprint-pdf.png) | ![暗色模式拍照转LaTeX苏格拉底对话截图](./docs/screenshots/photo-to-latex-socratic-chat.png) |
+| ![国内专门版主工作台与本地XeLaTeX编译截图](./docs/screenshots/cn-workbench-sprint-pdf.png) | ![历年真题风格剖析与1比1仿真模拟卷实机截屏](./docs/screenshots/past-exam-simulator.png) |
 
 </details>
 
@@ -113,9 +113,10 @@ docker compose up -d --build
 3. **💬 苏格拉底引导 / 🎯 严厉考官踩点抽考**：支持上传/粘贴题图先转 LaTeX 再问任意模型；支持 **🔒 严守资料防幻觉**、**点击引用溯源原文**、以及 **DeepSeek-R1 `<think>` 可折叠深度思考链**。
 4. **✍️ 手写笔记多方交叉校验转 LaTeX**：已上传大 PDF 零重传直选，超长文档自动分段转写再合并（本地最多 200 页、云端/混合最多 120 页）；转写完成**自动呈现 KaTeX 网页排版预览**并**自动本地 `xelatex` 编译出可内嵌查看与下载的 PDF**。
 5. **📝 艾宾浩斯错题本**：支持 **`📷 拍错题一键入库`**（自动去杂迹还原干净原题 + 拆解错因与订正）、1/3/7/14 天到期复盘提醒、一键 **`🎯 生成错题变式重做卷`**、**`🃏 导出 Anki 闪卡`** 与 **`🖨️ 导出错题本 A4 PDF`**。
-6. **🧪 Mock 小测 & 👤 个人实时学习档案**：结合教材与薄弱点出题，交卷批改后错题自动回流错题本、存档为可检索反馈资料并实时更新你的个人文档（支持用户随时编辑）。
-7. **🔥 期末/考研倒计时冲刺 & A4 速背卡**：按考试倒计时天数生成每日排期 + 考前公式/避坑速背卡，一键本地编译可打印 A4 PDF 或导出 Anki 闪卡。
-8. **🗺️ 跨学习工具生态互联 & 双人音频播客（`🗺️ 图谱与生态`）**：一键导出 **Obsidian 双链库 + 原生 `.canvas` 空间导图 (`.zip`)**、**Notion / 语雀看板 (`.csv`)**、**XMind / Markmap / Mermaid 思维导图**、**Overleaf 一键直传打开**；内置**可点击 SVG 课程知识与薄弱点热力图谱**、**NotebookLM 式双人考前音频播客（浏览器原生双音色倍速免费播放 + `.md`/`.srt` 下载）** 与 **🍅 番茄钟 12 周学习热力图**。
+6. **📅 课程大纲全学期规划 & 📚 章节总结与回顾（`📅 规划与章节`）**：导入课程大纲（上传 PDF/Word/照片或粘贴）自动生成逐周任务卡与进度条，支持一键导出 **`.ics` 日历文件**（直导 Apple/Google/华为/飞书日历）；任选章节生成核心定理公式卡、高频陷阱、可打钩掌握度自检清单与 **🗣️ 费曼 30 秒默写自测**。
+7. **📄 历年真题 1:1 仿真模拟卷 & 🧪 Mock 小测（`🧪 模拟与真题`）**：上传或粘贴以前考试真题，自动剖析题型分值、高频考点与阅卷坑，1:1 命制全新仿真模拟卷并支持一键编译 **A4 试题卷 / 解析卷 PDF** 与 Overleaf 打开；交卷批改后错题自动回流错题本并实时更新个人档案。
+8. **🔥 期末/考研倒计时冲刺 & A4 速背卡**：按考试倒计时天数生成每日排期 + 考前公式/避坑速背卡，一键本地编译可打印 A4 PDF 或导出 Anki 闪卡。
+9. **🗺️ 跨学习工具生态互联 & 双人音频播客（`🗺️ 图谱与生态`）**：一键导出 **Obsidian 双链库 + 原生 `.canvas` 空间导图 (`.zip`)**、**Notion / 语雀看板 (`.csv`)**、**XMind / Markmap / Mermaid 思维导图**、**Overleaf 一键直传打开**；内置**可点击 SVG 课程知识与薄弱点热力图谱**、**NotebookLM 式双人考前音频播客（浏览器原生双音色倍速免费播放 + `.md`/`.srt` 下载）** 与 **🍅 番茄钟 12 周学习热力图**。
 
 ---
 

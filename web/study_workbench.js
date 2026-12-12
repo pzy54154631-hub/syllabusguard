@@ -55,8 +55,9 @@
       masteredCount: "已掌握",
       noMistakesShort: "还没有错题记录，每次 HW 或考试后顺手记一条，AI 会自动帮你盯防。",
       tabPreview: "课前预习",
+      tabPlanner: "规划与章节",
       tabChat: "苏格拉底对话",
-      tabQuiz: "Mock 小测",
+      tabQuiz: "模拟与真题",
       tabProfile: "个人学习档案",
       tabHandwriting: "手写转 LaTeX",
       tabRecords: "作业与考试错题",
@@ -168,8 +169,9 @@
       masteredCount: "Mastered",
       noMistakesShort: "No mistakes logged yet. Record HW or exam misses so the tutor watches out for them.",
       tabPreview: "Pre-Class Preview",
+      tabPlanner: "Plan & Chapters",
       tabChat: "Socratic Tutor",
-      tabQuiz: "Mock Quiz",
+      tabQuiz: "Exams & Mock",
       tabProfile: "My Profile",
       tabHandwriting: "Handwriting→LaTeX",
       tabRecords: "HW & Exam Log",
@@ -290,6 +292,29 @@
     pomoTotalMin: 25,
     pomoTimerId: null,
     busyPomoLog: false,
+    plannerSubView: "semester", // "semester" | "chapter"
+    activePlanId: null,
+    sylTextDraft: "",
+    sylUploadName: "",
+    sylUploadB64: "",
+    planWeeks: 16,
+    planWeeklyHours: 6,
+    planGoal: "",
+    busyPlan: false,
+    activeChapterReviewId: null,
+    chapMatId: "",
+    chapTitleDraft: "",
+    busyChapterReview: false,
+    feynmanDraft: "",
+    busyFeynman: false,
+    pastExamText: "",
+    pastExamFileName: "",
+    pastExamFileB64: "",
+    pastExamCount: 6,
+    pastExamDuration: 90,
+    pastExamDiff: "exam_exact",
+    busyPastExam: false,
+    lastSimExamMeta: null,
     activeQuizId: null,
     quizAnswers: {},
     lastQuizFeedback: null,
@@ -1606,6 +1631,12 @@
     state.selectedMapNode = null;
     state.activePodcastId = null;
     state.podcastFocus = "";
+    state.activePlanId = null;
+    state.activeChapterReviewId = null;
+    state.chapMatId = "";
+    state.chapTitleDraft = "";
+    state.feynmanDraft = "";
+    state.lastSimExamMeta = null;
     stopPodcastSpeech();
     state.quizAnswers = {};
     state.lastQuizFeedback = null;
@@ -3109,11 +3140,126 @@
       onclick: () => downloadAnkiDeck("quizzes"),
     });
 
+    // Past-Exam Style Analysis -> 1:1 Simulated Exam Generator!
+    const pastExamsInVault = (snap.materials || []).filter(m => m.kind === "exam");
+    const pastFileIn = el("input", {
+      type: "file", id: "sw-past-exam-file", accept: ".pdf,.docx,.md,.txt,.png,.jpg,.jpeg,.webp", style: "display:none",
+      onchange: async (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        state.pastExamFileName = f.name;
+        state.pastExamFileB64 = await fileToBase64(f);
+        renderWorkbench();
+      },
+    });
+    const pastTextIn = el("textarea", {
+      class: "sw-textarea", id: "sw-past-exam-text", rows: "3",
+      placeholder: "粘贴以前考试/历年真题的题目或提纲（或点上方上传往年试卷 PDF/Word/照片，留空则自动使用资料库里已上传的考试/章节）…",
+      oninput: (e) => { state.pastExamText = e.target.value; },
+    });
+    pastTextIn.value = state.pastExamText;
+    const pastCountSel = el("select", { class: "sw-select", id: "sw-past-exam-count", style: "width:auto;", onchange: (e) => { state.pastExamCount = Number(e.target.value) || 6; } },
+      ...[4, 6, 8].map(n => el("option", { value: String(n), text: `模拟 ${n} 题`, selected: state.pastExamCount === n })),
+    );
+    const pastDiffSel = el("select", { class: "sw-select", id: "sw-past-exam-diff", style: "width:auto;", onchange: (e) => { state.pastExamDiff = e.target.value; } },
+      el("option", { value: "exam_exact", text: "1:1 仿原真题难度", selected: state.pastExamDiff === "exam_exact" }),
+      el("option", { value: "harder", text: "拔高冲刺 (+15%)", selected: state.pastExamDiff === "harder" }),
+      el("option", { value: "foundation", text: "基础夯实版", selected: state.pastExamDiff === "foundation" }),
+    );
+    const pastGenBtn = el("button", {
+      class: "sw-btn primary", type: "button", id: "sw-past-exam-gen",
+      disabled: state.busyPastExam,
+      text: state.busyPastExam ? "正在剖析历年真题并命制仿真卷…" : "🎯 分析往年真题 & 生成 1:1 仿真模拟卷",
+      onclick: async () => {
+        state.busyPastExam = true;
+        state.lastQuizFeedback = null;
+        renderWorkbench();
+        try {
+          const res = await api(`/api/study/courses/${state.activeId}/exams/simulate`, {
+            body: {
+              past_exam_text: state.pastExamText.trim(),
+              uploaded_filename: state.pastExamFileName || undefined,
+              uploaded_base64: state.pastExamFileB64 || undefined,
+              question_count: state.pastExamCount,
+              duration_min: state.pastExamDuration,
+              difficulty: state.pastExamDiff,
+              ui_language: state.lang,
+              ...selectedModelFields(),
+            },
+          });
+          state.busyPastExam = false;
+          state.lastSimExamMeta = res;
+          state.activeQuizId = res.quiz.quiz_id;
+          state.quizAnswers = {};
+          state.pastExamFileName = "";
+          state.pastExamFileB64 = "";
+          await refreshCourses(state.activeId, res.snapshot);
+        } catch (err) {
+          state.busyPastExam = false;
+          renderWorkbench();
+          const st = document.getElementById("sw-quiz-status");
+          if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+        }
+      },
+    });
+    const pastExamBox = el("div", { class: "sw-sprint-box", id: "sw-past-exam-box" },
+      el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.4rem;" },
+        el("strong", { style: "font-size:0.9rem;", text: "📄 输入往年考试 / 历年真题 → 自动剖析命题风格 & 命制 1:1 仿真模拟卷" }),
+        el("div", { style: "display:flex;gap:0.35rem;align-items:center;" },
+          pastExamsInVault.length ? el("span", { class: "sw-tag", text: `资料库已有 ${pastExamsInVault.length} 份真题` }) : null,
+          pastFileIn,
+          el("button", { class: "sw-btn small", type: "button", text: state.pastExamFileName ? `📎 ${state.pastExamFileName}` : "📤 上传往年试卷 (PDF/Word/图)", onclick: () => pastFileIn.click() }),
+        ),
+      ),
+      pastTextIn,
+      el("div", { class: "sw-note-toolbar", style: "margin:0;" }, pastCountSel, pastDiffSel, pastGenBtn),
+    );
+
     body.append(
-      el("p", { class: "sw-card-sub", style: "margin-bottom:0.6rem;", text: "基于你上传的课程资料 + 个人薄弱点定向出题；交卷批改后，错题会自动记入错题档案、存档为学习反馈资料，并实时更新个人学习档案！" }),
+      pastExamBox,
+      el("p", { class: "sw-card-sub", style: "margin-bottom:0.5rem;", text: "或按章节/个人薄弱点快速出常规 Mock 小测；交卷批改后，错题会自动记入错题档案并更新个人学习档案！" }),
       el("div", { class: "sw-note-toolbar" }, focusIn, countSel, diffSel, genBtn, drillMistakesBtn, quizAnkiBtn),
       statusLine,
     );
+
+    // Show Past-Exam Blueprint Analysis + Printable Question/Answer A4 PDF buttons when generated!
+    if (state.lastSimExamMeta && state.lastSimExamMeta.blueprint) {
+      const sm = state.lastSimExamMeta;
+      const bp = sm.blueprint;
+      const bpPdfSlot = el("div");
+      const exportExamPdf = async (title, md, suffix) => {
+        const cres = await api(`/api/study/courses/${state.activeId}/export/pdf`, { body: { title, markdown: md } });
+        if (cres.ok && cres.pdf_base64) {
+          const bin = atob(cres.pdf_base64);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          const url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
+          bpPdfSlot.replaceChildren(el("div", { class: "sw-feedback-banner", style: "margin-top:0.5rem;display:flex;justify-content:space-between;align-items:center;" },
+            el("strong", { text: `✅ ${suffix} A4 PDF 已编译（${cres.compiler} · ${(cres.pdf_bytes_len / 1024).toFixed(1)} KB）` }),
+            el("a", { class: "sw-btn small primary", href: url, download: `${title.replace(/[^\w\u4e00-\u9fff-]+/g, "_")}_${suffix}.pdf`, text: `📥 下载${suffix} PDF` }),
+          ));
+        }
+      };
+      body.append(el("div", { class: "sw-blueprint-box", id: "sw-exam-blueprint-card" },
+        el("div", { style: "display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.4rem;margin-bottom:0.4rem;" },
+          el("strong", { text: `📊 历年真题命题风格剖析（限时 ${sm.duration_min} 分钟 · ${sm.generated_by}）` }),
+          el("div", { style: "display:flex;flex-wrap:wrap;gap:0.3rem;" },
+            (state.localLatex && state.localLatex.tex_compiler_available) ? el("button", { class: "sw-btn small", type: "button", id: "sw-sim-pdf-q", text: "🖨️ 试题卷 A4 PDF", onclick: () => exportExamPdf(sm.quiz.title, sm.question_paper_markdown, "试题卷") }) : null,
+            (state.localLatex && state.localLatex.tex_compiler_available) ? el("button", { class: "sw-btn small", type: "button", id: "sw-sim-pdf-a", text: "🖨️ 解析卷 A4 PDF", onclick: () => exportExamPdf(sm.quiz.title, sm.answer_key_markdown, "答案解析卷") }) : null,
+            el("button", { class: "sw-btn small", type: "button", text: "🟢 Overleaf 打开", onclick: () => openInOverleaf(sm.quiz.title, sm.question_paper_markdown + "\n\n" + sm.answer_key_markdown) }),
+          ),
+        ),
+        el("div", { style: "margin-bottom:0.4rem;" }, renderInline(bp.exam_style_summary || "")),
+        el("div", { style: "display:flex;flex-wrap:wrap;gap:0.3rem;margin-bottom:0.35rem;" },
+          ...(bp.sections || []).map(s => el("span", { class: "sw-tag", text: `${s.section} · ${s.points_hint}` })),
+          ...(bp.high_freq_topics || []).slice(0, 5).map(t => el("span", { class: "sw-tag open", text: `🔥 ${t}` })),
+        ),
+        bp.common_traps && bp.common_traps.length ? el("div", { style: "font-size:0.8rem;color:var(--ink-muted);" },
+          el("strong", { text: "⚠️ 历年阅卷高频坑：" }), bp.common_traps.slice(0, 3).join(" ｜ "),
+        ) : null,
+        bpPdfSlot,
+      ));
+    }
 
     if (state.lastQuizFeedback) {
       const fb = state.lastQuizFeedback;
@@ -5217,6 +5363,450 @@
     return body;
   }
 
+  // =========================================================================
+  // Tab: Full-Semester Syllabus Study Planner & Interactive Chapter Review
+  // =========================================================================
+
+  function buildPlannerTab() {
+    const snap = state.snapshot;
+    const body = el("div", { class: "sw-panel-body" });
+    const plans = snap.semester_plans || [];
+    const reviews = snap.chapter_reviews || [];
+
+    const subNav = el("div", { class: "sw-kind-pills", id: "sw-planner-subnav", style: "margin-bottom:0.85rem;" },
+      el("button", {
+        type: "button", id: "sw-sub-semester",
+        class: "sw-pill" + (state.plannerSubView === "semester" ? " active" : ""),
+        text: `📅 课程大纲与全学期规划 (${plans.length})`,
+        onclick: () => { state.plannerSubView = "semester"; renderWorkbench(); },
+      }),
+      el("button", {
+        type: "button", id: "sw-sub-chapter",
+        class: "sw-pill" + (state.plannerSubView === "chapter" ? " active" : ""),
+        text: `📚 章节深度总结与回顾 (${reviews.length})`,
+        onclick: () => { state.plannerSubView = "chapter"; renderWorkbench(); },
+      }),
+    );
+    body.append(subNav);
+
+    if (state.plannerSubView === "semester") {
+      const statusLine = el("p", { class: "sw-status", id: "sw-plan-status" });
+      const sylFileIn = el("input", {
+        type: "file", id: "sw-syl-file", accept: ".pdf,.docx,.md,.txt,.png,.jpg,.jpeg,.webp", style: "display:none",
+        onchange: async (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          state.sylUploadName = f.name;
+          state.sylUploadB64 = await fileToBase64(f);
+          renderWorkbench();
+        },
+      });
+      const sylTextIn = el("textarea", {
+        class: "sw-textarea", id: "sw-syl-text", rows: "3",
+        placeholder: "粘贴课程大纲 / 教学日历（如：第1周 实数集与函数；第2周 数列极限；第8周 期中考试…；留空则自动读取资料库大纲与教材章节）…",
+        oninput: (e) => { state.sylTextDraft = e.target.value; },
+      });
+      sylTextIn.value = state.sylTextDraft;
+      const wkSel = el("select", { class: "sw-select", id: "sw-plan-weeks", style: "width:auto;", onchange: (e) => { state.planWeeks = Number(e.target.value) || 16; } },
+        ...[8, 12, 16, 18].map(w => el("option", { value: String(w), text: `${w} 周学期`, selected: state.planWeeks === w })),
+      );
+      const hrIn = el("input", {
+        class: "sw-input", id: "sw-plan-hours", type: "number", min: "2", max: "40", style: "width:76px;",
+        value: String(state.planWeeklyHours),
+        oninput: (e) => { state.planWeeklyHours = Number(e.target.value) || 6; },
+      });
+      const goalIn = el("input", {
+        class: "sw-input", id: "sw-plan-goal", style: "flex:1;min-width:160px;",
+        value: state.planGoal, placeholder: "学期目标（可选，如：满绩拿 A / 期末 90+ / 考研一轮）",
+        oninput: (e) => { state.planGoal = e.target.value; },
+      });
+      const genPlanBtn = el("button", {
+        class: "sw-btn primary", type: "button", id: "sw-plan-gen",
+        disabled: state.busyPlan,
+        text: state.busyPlan ? "正在解析大纲并排期…" : "🚀 导入大纲 & 生成全学期规划",
+        onclick: async () => {
+          state.busyPlan = true;
+          renderWorkbench();
+          try {
+            const res = await api(`/api/study/courses/${state.activeId}/semester-plan`, {
+              body: {
+                syllabus_text: state.sylTextDraft.trim(),
+                uploaded_filename: state.sylUploadName || undefined,
+                uploaded_base64: state.sylUploadB64 || undefined,
+                total_weeks: state.planWeeks,
+                weekly_hours: state.planWeeklyHours,
+                target_goal: state.planGoal.trim(),
+                ui_language: state.lang,
+                ...selectedModelFields(),
+              },
+            });
+            state.busyPlan = false;
+            state.activePlanId = res.plan.plan_id;
+            state.sylUploadName = "";
+            state.sylUploadB64 = "";
+            await refreshCourses(state.activeId, res.snapshot);
+          } catch (err) {
+            state.busyPlan = false;
+            renderWorkbench();
+            const st = document.getElementById("sw-plan-status");
+            if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+          }
+        },
+      });
+
+      body.append(
+        el("div", { class: "sw-sprint-box", id: "sw-plan-box" },
+          el("div", { style: "display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.4rem;" },
+            el("strong", { style: "font-size:0.9rem;", text: "📅 导入课程大纲（Syllabus）→ 全学期逐周学习规划 + 手机日历 .ics 同步" }),
+            el("div", { style: "display:flex;gap:0.35rem;" },
+              sylFileIn,
+              el("button", { class: "sw-btn small", type: "button", text: state.sylUploadName ? `📎 ${state.sylUploadName}` : "📤 上传大纲文件 (PDF/Word/图)", onclick: () => sylFileIn.click() }),
+            ),
+          ),
+          sylTextIn,
+          el("div", { class: "sw-note-toolbar", style: "margin:0;" },
+            wkSel,
+            el("span", { style: "font-size:0.8rem;color:var(--ink-muted);", text: "每周投入(h):" }), hrIn,
+            goalIn, genPlanBtn,
+          ),
+        ),
+        statusLine,
+      );
+
+      if (!plans.length) {
+        body.append(el("div", { class: "sw-empty" },
+          el("h3", { text: "📅 导入课程大纲，一键排好整学期节奏" }),
+          el("p", { text: "支持直接读取资料库里的大纲与教材章节，也可上传 PDF/Word 教学日历或粘贴文字；每周自带预习/错题/回顾勾选进度条，还能导出 .ics 导入手机日历！" }),
+        ));
+        return body;
+      }
+
+      if (!plans.some(p => p.plan_id === state.activePlanId)) state.activePlanId = plans[0].plan_id;
+      const pPicker = el("div", { class: "sw-note-picker" });
+      for (const pl of plans) {
+        pPicker.append(el("button", {
+          type: "button", class: "sw-pill" + (pl.plan_id === state.activePlanId ? " active" : ""),
+          text: `${pl.title} (${pl.completion_pct || 0}%)`,
+          onclick: () => { state.activePlanId = pl.plan_id; renderWorkbench(); },
+        }));
+      }
+      body.append(pPicker);
+
+      const curPlan = plans.find(p => p.plan_id === state.activePlanId) || plans[0];
+      const planPdfSlot = el("div");
+      body.append(
+        el("div", { style: "display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.45rem;" },
+          el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;" },
+            el("strong", { text: curPlan.title }),
+            el("span", { class: "sw-tag muted", text: `${curPlan.generated_by} · 每周 ${curPlan.weekly_hours}h` }),
+            el("span", { class: "sw-tag mastered", id: "sw-plan-pct-badge", text: `完成进度 ${curPlan.completion_pct || 0}%` }),
+          ),
+          el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;" },
+            el("button", {
+              class: "sw-btn small primary", type: "button", id: "sw-plan-export-ics", text: "📆 导出日历 (.ics)",
+              onclick: async () => {
+                const res = await api(`/api/study/courses/${state.activeId}/semester-plan/${curPlan.plan_id}/ics`);
+                downloadTextFile(res.filename || "Semester_Plan.ics", res.ics_content || "", "text/calendar;charset=utf-8");
+                statusLine.className = "sw-status ok";
+                statusLine.textContent = `✅ 已导出 ${res.filename}（含 ${res.events_count} 周日程提醒，双击直接导入 Apple / Google / Outlook / 飞书日历！）`;
+              },
+            }),
+            (state.localLatex && state.localLatex.tex_compiler_available) ? el("button", {
+              class: "sw-btn small", type: "button", text: "🖨️ 导出规划 A4 PDF",
+              onclick: async () => {
+                const md = [`# ${curPlan.title}`, ...(curPlan.weeks || []).map(w => `## 第 ${w.week} 周 · ${w.topic} (${w.milestone})\n` + (w.tasks || []).map(t => `- [${t.done ? "x" : " "}] ${t.text}`).join("\n"))].join("\n\n");
+                const cres = await api(`/api/study/courses/${state.activeId}/export/pdf`, { body: { title: curPlan.title, markdown: md } });
+                if (cres.ok && cres.pdf_base64) {
+                  const bin = atob(cres.pdf_base64); const arr = new Uint8Array(bin.length);
+                  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+                  const url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
+                  planPdfSlot.replaceChildren(el("div", { class: "sw-feedback-banner", style: "display:flex;justify-content:space-between;align-items:center;" },
+                    el("strong", { text: `✅ 全学期规划 A4 PDF 已编译 (${(cres.pdf_bytes_len / 1024).toFixed(1)} KB)` }),
+                    el("a", { class: "sw-btn small primary", href: url, download: `${curPlan.title.replace(/[^\w\u4e00-\u9fff-]+/g, "_")}.pdf`, text: "📥 下载 PDF" }),
+                  ));
+                }
+              },
+            }) : null,
+            el("button", {
+              class: "sw-btn danger", type: "button", text: T("del"),
+              onclick: async () => {
+                const res = await api(`/api/study/courses/${state.activeId}/semester-plan/${curPlan.plan_id}`, { method: "DELETE" });
+                state.activePlanId = null;
+                await refreshCourses(state.activeId, res.snapshot);
+              },
+            }),
+          ),
+        ),
+        el("div", { class: "sw-prog-wrap" }, el("div", { class: "sw-prog-bar", style: `width:${curPlan.completion_pct || 0}%;` })),
+        planPdfSlot,
+      );
+
+      if (curPlan.milestones && curPlan.milestones.length) {
+        body.append(el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;margin-bottom:0.75rem;" },
+          ...curPlan.milestones.map(ms => el("span", { class: "sw-tag open", text: `📌 第 ${ms.week} 周：${ms.label}` })),
+        ));
+      }
+
+      const wkGrid = el("div", { class: "sw-week-grid", id: "sw-week-grid" });
+      (curPlan.weeks || []).forEach((w, wIdx) => {
+        const tasks = w.tasks || [];
+        const allDone = tasks.length > 0 && tasks.every(t => t.done);
+        const isExam = /考|midterm|final|决战|期中|期末/i.test((w.milestone || "") + (w.topic || ""));
+        const card = el("div", { class: "sw-week-card" + (isExam ? " is-exam" : (allDone ? " is-done" : "")) },
+          el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:0.35rem;" },
+            el("strong", { style: "font-size:0.88rem;", text: `第 ${w.week} 周 · ${w.topic}` }),
+            el("span", { class: "sw-tag " + (isExam ? "open" : (allDone ? "mastered" : "muted")), text: w.milestone || "推进" }),
+          ),
+        );
+        tasks.forEach((t, tIdx) => {
+          card.append(el("label", { class: "sw-check-row" + (t.done ? " done" : "") },
+            el("input", {
+              type: "checkbox", checked: Boolean(t.done),
+              onchange: async (e) => {
+                const updatedWeeks = JSON.parse(JSON.stringify(curPlan.weeks || []));
+                updatedWeeks[wIdx].tasks[tIdx].done = Boolean(e.target.checked);
+                const res = await api(`/api/study/courses/${state.activeId}/semester-plan/${curPlan.plan_id}`, {
+                  method: "PATCH", body: { weeks: updatedWeeks },
+                });
+                await refreshCourses(state.activeId, res.snapshot);
+              },
+            }),
+            el("span", {}, renderInline(t.text || "")),
+          ));
+        });
+        card.append(el("div", { style: "display:flex;flex-wrap:wrap;gap:0.3rem;margin-top:0.2rem;" },
+          el("button", {
+            class: "sw-btn small ghost", type: "button", text: "📖 预习本周",
+            onclick: () => { state.prevTopic = w.chapter_ref || w.topic; state.activeTab = "preview"; renderWorkbench(); },
+          }),
+          el("button", {
+            class: "sw-btn small ghost", type: "button", text: "📚 回顾本章",
+            onclick: () => { state.chapTitleDraft = w.chapter_ref || w.topic; state.plannerSubView = "chapter"; renderWorkbench(); },
+          }),
+        ));
+        wkGrid.append(card);
+      });
+      body.append(wkGrid);
+      return body;
+    }
+
+    // Sub-view B: Chapter Deep Summary & Interactive Mastery Review (+ Feynman Recall!)
+    const chapStatus = el("p", { class: "sw-status", id: "sw-chap-status" });
+    const mats = snap.materials || [];
+    const chapMatSel = el("select", {
+      class: "sw-select", id: "sw-chap-mat-sel", style: "flex:1;min-width:210px;",
+      onchange: (e) => { state.chapMatId = e.target.value; },
+    }, el("option", { value: "", text: "— 按下方输入的章节名自由总结 —" }));
+    for (const m of mats) {
+      chapMatSel.append(el("option", { value: m.material_id, text: `[${kindLabel(m.kind)}] ${m.title}`, selected: m.material_id === state.chapMatId }));
+    }
+    const chapTitleIn = el("input", {
+      class: "sw-input", id: "sw-chap-title-in", style: "flex:1;min-width:170px;",
+      value: state.chapTitleDraft, placeholder: "章节名（可选，如：第一章 实数集与函数 / 数列极限）",
+      oninput: (e) => { state.chapTitleDraft = e.target.value; },
+    });
+    const chapGenBtn = el("button", {
+      class: "sw-btn primary", type: "button", id: "sw-chap-gen",
+      disabled: state.busyChapterReview,
+      text: state.busyChapterReview ? "正在生成章节总结与回顾卡…" : "📚 生成章节总结 & 回顾清单",
+      onclick: async () => {
+        state.busyChapterReview = true;
+        renderWorkbench();
+        try {
+          const res = await api(`/api/study/courses/${state.activeId}/chapters/review`, {
+            body: {
+              material_id: state.chapMatId || undefined,
+              chapter_title: state.chapTitleDraft.trim() || undefined,
+              ui_language: state.lang,
+              ...selectedModelFields(),
+            },
+          });
+          state.busyChapterReview = false;
+          state.activeChapterReviewId = res.review.review_id;
+          state.feynmanDraft = "";
+          await refreshCourses(state.activeId, res.snapshot);
+        } catch (err) {
+          state.busyChapterReview = false;
+          renderWorkbench();
+          const st = document.getElementById("sw-chap-status");
+          if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+        }
+      },
+    });
+
+    body.append(
+      el("div", { class: "sw-sprint-box", id: "sw-chap-box" },
+        el("strong", { style: "font-size:0.9rem;", text: "📚 章节深度总结 & 交互式章节回顾（核心定理公式卡 + 本章盲区陷阱 + 掌握度自检 + 费曼默写体检）" }),
+        el("div", { class: "sw-note-toolbar", style: "margin:0;" }, chapMatSel, chapTitleIn, chapGenBtn),
+      ),
+      chapStatus,
+    );
+
+    if (!reviews.length) {
+      body.append(el("div", { class: "sw-empty" },
+        el("h3", { text: "📚 选一章教材或讲义，做一次彻底的章节总结与回顾" }),
+        el("p", { text: "系统会自动抽取本章核心定理与必背公式、关联你本章的预习盲区和错题，并生成可打钩的掌握度自检清单与费曼口述体检！" }),
+      ));
+      return body;
+    }
+
+    if (!reviews.some(r => r.review_id === state.activeChapterReviewId)) state.activeChapterReviewId = reviews[0].review_id;
+    const rPicker = el("div", { class: "sw-note-picker" });
+    for (const rv of reviews) {
+      rPicker.append(el("button", {
+        type: "button", class: "sw-pill" + (rv.review_id === state.activeChapterReviewId ? " active" : ""),
+        text: `${rv.chapter_title} (${rv.mastery_pct || 0}%)`,
+        onclick: () => { state.activeChapterReviewId = rv.review_id; state.feynmanDraft = rv.feynman_attempt || ""; renderWorkbench(); },
+      }));
+    }
+    body.append(rPicker);
+
+    const curRev = reviews.find(r => r.review_id === state.activeChapterReviewId) || reviews[0];
+    const chapPdfSlot = el("div");
+    const chapFullMd = [
+      `# ${curRev.chapter_title} · 章节总结与回顾卡`,
+      curRev.summary_markdown || "",
+      "## 核心公式与成立前提",
+      ...(curRev.key_formulas || []).map(f => `- **${f.name}**：${f.latex}（前提：${f.condition}）`),
+      "## 本章高频丢分陷阱",
+      ...(curRev.pitfalls || []).map(p => `- ${p}`),
+      "## 掌握度回顾清单",
+      ...(curRev.checklist || []).map(c => `- [${c.done ? "x" : " "}] ${c.text}`),
+    ].join("\n\n");
+
+    body.append(
+      el("div", { style: "display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.4rem;" },
+        el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;" },
+          el("strong", { text: `📚 ${curRev.chapter_title}` }),
+          el("span", { class: "sw-tag muted", text: curRev.generated_by }),
+          el("span", { class: "sw-tag mastered", id: "sw-chap-mastery-badge", text: `本章掌握度 ${curRev.mastery_pct || 0}%` }),
+        ),
+        el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;" },
+          (state.localLatex && state.localLatex.tex_compiler_available) ? el("button", {
+            class: "sw-btn small", type: "button", text: "🖨️ 导出本章 A4 PDF",
+            onclick: async () => {
+              const cres = await api(`/api/study/courses/${state.activeId}/export/pdf`, { body: { title: `${curRev.chapter_title}_章节总结`, markdown: chapFullMd } });
+              if (cres.ok && cres.pdf_base64) {
+                const bin = atob(cres.pdf_base64); const arr = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+                const url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
+                chapPdfSlot.replaceChildren(el("div", { class: "sw-feedback-banner", style: "display:flex;justify-content:space-between;align-items:center;" },
+                  el("strong", { text: `✅ 本章复习单 A4 PDF 已编译 (${(cres.pdf_bytes_len / 1024).toFixed(1)} KB)` }),
+                  el("a", { class: "sw-btn small primary", href: url, download: `${curRev.chapter_title.replace(/[^\w\u4e00-\u9fff-]+/g, "_")}_回顾.pdf`, text: "📥 下载 PDF" }),
+                ));
+              }
+            },
+          }) : null,
+          el("button", { class: "sw-btn small", type: "button", text: "🟢 Overleaf 打开", onclick: () => openInOverleaf(curRev.chapter_title, chapFullMd) }),
+          el("button", {
+            class: "sw-btn danger", type: "button", text: T("del"),
+            onclick: async () => {
+              const res = await api(`/api/study/courses/${state.activeId}/chapters/review/${curRev.review_id}`, { method: "DELETE" });
+              state.activeChapterReviewId = null;
+              await refreshCourses(state.activeId, res.snapshot);
+            },
+          }),
+        ),
+      ),
+      el("div", { class: "sw-prog-wrap" }, el("div", { class: "sw-prog-bar", style: `width:${curRev.mastery_pct || 0}%;` })),
+      chapPdfSlot,
+    );
+
+    // Summary + Key Formulas + Pitfalls
+    const sumCard = el("div", { class: "sw-prev-card", id: "sw-chap-summary-card" },
+      renderMarkdown(curRev.summary_markdown || ""),
+    );
+    if (curRev.key_formulas && curRev.key_formulas.length) {
+      const fGrid = el("div", { class: "sw-formula-grid" });
+      for (const f of curRev.key_formulas) {
+        fGrid.append(el("div", { class: "sw-formula-card" },
+          el("strong", {}, renderInline(f.name || "")),
+          el("div", { style: "margin:0.35rem 0;" }, renderInline(f.latex || "")),
+          f.condition ? el("div", { style: "font-size:0.78rem;color:var(--ink-muted);" }, el("strong", { text: "前提：" }), renderInline(f.condition)) : null,
+        ));
+      }
+      sumCard.append(el("h3", { style: "margin-top:0.65rem;", text: "📐 本章必背公式与成立前提" }), fGrid);
+    }
+    if (curRev.pitfalls && curRev.pitfalls.length) {
+      sumCard.append(
+        el("h3", { style: "margin-top:0.65rem;", text: "⚠️ 本章高频丢分陷阱（含你的预习盲区与错题）" }),
+        el("ul", { class: "sw-diff-list" }, ...curRev.pitfalls.map(p => el("li", {}, renderInline(p)))),
+      );
+    }
+    body.append(sumCard);
+
+    // Interactive Mastery Checklist + Feynman 30-Second Recall Self-Check!
+    const ckCard = el("div", { class: "sw-prev-card", id: "sw-chap-checklist-card" },
+      el("h3", { text: "✅ 章节回顾掌握度自检清单（打钩实时更新本章掌握度）" }),
+    );
+    const ckWrap = el("div", { style: "display:grid;gap:0.42rem;margin-bottom:0.75rem;" });
+    (curRev.checklist || []).forEach((item, idx) => {
+      ckWrap.append(el("label", { class: "sw-check-row" + (item.done ? " done" : "") },
+        el("input", {
+          type: "checkbox", checked: Boolean(item.done),
+          onchange: async (e) => {
+            const nextCk = JSON.parse(JSON.stringify(curRev.checklist || []));
+            nextCk[idx].done = Boolean(e.target.checked);
+            const res = await api(`/api/study/courses/${state.activeId}/chapters/review/${curRev.review_id}`, {
+              method: "PATCH", body: { checklist: nextCk },
+            });
+            await refreshCourses(state.activeId, res.snapshot);
+          },
+        }),
+        el("span", {}, renderInline(item.text || "")),
+      ));
+    });
+    ckCard.append(ckWrap);
+
+    const feynIn = el("textarea", {
+      class: "sw-textarea", id: "sw-chap-feynman-in", rows: "3",
+      placeholder: "🗣️ 费曼 30 秒口述/默写自测：合上书用自己的话复述本章核心定义、成立前提与一个反例，提交让助教帮你找漏点…",
+      oninput: (e) => { state.feynmanDraft = e.target.value; },
+    });
+    feynIn.value = state.feynmanDraft || curRev.feynman_attempt || "";
+    const feynBtn = el("button", {
+      class: "sw-btn primary", type: "button", id: "sw-chap-feynman-btn",
+      disabled: state.busyFeynman,
+      text: state.busyFeynman ? "正在点评费曼复述…" : "🗣️ 提交费曼复述体检",
+      onclick: async () => {
+        const txt = feynIn.value.trim();
+        if (!txt) return;
+        state.busyFeynman = true;
+        renderWorkbench();
+        try {
+          const res = await api(`/api/study/courses/${state.activeId}/chapters/review/${curRev.review_id}`, {
+            method: "PATCH",
+            body: {
+              feynman_attempt: txt,
+              ui_language: state.lang,
+              ...selectedModelFields(),
+            },
+          });
+          state.busyFeynman = false;
+          await refreshCourses(state.activeId, res.snapshot);
+        } catch (err) {
+          state.busyFeynman = false;
+          renderWorkbench();
+          chapStatus.className = "sw-status err";
+          chapStatus.textContent = err.message;
+        }
+      },
+    });
+    ckCard.append(
+      el("h3", { style: "margin-top:0.5rem;", text: "🗣️ 费曼 30 秒默写自测" }),
+      feynIn,
+      el("div", { style: "display:flex;justify-content:flex-end;margin-top:0.45rem;" }, feynBtn),
+    );
+    if (curRev.feynman_feedback) {
+      ckCard.append(el("div", { class: "sw-feedback-banner", id: "sw-chap-feynman-fb", style: "margin-top:0.6rem;" },
+        renderMarkdown(curRev.feynman_feedback),
+      ));
+    }
+    body.append(ckCard);
+
+    return body;
+  }
+
   function buildMainWorkspace() {
     const snap = state.snapshot;
     const summary = snap.summary;
@@ -5225,6 +5815,7 @@
     const tabs = el("div", { class: "sw-tabs", role: "tablist" });
     for (const [id, icon, labelKey, count] of [
       ["preview", "📖", "tabPreview", summary.previews_count || 0],
+      ["planner", "📅", "tabPlanner", (summary.plans_count || 0) + (summary.chapters_reviewed_count || 0)],
       ["chat", "💬", "tabChat", summary.questions_count],
       ["handwriting", "✍️", "tabHandwriting", null],
       ["records", "📝", "tabRecords", summary.mistakes_open],
@@ -5245,6 +5836,7 @@
     card.append(tabs);
 
     if (state.activeTab === "preview") card.append(buildPreviewTab());
+    else if (state.activeTab === "planner") card.append(buildPlannerTab());
     else if (state.activeTab === "chat") card.append(buildChatTab());
     else if (state.activeTab === "quiz") card.append(buildQuizTab());
     else if (state.activeTab === "profile") card.append(buildProfileTab());

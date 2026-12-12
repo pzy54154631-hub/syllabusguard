@@ -12,7 +12,7 @@
 [![Tests](https://img.shields.io/badge/Tests-620%20Py%20%2B%2015%20JS-15803d?style=for-the-badge)](https://github.com/pzy54154631-hub/syllabusguard/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](./LICENSE)
 
-[**🌐 Interactive Product Homepage**](https://pzy54154631-hub.github.io/syllabusguard/) · [**🇨🇳 简体中文文档**](./README.zh-CN.md) · [**🇨🇳 国内专门版部署指南**](./README.cn-edition.md) · [**🚀 60s Quickstart**](#60-second-quickstart) · [**📦 Release v1.1.0**](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.1.0)
+[**🌐 Interactive Product Homepage**](https://pzy54154631-hub.github.io/syllabusguard/) · [**🇨🇳 简体中文文档**](./README.zh-CN.md) · [**🇨🇳 国内专门版部署指南**](./README.cn-edition.md) · [**🚀 60s Quickstart**](#60-second-quickstart) · [**📦 Release v1.2.0**](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.2.0)
 
 <br/>
 
@@ -35,9 +35,9 @@
 
 <br/>
 
-| 🔥 Exam Countdown Sprint + 1.0s Local XeLaTeX A4 PDF | 📷 Dark Mode Photo → Clean LaTeX → Socratic Tutor |
+| 🔥 Exam Countdown Sprint + 1.0s Local XeLaTeX A4 PDF | 📄 Past-Exam Style Blueprint → 1:1 Simulated Exam + A4 Paper PDF |
 | :---: | :---: |
-| ![CN Edition Workbench and Local XeLaTeX A4 PDF Compilation](./docs/screenshots/cn-workbench-sprint-pdf.png) | ![Photo to LaTeX Socratic Chat in Dark Mode](./docs/screenshots/photo-to-latex-socratic-chat.png) |
+| ![CN Edition Workbench and Local XeLaTeX A4 PDF Compilation](./docs/screenshots/cn-workbench-sprint-pdf.png) | ![Past-Exam Style Analysis and 1:1 Simulated Exam with XeLaTeX A4 PDF](./docs/screenshots/past-exam-simulator.png) |
 
 </details>
 
@@ -117,7 +117,8 @@ syllabusguard serve --edition global --port 8000
 - **Two-Stage Photo → LaTeX → Any-Model Chat (`💬 苏格拉底对话`)**: Upload, drag, or `Ctrl+V` paste up to 3 problem photos. Automatically switches between **💡 Socratic Guidance** and **🎯 Strict Examiner Rubric Drill**, supports **🔒 Strict Grounding (Anti-Hallucination)**, clickable source citations, and collapsible **DeepSeek-R1 `<think>` reasoning chains**.
 - **Handwriting / Notes → Publication-Grade LaTeX & Auto-Compiled PDF (`✍️ 手写转 LaTeX`)**: Zero-reupload `material_id` selection for uploaded PDFs, automatic large-PDF segmentation (up to 120 pages Cloud/Hybrid or 200 pages Local CPU), multi-party cross-checking against course textbooks, instant **KaTeX web typesetting preview**, editable `.tex` source, and safe local `xelatex`/`pdflatex` (`-no-shell-escape`) auto-compilation with inline PDF viewer.
 - **Snap-a-Photo Mistake Book + Ebbinghaus Curve (`📝 作业与考试错题`)**: Upload a mistake photo to strip scribble into clean LaTeX + root cause + rubric correction; tracks 1 / 3 / 7 / 14-day due reviews, exports printable A4 Mistake PDFs and Anki decks, and launches 1-click **🎯 Targeted Mistake Variant Quizzes**.
-- **Mock Quiz + Live Personal Learning Profile (`🧪 Mock 小测` & `👤 个人学习档案`)**: Generates MCQ + proof/derivation drills from uploaded notes & weak points; grading automatically logs missed items to the mistake book, archives feedback as searchable material, and updates your editable Personal Profile.
+- **Full-Semester Syllabus Planner & Interactive Chapter Review (`📅 规划与章节`)**: Import any syllabus (`.pdf`/`.docx`/photo/paste/vault) to build a week-by-week study roadmap with live progress checkboxes, 1-click jumps to Pre-Class Preview & Chapter Review, and **`.ics` Calendar export** (Apple / Google / Outlook / Feishu). Generate structured **Chapter Summaries & Interactive Mastery Checklists** with key formulas, pitfalls, and a **🗣️ 30-Second Feynman Recall Self-Check**.
+- **Past-Exam 1:1 Simulator & Mock Quiz (`🧪 模拟与真题` & `👤 个人学习档案`)**: Upload or paste past exams to extract exact question-type weights, high-frequency topics, and grading traps, then generate a brand-new **1:1 isomorphic simulated exam** (with separate printable **A4 Question Paper PDF** & **Rubric Answer Key PDF** via local XeLaTeX + Overleaf launch). Grading automatically logs missed items to the mistake book and updates your Personal Profile.
 - **Exam Countdown Sprint & A4 Printable Cheat Sheets (`✨ 智能学习笔记`)**: Combines all chapters, teacher notes, past Q&A, and due mistakes into a Day-by-Day countdown sprint plan + A4 formula/pitfall cheat sheet, exportable in 1 click to **A4 Chinese+Math PDF** or **Anki `.tsv`**.
 - **Study-Tool Ecosystem Hub & Audio Overview (`🗺️ 图谱与生态`)**: One-click export to **Obsidian Vault `.zip`** (with `[[wikilinks]]`, MOC homepage, Callout mistake cards & native **JSON Canvas `.canvas`**), **Notion / 语雀 `.csv`**, **XMind / Markmap `.md` & Mermaid `.mmd`**, **1-click Overleaf launch**, interactive clickable SVG Course Knowledge & Weakness Mindmap, **NotebookLM-style 2-Host Audio Overview Podcast** (with live dual-voice browser TTS playback + `.md`/`.srt` export), and **🍅 Pomodoro Timer + 12-Week Study Heatmap**.
 - **Multi-Provider Hub (`🔑 多 API 接口`)**: 2-step Vendor → Model cascading switcher supporting DeepSeek, Qwen, Zhipu GLM, Doubao/Ark, Kimi, SiliconFlow, Google Gemini, OpenAI, OpenRouter, Ollama, and custom OpenAI-compatible relays. Keys stay in browser `sessionStorage` or server env vars and are never written to disk or logs.

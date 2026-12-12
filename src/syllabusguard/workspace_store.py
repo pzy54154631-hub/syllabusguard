@@ -148,6 +148,35 @@ class WorkspaceStore:
                 day_key TEXT NOT NULL,
                 completed_at TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS focus_by_workspace ON study_focus_sessions(workspace_id, day_key);
+            CREATE TABLE IF NOT EXISTS chapter_reviews (
+                review_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+                material_id TEXT,
+                chapter_title TEXT NOT NULL,
+                summary_markdown TEXT NOT NULL,
+                key_formulas_json TEXT NOT NULL DEFAULT '[]',
+                pitfalls_json TEXT NOT NULL DEFAULT '[]',
+                checklist_json TEXT NOT NULL DEFAULT '[]',
+                feynman_attempt TEXT NOT NULL DEFAULT '',
+                feynman_feedback TEXT NOT NULL DEFAULT '',
+                mastery_pct INTEGER NOT NULL DEFAULT 0,
+                generated_by TEXT NOT NULL DEFAULT 'offline',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS chap_rev_by_workspace ON chapter_reviews(workspace_id, updated_at);
+            CREATE TABLE IF NOT EXISTS semester_plans (
+                plan_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                syllabus_source TEXT NOT NULL DEFAULT '',
+                total_weeks INTEGER NOT NULL DEFAULT 16,
+                weekly_hours INTEGER NOT NULL DEFAULT 6,
+                weeks_json TEXT NOT NULL DEFAULT '[]',
+                milestones_json TEXT NOT NULL DEFAULT '[]',
+                generated_by TEXT NOT NULL DEFAULT 'offline',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS sem_plan_by_workspace ON semester_plans(workspace_id, updated_at);
         """)
         # Forward-compatible migration for existing SQLite files created before PDF caching & Ebbinghaus columns.
         existing_cols = {row[1] for row in self._db.execute("PRAGMA table_info(course_materials)")}
@@ -801,6 +830,136 @@ class WorkspaceStore:
                 "SELECT * FROM study_focus_sessions WHERE workspace_id=? ORDER BY completed_at DESC LIMIT ?",
                 (workspace_id, max(1, int(limit))))
             return [dict(row) for row in rows]
+
+    # ------------------------------------------------- chapter summaries & reviews
+
+    @staticmethod
+    def _decode_chapter_review(row):
+        d = dict(row)
+        d["key_formulas"] = json.loads(d.pop("key_formulas_json"))
+        d["pitfalls"] = json.loads(d.pop("pitfalls_json"))
+        d["checklist"] = json.loads(d.pop("checklist_json"))
+        return d
+
+    def create_chapter_review(self, workspace_id, *, material_id=None, chapter_title, summary_markdown,
+                              key_formulas=None, pitfalls=None, checklist=None, generated_by="offline"):
+        rid, now = uuid4().hex, _now()
+        ck = list(checklist or [])
+        done_n = sum(1 for item in ck if item.get("done"))
+        pct = round(100 * done_n / len(ck)) if ck else 0
+        with self.transaction() as db:
+            db.execute("""INSERT INTO chapter_reviews
+                (review_id,workspace_id,material_id,chapter_title,summary_markdown,
+                 key_formulas_json,pitfalls_json,checklist_json,feynman_attempt,feynman_feedback,
+                 mastery_pct,generated_by,created_at,updated_at)
+                VALUES (?,?,?,?,?,?,?,?,'','',?,?,?,?)""",
+                (rid, workspace_id, material_id, chapter_title, summary_markdown,
+                 json.dumps(list(key_formulas or []), ensure_ascii=False),
+                 json.dumps(list(pitfalls or []), ensure_ascii=False),
+                 json.dumps(ck, ensure_ascii=False), pct, generated_by, now, now))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_chapter_review(rid)
+
+    def get_chapter_review(self, review_id):
+        with self.lock:
+            row = self._db.execute("SELECT * FROM chapter_reviews WHERE review_id=?", (review_id,)).fetchone()
+            return self._decode_chapter_review(row) if row else None
+
+    def list_chapter_reviews(self, workspace_id):
+        with self.lock:
+            rows = self._db.execute("SELECT * FROM chapter_reviews WHERE workspace_id=? ORDER BY updated_at DESC",
+                                    (workspace_id,))
+            return [self._decode_chapter_review(row) for row in rows]
+
+    def update_chapter_review(self, workspace_id, review_id, *, checklist=None,
+                              feynman_attempt=None, feynman_feedback=None):
+        existing = self.get_chapter_review(review_id)
+        if not existing or existing["workspace_id"] != workspace_id:
+            return None
+        now = _now()
+        ck = existing["checklist"] if checklist is None else list(checklist)
+        done_n = sum(1 for item in ck if item.get("done"))
+        pct = round(100 * done_n / len(ck)) if ck else existing["mastery_pct"]
+        attempt = existing["feynman_attempt"] if feynman_attempt is None else str(feynman_attempt)
+        fb = existing["feynman_feedback"] if feynman_feedback is None else str(feynman_feedback)
+        with self.transaction() as db:
+            db.execute("""UPDATE chapter_reviews
+                SET checklist_json=?, feynman_attempt=?, feynman_feedback=?, mastery_pct=?, updated_at=?
+                WHERE workspace_id=? AND review_id=?""",
+                (json.dumps(ck, ensure_ascii=False), attempt, fb, pct, now, workspace_id, review_id))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_chapter_review(review_id)
+
+    def delete_chapter_review(self, workspace_id, review_id):
+        with self.transaction() as db:
+            ok = bool(db.execute("DELETE FROM chapter_reviews WHERE workspace_id=? AND review_id=?",
+                                 (workspace_id, review_id)).rowcount)
+            if ok:
+                db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
+            return ok
+
+    # ------------------------------------------------- semester syllabus study plans
+
+    @staticmethod
+    def _decode_semester_plan(row):
+        d = dict(row)
+        d["weeks"] = json.loads(d.pop("weeks_json"))
+        d["milestones"] = json.loads(d.pop("milestones_json"))
+        total_tasks = sum(len(w.get("tasks") or []) for w in d["weeks"])
+        done_tasks = sum(1 for w in d["weeks"] for t in (w.get("tasks") or []) if t.get("done"))
+        d["completion_pct"] = round(100 * done_tasks / total_tasks) if total_tasks else 0
+        return d
+
+    def create_semester_plan(self, workspace_id, *, title, syllabus_source="", total_weeks=16,
+                             weekly_hours=6, weeks=None, milestones=None, generated_by="offline"):
+        pid, now = uuid4().hex, _now()
+        with self.transaction() as db:
+            db.execute("""INSERT INTO semester_plans
+                (plan_id,workspace_id,title,syllabus_source,total_weeks,weekly_hours,
+                 weeks_json,milestones_json,generated_by,created_at,updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (pid, workspace_id, title, syllabus_source[:12000], int(total_weeks or 16),
+                 int(weekly_hours or 6),
+                 json.dumps(list(weeks or []), ensure_ascii=False),
+                 json.dumps(list(milestones or []), ensure_ascii=False),
+                 generated_by, now, now))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_semester_plan(pid)
+
+    def get_semester_plan(self, plan_id):
+        with self.lock:
+            row = self._db.execute("SELECT * FROM semester_plans WHERE plan_id=?", (plan_id,)).fetchone()
+            return self._decode_semester_plan(row) if row else None
+
+    def list_semester_plans(self, workspace_id):
+        with self.lock:
+            rows = self._db.execute("SELECT * FROM semester_plans WHERE workspace_id=? ORDER BY updated_at DESC",
+                                    (workspace_id,))
+            return [self._decode_semester_plan(row) for row in rows]
+
+    def update_semester_plan(self, workspace_id, plan_id, *, weeks=None, milestones=None):
+        existing = self.get_semester_plan(plan_id)
+        if not existing or existing["workspace_id"] != workspace_id:
+            return None
+        now = _now()
+        new_weeks = existing["weeks"] if weeks is None else list(weeks)
+        new_ms = existing["milestones"] if milestones is None else list(milestones)
+        with self.transaction() as db:
+            db.execute("""UPDATE semester_plans
+                SET weeks_json=?, milestones_json=?, updated_at=?
+                WHERE workspace_id=? AND plan_id=?""",
+                (json.dumps(new_weeks, ensure_ascii=False),
+                 json.dumps(new_ms, ensure_ascii=False), now, workspace_id, plan_id))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        return self.get_semester_plan(plan_id)
+
+    def delete_semester_plan(self, workspace_id, plan_id):
+        with self.transaction() as db:
+            ok = bool(db.execute("DELETE FROM semester_plans WHERE workspace_id=? AND plan_id=?",
+                                 (workspace_id, plan_id)).rowcount)
+            if ok:
+                db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
+            return ok
 
     def close(self):
         with self.lock:

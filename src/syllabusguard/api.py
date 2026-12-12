@@ -21,20 +21,22 @@ from . import editions
 from . import llm_client
 from . import local_latex
 from . import service
+from . import course_planner
 from . import study_advanced
 from . import study_ecosystem
 from . import study_notebook
 from .llm_client import ProviderError, ProviderResponseTooLarge
-from .schemas import (AgentTurnRequest, AudioOverviewCreateRequest, BilingualParityRequest, CompileLatexRequest,
+from .schemas import (AgentTurnRequest, AudioOverviewCreateRequest, BilingualParityRequest,
+                      ChapterReviewCreateRequest, ChapterReviewPatchRequest, CompileLatexRequest,
                       ExamSprintPlanRequest, ExportMarkdownPdfRequest, FocusSessionCreateRequest,
                       HandwritingInspectRequest, HandwritingLatexRequest, Language, MaterialOcrPagesRequest,
-                      OverleafExportRequest, PhotoMistakeCreateRequest, PhotoToLatexRequest,
+                      OverleafExportRequest, PastExamSimulateRequest, PhotoMistakeCreateRequest, PhotoToLatexRequest,
                       PreclassPreviewCreateRequest, PreclassPreviewPatchRequest, ProviderSettings, RecordReviewRequest,
-                      RedTeamRequest, SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyChatRequest,
-                      StudyCourseCreateRequest, StudyMaterialBatchRequest, StudyMaterialCreateRequest,
-                      StudyMaterialUpdateRequest, StudyNoteGenerateRequest, StudyNoteUpdateRequest, StudyPlanRequest,
-                      StudyProfileUpdateRequest, StudyQuizGenerateRequest, StudyQuizSubmitRequest,
-                      StudyRecordCreateRequest, StudyRecordUpdateRequest, WorkspaceCreateRequest)
+                      RedTeamRequest, SemesterPlanCreateRequest, SemesterPlanPatchRequest, SlideDeckGenerateRequest,
+                      SlideDeckRefineRequest, StudyChatRequest, StudyCourseCreateRequest, StudyMaterialBatchRequest,
+                      StudyMaterialCreateRequest, StudyMaterialUpdateRequest, StudyNoteGenerateRequest,
+                      StudyNoteUpdateRequest, StudyPlanRequest, StudyProfileUpdateRequest, StudyQuizGenerateRequest,
+                      StudyQuizSubmitRequest, StudyRecordCreateRequest, StudyRecordUpdateRequest, WorkspaceCreateRequest)
 from .service import (CoachRequest, ConceptCardRequest, DiagnoseRequest, EvsiRequest, ExportRequest,
                       InvalidRequest, ParseFileRequest, ParseRequest, PayloadTooLarge, ReceiptRequest, ServiceError,
                       SessionRequest, SessionStore, TurnRequest, UploadOptions)
@@ -396,6 +398,8 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         quizzes = store.workspaces.list_mock_quizzes(workspace_id)
         previews = store.workspaces.list_course_previews(workspace_id)
         podcasts = store.workspaces.list_course_podcasts(workspace_id)
+        chapter_reviews = store.workspaces.list_chapter_reviews(workspace_id)
+        semester_plans = store.workspaces.list_semester_plans(workspace_id)
         focus_heatmap = study_ecosystem.build_focus_heatmap(store.workspaces, workspace_id)
         profile = store.workspaces.get_course_profile(workspace_id) or study_advanced.sync_personal_profile(
             store.workspaces, workspace_id)
@@ -409,6 +413,8 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             "quizzes": quizzes,
             "previews": previews,
             "podcasts": podcasts,
+            "chapter_reviews": chapter_reviews,
+            "semester_plans": semester_plans,
             "focus_heatmap": focus_heatmap,
             "profile": profile,
             "max_upload_mb": study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024),
@@ -423,6 +429,8 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
                 "quizzes_count": len(quizzes),
                 "previews_count": len(previews),
                 "podcasts_count": len(podcasts),
+                "chapters_reviewed_count": len(chapter_reviews),
+                "plans_count": len(semester_plans),
                 "focus_minutes": focus_heatmap["total_focus_minutes"],
                 "streak_days": focus_heatmap["active_streak_days"],
                 "weak_points_count": len((profile or {}).get("weak_points") or []),
@@ -1021,6 +1029,116 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         session = store.workspaces.log_focus_session(
             workspace_id, topic=body.topic, minutes=body.minutes, mode=body.mode)
         return {"session": session, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/exams/simulate")
+    async def study_simulate_past_exam(workspace_id: str, request: Request, body: PastExamSimulateRequest):
+        """Analyze uploaded/pasted/vault past exams and generate a 1:1 isomorphic simulated exam paper."""
+        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
+        try:
+            res = await run_in_threadpool(
+                course_planner.generate_simulated_exam_from_past,
+                store.workspaces, workspace_id,
+                past_exam_text=body.past_exam_text,
+                past_exam_material_ids=body.past_exam_material_ids,
+                uploaded_filename=body.uploaded_filename,
+                uploaded_base64=body.uploaded_base64,
+                exam_title=body.exam_title,
+                question_count=body.question_count,
+                duration_min=body.duration_min,
+                difficulty=body.difficulty,
+                save_past_exam_to_vault=body.save_past_exam_to_vault,
+                client=client, ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        return {**res, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/chapters/review")
+    async def study_create_chapter_review(workspace_id: str, request: Request, body: ChapterReviewCreateRequest):
+        """Generate a deep Chapter Summary + Key Formulas + Pitfalls + Interactive Review Checklist."""
+        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
+        try:
+            review = await run_in_threadpool(
+                course_planner.generate_chapter_review,
+                store.workspaces, workspace_id,
+                material_id=body.material_id,
+                chapter_title=body.chapter_title,
+                client=client, ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        return {"review": review, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.patch("/api/study/courses/{workspace_id}/chapters/review/{review_id}")
+    async def study_update_chapter_review(workspace_id: str, review_id: str, request: Request, body: ChapterReviewPatchRequest):
+        """Update chapter review mastery checklist & optionally evaluate student's Feynman recall attempt."""
+        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model) if body.feynman_attempt.strip() else None
+        try:
+            res = await run_in_threadpool(
+                course_planner.evaluate_chapter_feynman_recall,
+                store.workspaces, workspace_id, review_id,
+                attempt=body.feynman_attempt,
+                checklist=body.checklist,
+                client=client, ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Chapter review not found.") from None
+        return {**res, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.delete("/api/study/courses/{workspace_id}/chapters/review/{review_id}")
+    def study_delete_chapter_review(workspace_id: str, review_id: str):
+        if not store.workspaces.delete_chapter_review(workspace_id, review_id):
+            raise service.NotFound("Chapter review not found.")
+        return {"deleted": review_id, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/semester-plan")
+    async def study_create_semester_plan(workspace_id: str, request: Request, body: SemesterPlanCreateRequest):
+        """Import a syllabus (file/paste/vault) and generate a Week-by-Week Semester Study Plan."""
+        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
+        try:
+            res = await run_in_threadpool(
+                course_planner.generate_semester_study_plan,
+                store.workspaces, workspace_id,
+                syllabus_text=body.syllabus_text,
+                uploaded_filename=body.uploaded_filename,
+                uploaded_base64=body.uploaded_base64,
+                total_weeks=body.total_weeks,
+                weekly_hours=body.weekly_hours,
+                target_goal=body.target_goal,
+                save_syllabus_to_vault=body.save_syllabus_to_vault,
+                client=client, ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+        return {**res, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.patch("/api/study/courses/{workspace_id}/semester-plan/{plan_id}")
+    def study_update_semester_plan(workspace_id: str, plan_id: str, body: SemesterPlanPatchRequest):
+        updated = store.workspaces.update_semester_plan(
+            workspace_id, plan_id, weeks=body.weeks, milestones=body.milestones)
+        if updated is None:
+            raise service.NotFound("Semester plan not found.")
+        return {"plan": updated, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.delete("/api/study/courses/{workspace_id}/semester-plan/{plan_id}")
+    def study_delete_semester_plan(workspace_id: str, plan_id: str):
+        if not store.workspaces.delete_semester_plan(workspace_id, plan_id):
+            raise service.NotFound("Semester plan not found.")
+        return {"deleted": plan_id, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.get("/api/study/courses/{workspace_id}/semester-plan/{plan_id}/ics")
+    def study_export_semester_plan_ics(workspace_id: str, plan_id: str, start_date: str | None = Query(None)):
+        course = store.workspaces.get_workspace(workspace_id)
+        if course is None:
+            raise service.NotFound("Unknown course workspace.")
+        plan = store.workspaces.get_semester_plan(plan_id)
+        if plan is None or plan["workspace_id"] != workspace_id:
+            raise service.NotFound("Semester plan not found.")
+        return course_planner.export_semester_plan_ics(plan, course["title"], start_date_str=start_date)
 
     @app.post("/api/study/courses/{workspace_id}/quizzes/{quiz_id}/submit")
     async def study_submit_quiz(workspace_id: str, quiz_id: str, request: Request, body: StudyQuizSubmitRequest):

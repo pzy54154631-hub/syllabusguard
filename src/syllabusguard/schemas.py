@@ -494,3 +494,52 @@ class FocusSessionCreateRequest(Record):
 class OverleafExportRequest(Record):
     title: Annotated[str, Field(min_length=1, max_length=180)] = "SyllabusGuard Study Notes"
     content: Annotated[str, Field(min_length=1, max_length=300_000)]
+
+
+class PastExamSimulateRequest(Record):
+    past_exam_text: Annotated[str, Field(max_length=120_000)] = ""
+    past_exam_material_ids: list[Annotated[str, Field(max_length=80)]] | None = None
+    uploaded_filename: Annotated[str, Field(max_length=240)] | None = None
+    uploaded_base64: str | None = None
+    exam_title: Annotated[str, Field(max_length=160)] | None = None
+    question_count: Annotated[int, Field(ge=3, le=12)] = 6
+    duration_min: Annotated[int, Field(ge=20, le=180)] = 90
+    difficulty: Literal["exam_exact", "harder", "foundation"] = "exam_exact"
+    save_past_exam_to_vault: bool = True
+    ui_language: Literal["en-US", "zh-CN"] = "zh-CN"
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
+
+
+class ChapterReviewCreateRequest(Record):
+    material_id: Annotated[str, Field(max_length=80)] | None = None
+    chapter_title: Annotated[str, Field(max_length=180)] | None = None
+    ui_language: Literal["en-US", "zh-CN"] = "zh-CN"
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
+
+
+class ChapterReviewPatchRequest(Record):
+    checklist: list[dict] | None = None
+    feynman_attempt: Annotated[str, Field(max_length=4000)] = ""
+    ui_language: Literal["en-US", "zh-CN"] = "zh-CN"
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
+
+
+class SemesterPlanCreateRequest(Record):
+    syllabus_text: Annotated[str, Field(max_length=120_000)] = ""
+    uploaded_filename: Annotated[str, Field(max_length=240)] | None = None
+    uploaded_base64: str | None = None
+    total_weeks: Annotated[int, Field(ge=4, le=20)] = 16
+    weekly_hours: Annotated[int, Field(ge=2, le=40)] = 6
+    target_goal: Annotated[str, Field(max_length=200)] = ""
+    save_syllabus_to_vault: bool = True
+    ui_language: Literal["en-US", "zh-CN"] = "zh-CN"
+    provider_id: Annotated[str, Field(max_length=40)] | None = None
+    model: Annotated[str, Field(max_length=160)] | None = None
+
+
+class SemesterPlanPatchRequest(Record):
+    weeks: list[dict] | None = None
+    milestones: list[dict] | None = None

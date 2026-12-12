@@ -293,7 +293,7 @@
       <div class="nav-actions">
         <button class="btn sm" id="lang-btn" type="button">EN / 中文</button>
         <button class="btn sm" id="theme-btn" type="button">🌙 Dark</button>
-        <a class="btn sm" href="https://github.com/pzy54154631-hub/syllabusguard/releases/latest">v1.1.0</a>
+        <a class="btn sm" href="https://github.com/pzy54154631-hub/syllabusguard/releases/latest">v1.2.0</a>
         <a class="btn sm primary" href="https://github.com/pzy54154631-hub/syllabusguard">⭐ GitHub</a>
       </div>
     </div>
@@ -314,7 +314,7 @@
       <div class="hero-cta">
         <a class="btn primary" href="#quickstart" data-i18n="ctaDeploy">🚀 60 秒本地 / Docker 部署</a>
         <a class="btn" href="https://github.com/pzy54154631-hub/syllabusguard" data-i18n="ctaRepo">⭐ 访问 GitHub 仓库</a>
-        <a class="btn" href="https://github.com/pzy54154631-hub/syllabusguard/releases/latest" data-i18n="ctaRelease">📦 查看 v1.1.0 Release</a>
+        <a class="btn" href="https://github.com/pzy54154631-hub/syllabusguard/releases/latest" data-i18n="ctaRelease">📦 查看 v1.2.0 Release</a>
       </div>
 
       <!-- Interactive Screenshot Frame -->
@@ -347,8 +347,8 @@
           <span data-i18n="tab2d">Obsidian/Anki/Notion/Overleaf + 交互脑图 + 播客</span>
         </button>
         <button class="shot-tab" data-idx="3" type="button">
-          <strong data-i18n="tab3t">④ 期末冲刺 + A4 PDF</strong>
-          <span data-i18n="tab3d">7天排期 + 1.0s 本地 XeLaTeX 编译中文公式</span>
+          <strong data-i18n="tab3t">④ 真题剖析 + 仿真模拟卷</strong>
+          <span data-i18n="tab3d">1:1 仿往年真题出新卷 + A4 试题/解析 PDF</span>
         </button>
       </div>
 
@@ -433,6 +433,21 @@
           <div class="feat-icon">🔥</div>
           <h3 data-i18n="f6t">期末/考研倒计时冲刺 &amp; A4 速背卡</h3>
           <p data-i18n="f6d">汇总全课章节、老师重点、历史提问与未掌握错题，生成每日冲刺排期 + 考前公式避坑卡，1 秒本地编译可打印 A4 中文+公式 PDF。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">📄</div>
+          <h3 data-i18n="f10t">历年真题剖析 → 1:1 仿真模拟卷</h3>
+          <p data-i18n="f10d">上传或粘贴以前考试真题，自动剖析题型分值与高频设坑，结合你的薄弱点生成全新全真仿真卷并一键编译 A4 试题卷/解析卷 PDF。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">📚</div>
+          <h3 data-i18n="f11t">章节深度总结 + 费曼回顾自检</h3>
+          <p data-i18n="f11d">任选教材章节提炼必背公式与前提陷阱、挂载本章盲区与错题，配套可打钩掌握度进度条与 30 秒费曼默写 AI 点评。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">📅</div>
+          <h3 data-i18n="f12t">大纲导入全学期规划 + .ics 日历</h3>
+          <p data-i18n="f12d">导入课程大纲生成第 1–16 周学习任务卡与期中/期末里程碑，每周直达预习与章节回顾，并一键导出 .ics 导入手机/电脑日历。</p>
         </div>
         <div class="card feat-card">
           <div class="feat-icon">🟣</div>
@@ -570,10 +585,10 @@
           en: "③ Study-Tool Ecosystem Hub: 1-Click Obsidian Vault + Canvas / Anki / Notion / Overleaf + Interactive Knowledge Mindmap",
         },
         {
-          src: "./screenshots/cn-workbench-sprint-pdf.png",
-          url: "http://127.0.0.1:8002/ · ✨ 智能学习笔记 · 期末倒计时冲刺 & A4 XeLaTeX PDF",
-          zh: "④ 期末倒计时冲刺与 A4 速背卡：本机 XeLaTeX 1.0 秒编译可打印中文+数学公式 PDF (57.2 KB)",
-          en: "④ Exam Countdown Sprint & A4 Cheat Sheet: 1.0s Local XeLaTeX Chinese + Math PDF Compilation (57.2 KB)",
+          src: "./screenshots/past-exam-simulator.png",
+          url: "http://127.0.0.1:8002/ · 🧪 模拟与真题 · 历年真题剖析 → 1:1 仿真模拟卷 & A4 PDF",
+          zh: "④ 历年真题 1:1 仿真模拟：自动拆解题型权重与阅卷坑，命制新卷并 1 秒编译 XeLaTeX A4 试题卷 (39.3 KB)",
+          en: "④ Past-Exam 1:1 Simulator: Extracts Exam Blueprint & Traps, Generates Isomorphic Paper & Compiles XeLaTeX A4 PDF (39.3 KB)",
         },
       ];
 
@@ -621,13 +636,13 @@ python -m syllabusguard.mcp_server`,
           heroSub: "Built around real university STEM pain points: <strong>10-Min Pre-Class Preview with Scanned Page Anchors</strong>, <strong>Two-Stage Photo → LaTeX → Any-Model Socratic Tutor</strong>, <strong>Anti-Hallucination Source Citations</strong>, <strong>Snap-a-Photo Mistakes + Anki MathJax</strong>, and <strong>1-Second Local XeLaTeX A4 PDF</strong>.",
           ctaDeploy: "🚀 60-Second Local / Docker Quickstart",
           ctaRepo: "⭐ Star on GitHub",
-          ctaRelease: "📦 View v1.1.0 Release",
+          ctaRelease: "📦 View v1.2.0 Release",
           zoomBtn: "🔍 Zoom",
           shotTip: "Switch real scenes below · Click image to inspect full resolution",
           tab0t: "① Full Workbench Hero", tab0d: "740p scanned book split + dual page offset",
           tab1t: "② Scan Anchor + ε-N", tab1d: "Side-by-side book p.4 + interactive slider",
           tab2t: "③ Ecosystem + Mindmap", tab2d: "Obsidian/Anki/Notion/Overleaf + SVG graph",
-          tab3t: "④ Exam Sprint + PDF", tab3d: "7-day plan + 1.0s local XeLaTeX A4 PDF",
+          tab3t: "④ Past-Exam Simulator", tab3d: "Blueprint analysis + 1:1 exam + A4 PDF",
           stat1: "Bookmarked scanned textbook auto-splitting",
           stat2: "Local Chinese + Math A4 printable PDF",
           stat3: "Held-out multi-turn adversarial benchmark",
@@ -646,6 +661,9 @@ python -m syllabusguard.mcp_server`,
           f4t: "Handwriting → Publication LaTeX & PDF", f4d: "Zero-reupload material_id selection, auto-splitting up to 200 pages locally / 120 pages cloud, live KaTeX preview, and local safe xelatex PDF compilation.",
           f5t: "Snap-a-Photo Mistake Book + Anki", f5d: "Strips red pen scribble into clean LaTeX + root cause, schedules 1/3/7/14-day Ebbinghaus reviews, generates mistake-variant Mock Quizzes, and exports Anki MathJax .tsv decks.",
           f6t: "Exam Countdown Sprint & A4 Cheat Sheets", f6d: "Synthesizes every chapter, lecture note, past Q&A, and due mistake into a day-by-day sprint schedule + printable A4 PDF cheat sheet.",
+          f10t: "Past-Exam Blueprint → 1:1 Simulated Exam", f10d: "Upload or paste past exams to extract section weights & grading traps, generate a fresh isomorphic exam paper, and compile separate A4 Question & Answer PDFs.",
+          f11t: "Chapter Deep Summary + Feynman Review", f11d: "Extracts core theorems, formulas, hypotheses, and chapter mistakes with an interactive mastery checklist progress bar and 30-second Feynman recall AI critique.",
+          f12t: "Syllabus Semester Planner + .ics Calendar", f12d: "Imports any course syllabus into a 16-week actionable study roadmap linking straight to Pre-Class Preview & Chapter Review, plus 1-click .ics calendar export.",
           f7t: "Obsidian Vault + Canvas & Notion CSV", f7d: "One-click Obsidian Vault (.zip) with MOC, [[wikilinks]], Callout mistake cards & native JSON .canvas map, plus UTF-8 BOM Notion/Yuque CSV.",
           f8t: "NotebookLM-Style 2-Host Audio Podcast", f8d: "Turns your chapters, preview gaps, and mistakes into an 8-turn Professor × Student audio overview with live dual-voice browser playback & .md/.srt download.",
           f9t: "Interactive Mindmap, Overleaf & Pomodoro", f9d: "Clickable mastery-colored SVG knowledge graph (XMind/Mermaid export), 1-click direct Overleaf launch, and built-in Pomodoro + 12-week study heatmap.",
