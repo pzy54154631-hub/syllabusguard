@@ -3,102 +3,153 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>学脉 · SyllabusGuard — Local-First AI University Course Workbench</title>
-  <meta name="description" content="Local-first AI university study workbench (CN & Global editions): 10-Min Pre-Class Preview with Scanned Page Anchors, Two-Stage Photo-to-LaTeX Socratic Tutor, XeLaTeX A4 PDF & Anki Export.">
+  <title>学脉 · SyllabusGuard — Local-First AI University Course OS</title>
+  <meta name="description" content="Local-first AI university course workbench (CN & Global editions): 10-Min Pre-Class Preview with Scanned Page Anchors, Syllabus 16-Week Planner (.ics), Two-Stage Photo-to-LaTeX Socratic Tutor, Past-Exam 1:1 Simulator, Obsidian/Anki/Notion Ecosystem & 1s XeLaTeX A4 PDF.">
+  <meta property="og:title" content="学脉 · SyllabusGuard — Local-First AI University Course OS">
+  <meta property="og:description" content="Turn messy university syllabi, 250 MB scanned textbooks, PPTs, handwritten notes & past exams into a local-first AI study workbench.">
+  <meta property="og:image" content="https://pzy54154631-hub.github.io/syllabusguard/screenshots/semester-planner-chapter.png">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4ed8'/%3E%3Ctext x='16' y='23' font-size='19' font-family='sans-serif' font-weight='700' text-anchor='middle' fill='%23ffffff'%3E%E5%AD%A6%3C/text%3E%3C/svg%3E">
   <style>
     :root {
       --bg: #f6f4ee;
+      --bg-grid: rgba(22, 32, 50, 0.045);
       --surface: #ffffff;
-      --surface-soft: #f0ede4;
-      --ink: #162032;
-      --muted: #526075;
-      --rule: #ddd8cb;
+      --surface-soft: #f1eee6;
+      --surface-elev: #ffffff;
+      --ink: #131d31;
+      --muted: #506077;
+      --rule: #dfd9cc;
+      --rule-strong: #cfc7b6;
       --accent: #1d4ed8;
+      --accent-dark: #1e40af;
       --accent-2: #0f766e;
-      --accent-soft: #e6eefc;
+      --accent-soft: #e7effe;
+      --teal-soft: #e6f6f3;
       --good: #15803d;
       --good-soft: #e6f6ec;
-      --warn: #b45309;
-      --shadow: 0 18px 46px rgba(22, 32, 50, 0.09);
-      --radius: 14px;
+      --amber: #b45309;
+      --amber-soft: #fef5e5;
+      --warn: #b42318;
+      --warn-soft: #fef2f2;
+      --shadow: 0 22px 54px rgba(19, 29, 49, 0.10);
+      --shadow-sm: 0 6px 18px rgba(19, 29, 49, 0.05);
+      --radius: 15px;
       --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
       --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
     }
     html[data-theme="dark"] {
-      --bg: #0c1220;
-      --surface: #131c2e;
-      --surface-soft: #1a263d;
-      --ink: #edf2fb;
-      --muted: #9eb0cb;
-      --rule: #24334f;
+      --bg: #0a101d;
+      --bg-grid: rgba(148, 163, 184, 0.07);
+      --surface: #111a2d;
+      --surface-soft: #17233b;
+      --surface-elev: #152036;
+      --ink: #eef3fc;
+      --muted: #9eb1cd;
+      --rule: #223250;
+      --rule-strong: #2f4369;
       --accent: #60a5fa;
+      --accent-dark: #3b82f6;
       --accent-2: #2dd4bf;
       --accent-soft: rgba(96, 165, 250, 0.14);
+      --teal-soft: rgba(45, 212, 191, 0.14);
       --good: #4ade80;
       --good-soft: rgba(74, 222, 128, 0.14);
-      --warn: #fbbf24;
-      --shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --warn: #f87171;
+      --warn-soft: rgba(248, 113, 113, 0.14);
+      --shadow: 0 26px 64px rgba(0, 0, 0, 0.52);
+      --shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.30);
     }
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
     body {
       margin: 0;
       font-family: var(--sans);
-      background:
-        radial-gradient(1000px 480px at 15% -10%, var(--accent-soft), transparent 60%),
-        radial-gradient(900px 420px at 88% 0%, rgba(15, 118, 110, 0.08), transparent 55%),
-        var(--bg);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(920px 460px at 14% -6%, var(--accent-soft), transparent 62%),
+        radial-gradient(840px 420px at 88% 2%, var(--teal-soft), transparent 58%),
+        radial-gradient(var(--bg-grid) 1px, transparent 1px);
+      background-size: auto, auto, 24px 24px;
       color: var(--ink);
-      line-height: 1.6;
+      line-height: 1.62;
       -webkit-font-smoothing: antialiased;
     }
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    .wrap { max-width: 1140px; margin: 0 auto; padding: 0 22px; }
+    code {
+      font-family: var(--mono);
+      font-size: 0.86em;
+      padding: 0.1em 0.38em;
+      border-radius: 6px;
+      background: var(--surface-soft);
+      border: 1px solid var(--rule);
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 0 22px; }
 
-    /* Sticky Navbar */
+    /* Sticky Glass Navbar */
     .nav {
-      position: sticky; top: 0; z-index: 40;
-      backdrop-filter: blur(14px);
-      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      position: sticky; top: 0; z-index: 50;
+      backdrop-filter: blur(16px);
+      background: color-mix(in srgb, var(--bg) 84%, transparent);
       border-bottom: 1px solid var(--rule);
     }
     .nav-inner {
       display: flex; align-items: center; justify-content: space-between;
       gap: 14px; min-height: 64px; flex-wrap: wrap; padding: 8px 0;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.08rem; color: var(--ink); text-decoration: none; }
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+      font-weight: 850; font-size: 1.06rem; color: var(--ink); text-decoration: none;
+    }
     .brand:hover { text-decoration: none; }
     .brand-mark {
-      width: 34px; height: 34px; border-radius: 9px;
+      width: 34px; height: 34px; border-radius: 10px;
       display: grid; place-items: center;
-      background: linear-gradient(135deg, #1e3a8a, #1d4ed8);
+      background: linear-gradient(135deg, #1e3a8a, #1d4ed8 55%, #0f766e);
       color: #fff; font-weight: 800; font-size: 1rem;
-      box-shadow: 0 4px 12px rgba(29, 78, 216, 0.28);
+      box-shadow: 0 6px 16px rgba(29, 78, 216, 0.28);
     }
-    .nav-links { display: flex; align-items: center; gap: 18px; font-size: 0.9rem; font-weight: 600; }
-    .nav-links a { color: var(--muted); }
+    .ver-tag {
+      padding: 2px 8px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent);
+      font: 700 0.72rem/1.3 var(--mono);
+    }
+    .nav-links { display: flex; align-items: center; gap: 18px; font-size: 0.88rem; font-weight: 650; }
+    .nav-links a { color: var(--muted); transition: color 0.14s; }
     .nav-links a:hover { color: var(--ink); text-decoration: none; }
     .nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
     .btn {
-      display: inline-flex; align-items: center; gap: 7px;
-      padding: 8px 15px; border-radius: 9px; border: 1px solid var(--rule);
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      padding: 9px 16px; border-radius: 10px; border: 1px solid var(--rule-strong);
       background: var(--surface); color: var(--ink);
-      font-weight: 650; font-size: 0.88rem; cursor: pointer;
-      transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+      font-weight: 680; font-size: 0.88rem; cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
     }
-    .btn:hover { text-decoration: none; border-color: var(--accent); transform: translateY(-1px); }
+    .btn:hover { text-decoration: none; border-color: var(--accent); transform: translateY(-1px); box-shadow: var(--shadow-sm); }
     .btn.primary {
       background: linear-gradient(135deg, #1d4ed8, #1e40af);
       color: #fff; border-color: transparent;
-      box-shadow: 0 8px 22px rgba(29, 78, 216, 0.25);
+      box-shadow: 0 10px 24px rgba(29, 78, 216, 0.28);
     }
-    .btn.primary:hover { filter: brightness(1.06); }
-    .btn.sm { padding: 5px 11px; font-size: 0.8rem; }
+    .btn.primary:hover { filter: brightness(1.06); color: #fff; }
+    .btn.demo-cta {
+      background: linear-gradient(135deg, #0f766e, #0d9488);
+      color: #fff; border-color: transparent;
+      box-shadow: 0 10px 24px rgba(15, 118, 110, 0.26);
+    }
+    .btn.demo-cta:hover { filter: brightness(1.06); color: #fff; }
+    .btn.amber {
+      background: #f59e0b; color: #131d31; border-color: transparent; font-weight: 780;
+    }
+    .btn.amber:hover { background: #fbbf24; color: #131d31; }
+    .btn.sm { padding: 5px 11px; font-size: 0.79rem; border-radius: 8px; }
 
     /* Hero */
-    .hero { padding: 52px 0 34px; text-align: center; }
+    .hero { padding: 54px 0 28px; text-align: center; }
     .pill-row { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
     .pill {
       display: inline-flex; align-items: center; gap: 6px;
@@ -107,25 +158,26 @@
     }
     .pill.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
     .pill.good { background: var(--good-soft); border-color: transparent; color: var(--good); }
+    .pill.teal { background: var(--teal-soft); border-color: transparent; color: var(--accent-2); }
     .hero h1 {
-      margin: 0 auto 14px; max-width: 880px;
-      font-size: clamp(2rem, 4.4vw, 3.25rem);
-      line-height: 1.15; letter-spacing: -0.025em; font-weight: 850;
+      margin: 0 auto 16px; max-width: 920px;
+      font-size: clamp(2.05rem, 4.5vw, 3.35rem);
+      line-height: 1.14; letter-spacing: -0.028em; font-weight: 880;
     }
     .grad {
-      background: linear-gradient(120deg, var(--accent), var(--accent-2));
+      background: linear-gradient(115deg, var(--accent) 0%, var(--accent-2) 100%);
       -webkit-background-clip: text; background-clip: text; color: transparent;
     }
     .hero-sub {
-      margin: 0 auto 24px; max-width: 760px;
-      font-size: 1.07rem; color: var(--muted);
+      margin: 0 auto 26px; max-width: 790px;
+      font-size: 1.05rem; color: var(--muted);
     }
-    .hero-cta { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 34px; }
+    .hero-cta { display: flex; justify-content: center; gap: 11px; flex-wrap: wrap; margin-bottom: 34px; }
 
     /* Browser Showcase Frame */
     .browser-frame {
       background: var(--surface); border: 1px solid var(--rule);
-      border-radius: 16px; overflow: hidden; box-shadow: var(--shadow);
+      border-radius: 18px; overflow: hidden; box-shadow: var(--shadow);
       text-align: left;
     }
     .browser-bar {
@@ -137,63 +189,92 @@
     .dot { width: 10px; height: 10px; border-radius: 50%; }
     .dot.r { background: #ef4444; } .dot.y { background: #f59e0b; } .dot.g { background: #22c55e; }
     .url-pill {
-      flex: 1; max-width: 480px; text-align: center;
+      flex: 1; max-width: 560px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       padding: 3px 12px; border-radius: 7px; background: var(--surface);
-      border: 1px solid var(--rule); font-family: var(--mono); font-size: 0.76rem;
+      border: 1px solid var(--rule); font-family: var(--mono); font-size: 0.75rem;
     }
+    .bar-nav { display: flex; align-items: center; gap: 6px; }
     .shot-stage { position: relative; background: #fff; cursor: zoom-in; }
-    .shot-stage img { display: block; width: 100%; height: auto; max-height: 620px; object-fit: cover; object-position: top; }
+    .shot-stage img {
+      display: block; width: 100%; height: auto; max-height: 620px;
+      object-fit: cover; object-position: top;
+    }
     .shot-caption {
-      padding: 12px 18px; background: var(--surface); border-top: 1px solid var(--rule);
+      padding: 13px 18px; background: var(--surface); border-top: 1px solid var(--rule);
       display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
       font-size: 0.88rem;
     }
     .shot-tabs {
-      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 10px; margin-top: 14px;
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 9px; margin-top: 14px;
     }
     .shot-tab {
-      text-align: left; padding: 10px 12px; border-radius: 11px;
+      text-align: left; padding: 10px 11px; border-radius: 11px;
       border: 1px solid var(--rule); background: var(--surface); color: var(--ink);
       cursor: pointer; transition: border-color 0.14s, background 0.14s, transform 0.14s;
     }
     .shot-tab:hover { border-color: var(--accent); transform: translateY(-1px); }
-    .shot-tab.active { border-color: var(--accent); background: var(--accent-soft); }
-    .shot-tab strong { display: block; font-size: 0.84rem; }
-    .shot-tab span { display: block; font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+    .shot-tab.active {
+      border-color: var(--accent); background: var(--accent-soft);
+      box-shadow: 0 4px 14px rgba(29, 78, 216, 0.12);
+    }
+    .shot-tab strong { display: block; font-size: 0.82rem; }
+    .shot-tab span { display: block; font-size: 0.74rem; color: var(--muted); margin-top: 2px; line-height: 1.35; }
 
     /* Stats Strip */
     .stats {
       display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 14px; margin: 28px 0 12px;
+      gap: 14px; margin: 26px 0 6px;
     }
     .stat {
-      padding: 16px; border-radius: var(--radius);
+      padding: 16px 14px; border-radius: var(--radius);
       background: var(--surface); border: 1px solid var(--rule); text-align: center;
+      box-shadow: var(--shadow-sm);
     }
-    .stat b { display: block; font-size: 1.55rem; color: var(--accent); line-height: 1.2; }
+    .stat b { display: block; font-size: 1.48rem; color: var(--accent); line-height: 1.2; font-weight: 850; }
     .stat span { font-size: 0.8rem; color: var(--muted); }
 
     /* Sections */
-    section.sec { padding: 48px 0 12px; }
-    .sec-head { text-align: center; max-width: 760px; margin: 0 auto 26px; }
-    .sec-head h2 { margin: 0 0 8px; font-size: clamp(1.45rem, 2.8vw, 2.05rem); letter-spacing: -0.02em; }
+    section.sec { padding: 52px 0 8px; }
+    .sec-head { text-align: center; max-width: 780px; margin: 0 auto 28px; }
+    .sec-eyebrow {
+      display: inline-block; margin-bottom: 8px; padding: 3px 11px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent); font-size: 0.76rem; font-weight: 750;
+    }
+    .sec-head h2 { margin: 0 0 8px; font-size: clamp(1.5rem, 2.9vw, 2.15rem); letter-spacing: -0.022em; line-height: 1.2; }
     .sec-head p { margin: 0; color: var(--muted); font-size: 0.96rem; }
 
-    /* Interactive Demo Widget */
-    .demo-grid { display: grid; grid-template-columns: 1.35fr 0.9fr; gap: 18px; align-items: stretch; }
+    /* 5-Stage Semester Loop */
+    .loop-grid {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px;
+    }
+    .loop-step {
+      position: relative; background: var(--surface); border: 1px solid var(--rule);
+      border-radius: var(--radius); padding: 16px 14px; box-shadow: var(--shadow-sm);
+    }
+    .loop-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 26px; height: 26px; border-radius: 8px;
+      background: var(--accent-soft); color: var(--accent);
+      font: 800 0.8rem/1 var(--mono); margin-bottom: 9px;
+    }
+    .loop-step h3 { margin: 0 0 5px; font-size: 0.92rem; }
+    .loop-step p { margin: 0; font-size: 0.8rem; color: var(--muted); line-height: 1.48; }
+
+    /* Cards & Interactive Playground */
     .card {
       background: var(--surface); border: 1px solid var(--rule);
-      border-radius: var(--radius); padding: 20px; box-shadow: 0 6px 20px rgba(22, 32, 50, 0.04);
+      border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow-sm);
     }
-    .card h3 { margin: 0 0 8px; font-size: 1.05rem; }
+    .card h3 { margin: 0 0 8px; font-size: 1.03rem; }
+    .demo-grid { display: grid; grid-template-columns: 1.28fr 0.92fr; gap: 18px; align-items: stretch; }
     .eps-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; font-size: 0.88rem; }
     .eps-controls input[type="range"] { flex: 1; min-width: 150px; accent-color: var(--accent); }
     .eps-svg {
-      width: 100%; height: 180px; display: block;
+      width: 100%; height: 184px; display: block;
       background: var(--surface-soft); border-radius: 10px; border: 1px solid var(--rule);
     }
-    .eps-readout { margin-top: 10px; font-size: 0.86rem; color: var(--muted); }
+    .eps-readout { margin-top: 10px; font-size: 0.85rem; color: var(--muted); }
     .cal-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
     .cal-field label { display: block; font-size: 0.78rem; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
     .cal-field input {
@@ -203,56 +284,123 @@
     }
     .cal-out {
       padding: 12px 14px; border-radius: 10px;
-      background: var(--accent-soft); color: var(--ink); font-size: 0.88rem;
+      background: var(--accent-soft); color: var(--ink); font-size: 0.86rem;
     }
     .cal-badge {
       display: inline-block; padding: 2px 9px; border-radius: 999px;
-      background: var(--accent); color: #fff; font-weight: 700; font-size: 0.78rem; margin: 4px 6px 0 0;
+      background: var(--accent); color: #fff; font-weight: 700; font-size: 0.77rem; margin: 4px 6px 0 0;
     }
 
-    /* Feature Grid */
+    /* Messy ZIP Auto-Organizer Interactive Banner */
+    .zip-sim {
+      margin-top: 18px;
+      background: linear-gradient(135deg, color-mix(in srgb, var(--surface) 92%, var(--accent-soft)), var(--surface));
+      border: 1.5px solid var(--accent);
+    }
+    .zip-top {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 14px;
+    }
+    .zip-cols {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.35fr);
+      gap: 14px; align-items: center;
+    }
+    .zip-box {
+      background: var(--surface-soft); border: 1px dashed var(--rule-strong);
+      border-radius: 12px; padding: 13px 14px; font-size: 0.82rem;
+    }
+    .zip-box ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+    .zip-box li { margin-bottom: 4px; }
+    .zip-arrow {
+      font-size: 1.4rem; color: var(--accent); font-weight: 800; text-align: center;
+    }
+    .zip-out-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-top: 8px;
+    }
+    .zip-chip {
+      padding: 7px 9px; border-radius: 9px; background: var(--surface);
+      border: 1px solid var(--rule); font-size: 0.77rem;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .zip-chip.lit { border-color: var(--accent-2); background: var(--teal-soft); transform: translateY(-2px); }
+    .zip-chip b { display: block; color: var(--ink); font-size: 0.79rem; }
+    .zip-chip span { color: var(--muted); font-size: 0.73rem; }
+
+    /* Balanced 3x3 Feature Grid */
     .feat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .feat-card { transition: transform 0.16s ease, border-color 0.16s ease; }
+    .feat-card:hover { transform: translateY(-3px); border-color: var(--accent); }
     .feat-icon {
-      width: 38px; height: 38px; border-radius: 10px;
-      display: grid; place-items: center; font-size: 1.2rem;
-      background: var(--accent-soft); margin-bottom: 10px;
+      width: 40px; height: 40px; border-radius: 11px;
+      display: grid; place-items: center; font-size: 1.25rem;
+      background: var(--accent-soft); margin-bottom: 11px;
     }
-    .feat-card p { margin: 6px 0 0; font-size: 0.88rem; color: var(--muted); }
+    .feat-card p { margin: 6px 0 0; font-size: 0.86rem; color: var(--muted); }
 
-    /* Editions Comparison */
+    /* Comparison Table */
+    .cmp-wrap {
+      overflow-x: auto; border-radius: var(--radius);
+      border: 1px solid var(--rule); background: var(--surface); box-shadow: var(--shadow-sm);
+    }
+    table.cmp { width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 720px; }
+    table.cmp th, table.cmp td {
+      padding: 12px 14px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top;
+    }
+    table.cmp th { background: var(--surface-soft); font-weight: 780; }
+    table.cmp th.ours, table.cmp td.ours {
+      background: color-mix(in srgb, var(--accent-soft) 52%, var(--surface));
+      border-left: 2px solid var(--accent); border-right: 2px solid var(--accent);
+    }
+    table.cmp tr:last-child td { border-bottom: none; }
+    .chk-yes { color: var(--good); font-weight: 800; }
+    .chk-mid { color: var(--amber); font-weight: 700; }
+    .chk-no { color: var(--muted); }
+
+    /* Editions + Providers */
     .ed-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
     .ed-card { position: relative; border-width: 2px; }
     .ed-card.cn { border-color: var(--accent); }
-    .ed-list { margin: 12px 0 0; padding-left: 18px; font-size: 0.9rem; color: var(--muted); }
+    .ed-list { margin: 12px 0 0; padding-left: 18px; font-size: 0.89rem; color: var(--muted); }
     .ed-list li { margin-bottom: 6px; }
     .ed-list strong { color: var(--ink); }
+    .provider-strip {
+      margin-top: 16px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+    }
+    .prov-pill {
+      padding: 5px 12px; border-radius: 999px; font-size: 0.79rem; font-weight: 650;
+      background: var(--surface); border: 1px solid var(--rule); color: var(--ink);
+    }
 
     /* Quickstart Code Tabs */
     .code-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
     .code-tab {
-      padding: 6px 13px; border-radius: 8px; border: 1px solid var(--rule);
-      background: var(--surface); color: var(--muted); font-size: 0.83rem; font-weight: 650; cursor: pointer;
+      padding: 7px 14px; border-radius: 9px; border: 1px solid var(--rule);
+      background: var(--surface); color: var(--muted); font-size: 0.83rem; font-weight: 680; cursor: pointer;
     }
     .code-tab.active { background: var(--accent); color: #fff; border-color: transparent; }
     .code-box {
-      position: relative; background: #0f172a; color: #e2e8f0;
-      border-radius: 12px; padding: 18px 20px; overflow-x: auto;
-      font-family: var(--mono); font-size: 0.84rem; line-height: 1.65;
+      position: relative; background: #0d1526; color: #e2e8f0;
+      border-radius: 14px; padding: 20px 22px; overflow-x: auto;
+      font-family: var(--mono); font-size: 0.84rem; line-height: 1.68;
+      border: 1px solid #1e2d4d;
     }
     .code-box pre { margin: 0; }
     .copy-btn {
-      position: absolute; top: 10px; right: 10px;
-      padding: 5px 10px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.2);
-      background: rgba(255,255,255,0.08); color: #fff; font-size: 0.76rem; cursor: pointer;
+      position: absolute; top: 11px; right: 11px;
+      padding: 5px 11px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.09); color: #fff; font-size: 0.76rem; cursor: pointer;
     }
-    .copy-btn:hover { background: rgba(255,255,255,0.18); }
+    .copy-btn:hover { background: rgba(255,255,255,0.2); }
 
     /* Suite */
     .suite-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-    .suite-card.current { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--surface) 45%); }
+    .suite-card.current {
+      border-color: var(--accent); border-width: 2px;
+      background: linear-gradient(180deg, var(--accent-soft), var(--surface) 44%);
+    }
 
     footer {
-      margin-top: 56px; padding: 28px 0 40px;
+      margin-top: 60px; padding: 30px 0 44px;
       border-top: 1px solid var(--rule); text-align: center;
       font-size: 0.85rem; color: var(--muted);
     }
@@ -262,16 +410,18 @@
       border: 1px solid var(--rule); border-radius: 14px; padding: 14px;
       background: var(--surface); color: var(--ink); max-width: min(1240px, 95vw);
     }
-    dialog.lightbox::backdrop { background: rgba(10, 15, 28, 0.78); backdrop-filter: blur(4px); }
+    dialog.lightbox::backdrop { background: rgba(8, 13, 25, 0.80); backdrop-filter: blur(5px); }
     dialog.lightbox img { display: block; width: 100%; max-height: 82vh; object-fit: contain; border-radius: 8px; }
 
-    @media (max-width: 900px) {
-      .shot-tabs, .stats, .feat-grid, .suite-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .demo-grid, .ed-grid { grid-template-columns: 1fr; }
+    @media (max-width: 980px) {
+      .shot-tabs, .loop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stats, .feat-grid, .suite-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .demo-grid, .ed-grid, .zip-cols { grid-template-columns: 1fr; }
+      .zip-arrow { transform: rotate(90deg); }
       .nav-links { display: none; }
     }
-    @media (max-width: 560px) {
-      .shot-tabs, .stats, .feat-grid, .suite-grid { grid-template-columns: 1fr; }
+    @media (max-width: 580px) {
+      .shot-tabs, .loop-grid, .stats, .feat-grid, .suite-grid, .zip-out-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -281,19 +431,20 @@
       <a class="brand" href="#">
         <span class="brand-mark">学</span>
         <span data-i18n="brandTitle">学脉 · SyllabusGuard</span>
+        <span class="ver-tag">v1.2.2</span>
       </a>
       <nav class="nav-links">
-        <a href="#showcase" data-i18n="navShowcase">实机界面</a>
+        <a href="#showcase" data-i18n="navShowcase">实机画廊</a>
+        <a href="#workflow" data-i18n="navWorkflow">全学期闭环</a>
         <a href="#interactive" data-i18n="navInteractive">互动体验</a>
         <a href="#features" data-i18n="navFeatures">核心能力</a>
-        <a href="#editions" data-i18n="navEditions">双版本对比</a>
+        <a href="#compare" data-i18n="navCompare">对比</a>
         <a href="#quickstart" data-i18n="navQuickstart">60秒部署</a>
-        <a href="#suite" data-i18n="navSuite">开源三件套</a>
       </nav>
       <div class="nav-actions">
-        <button class="btn sm" id="lang-btn" type="button">EN / 中文</button>
+        <a class="btn sm demo-cta" href="./demo/" data-i18n="navDemo">🎬 9步演示教程</a>
+        <button class="btn sm" id="lang-btn" type="button">English</button>
         <button class="btn sm" id="theme-btn" type="button">🌙 Dark</button>
-        <a class="btn sm" href="https://github.com/pzy54154631-hub/syllabusguard/releases/latest">v1.2.0</a>
         <a class="btn sm primary" href="https://github.com/pzy54154631-hub/syllabusguard">⭐ GitHub</a>
       </div>
     </div>
@@ -304,83 +455,129 @@
     <section class="hero" id="showcase">
       <div class="pill-row">
         <span class="pill accent" data-i18n="pillEdition">🇨🇳 国内专门版 + 🌐 国际版双轨发行</span>
-        <span class="pill good">✓ 620 Python + 15 JS Tests Green</span>
-        <span class="pill" data-i18n="pillCpu">纯 CPU 零 GPU · 离线 KaTeX · MIT 开源</span>
+        <span class="pill good">✓ GitHub Actions CI 全绿 · 零 GPU 纯 CPU</span>
+        <span class="pill teal" data-i18n="pillLocal">本地 SQLite · 离线 KaTeX · MIT 开源</span>
       </div>
-      <h1 data-i18n="heroTitle">高校全流程 <span class="grad">本地私有 AI 课程工作台</span></h1>
+      <h1 data-i18n="heroTitle">把一门硬核大学课，变成你的<br><span class="grad">本地私有 AI 课程操作系统</span></h1>
       <p class="hero-sub" data-i18n="heroSub">
-        直击大学生真实痛点：<strong>课前 10 分钟预习（双页码校准 + 扫描教材原页并排核验）</strong>、<strong>两阶段拍照转 LaTeX 再问 DeepSeek</strong>、<strong>防幻觉原文溯源</strong>、<strong>拍错题一键入库 + 艾宾浩斯 + Anki 闪卡</strong>、以及 <strong>1 秒本地 XeLaTeX 编译 A4 速背卡 PDF</strong>。
+        从开学丢进乱七八糟的大纲/教材/PPT/作业，到<strong>课前 10 分钟预习（原页核验 + ε-N 滑块）</strong>、<strong>16 周大纲规划 (.ics)</strong>、<strong>拍照先转 LaTeX 再问 DeepSeek</strong>、<strong>历年真题 1:1 仿真模拟卷</strong>，直到 <strong>1 秒本地 XeLaTeX 编译 A4 PDF &amp; Obsidian/Anki 生态带走</strong>。
       </p>
       <div class="hero-cta">
-        <a class="btn primary" href="#quickstart" data-i18n="ctaDeploy">🚀 60 秒本地 / Docker 部署</a>
-        <a class="btn" href="https://github.com/pzy54154631-hub/syllabusguard" data-i18n="ctaRepo">⭐ 访问 GitHub 仓库</a>
-        <a class="btn" href="https://github.com/pzy54154631-hub/syllabusguard/releases/latest" data-i18n="ctaRelease">📦 查看 v1.2.0 Release</a>
+        <a class="btn demo-cta" href="./demo/" data-i18n="ctaDemo">🎬 5 分钟《数学分析》实操演示 + Mock 包</a>
+        <a class="btn primary" href="#quickstart" data-i18n="ctaDeploy">🚀 60 秒本地 / Docker 启动</a>
+        <a class="btn" href="https://github.com/pzy54154631-hub/syllabusguard" data-i18n="ctaRepo">⭐ Star on GitHub</a>
+        <a class="btn" href="https://github.com/pzy54154631-hub/syllabusguard/releases/latest" data-i18n="ctaRelease">📦 Release v1.2.2</a>
       </div>
 
-      <!-- Interactive Screenshot Frame -->
+      <!-- Interactive 5-Scene Showcase Frame -->
       <div class="browser-frame">
         <div class="browser-bar">
           <div class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
-          <div class="url-pill" id="shot-url">http://127.0.0.1:8002/ · 学脉国内专门版 · 数学分析（740页扫描教材 + 手写笔记）</div>
-          <button class="btn sm" id="zoom-btn" type="button" data-i18n="zoomBtn">🔍 高清放大</button>
+          <div class="url-pill" id="shot-url">http://127.0.0.1:8008/ · 学脉国内专门版 · 数学分析（740页扫描教材 + 手写笔记）</div>
+          <div class="bar-nav">
+            <button class="btn sm" id="shot-prev" type="button" aria-label="Previous screenshot">‹</button>
+            <button class="btn sm" id="shot-next" type="button" aria-label="Next screenshot">›</button>
+            <button class="btn sm" id="zoom-btn" type="button" data-i18n="zoomBtn">🔍 高清放大</button>
+          </div>
         </div>
         <div class="shot-stage" id="shot-stage">
-          <img id="shot-img" src="./screenshots/hero-cn-workbench.png" alt="SyllabusGuard CN Edition live workbench screenshot">
+          <img id="shot-img" src="./screenshots/semester-planner-chapter.png" alt="SyllabusGuard CN Edition v1.2 full-semester workbench screenshot">
         </div>
         <div class="shot-caption">
-          <strong id="shot-cap-title">① 学脉国内专门版全貌：37 份《数学分析》书签拆章资料库 + 课前 10 分钟双页码预习</strong>
-          <span style="color:var(--muted);font-size:0.82rem;" data-i18n="shotTip">点击下方场景切换 · 点击图片可高清放大</span>
+          <strong id="shot-cap-title">① 学脉 v1.2 完整工作台：9 大模块全览 + 39 份《数学分析》资料库 + 大纲规划与 .ics 日历</strong>
+          <span style="color:var(--muted);font-size:0.81rem;" data-i18n="shotTip">切换下方 5 大实机场景 · 点击大图高清放大</span>
         </div>
       </div>
 
       <div class="shot-tabs" id="shot-tabs">
         <button class="shot-tab active" data-idx="0" type="button">
-          <strong data-i18n="tab0t">① 完整工作台首屏</strong>
-          <span data-i18n="tab0d">740页扫描教材按书签拆章 + 双页码校准</span>
+          <strong data-i18n="tab0t">① v1.2 工作台首屏</strong>
+          <span data-i18n="tab0d">9 模块 + 16周规划 + 番茄钟</span>
         </button>
         <button class="shot-tab" data-idx="1" type="button">
-          <strong data-i18n="tab1t">② 原页实景 + ε-N 滑块</strong>
-          <span data-i18n="tab1d">纸书p.4/PDF p.15 并排核验 + 互动邻域图</span>
+          <strong data-i18n="tab1t">② 课前预习原页</strong>
+          <span data-i18n="tab1d">纸书/PDF 核验 + ε-N 滑块</span>
         </button>
         <button class="shot-tab" data-idx="2" type="button">
-          <strong data-i18n="tab2t">③ 图谱与工具生态互联</strong>
-          <span data-i18n="tab2d">Obsidian/Anki/Notion/Overleaf + 交互脑图</span>
+          <strong data-i18n="tab2t">③ 历年真题模拟</strong>
+          <span data-i18n="tab2d">1:1 仿真卷 + 双 A4 PDF</span>
         </button>
         <button class="shot-tab" data-idx="3" type="button">
-          <strong data-i18n="tab3t">④ 真题剖析 + 仿真模拟卷</strong>
-          <span data-i18n="tab3d">1:1 仿往年真题出新卷 + A4 试题/解析 PDF</span>
+          <strong data-i18n="tab3t">④ 知识图谱生态</strong>
+          <span data-i18n="tab3d">Obsidian/Notion/Anki</span>
+        </button>
+        <button class="shot-tab" data-idx="4" type="button">
+          <strong data-i18n="tab4t">⑤ 拍照转 LaTeX</strong>
+          <span data-i18n="tab4d">拍题先转公式再苏格拉底引导</span>
         </button>
       </div>
 
       <div class="stats">
-        <div class="stat"><b>250 MB / 1200p</b><span data-i18n="stat1">单文件扫描带书签教材自动拆章</span></div>
-        <div class="stat"><b>1.0s XeLaTeX</b><span data-i18n="stat2">本机中文 + 数学公式 A4 PDF 秒级编译</span></div>
-        <div class="stat"><b>0 / 80 Leakage</b><span data-i18n="stat3">国际版多轮对抗基准零泄漏 + ΔFPR=0</span></div>
-        <div class="stat"><b>620 + 15 Tests</b><span data-i18n="stat4">GitHub Actions 云端全绿验证</span></div>
+        <div class="stat"><b>250 MB / 1200p</b><span data-i18n="stat1">单文件扫描书签教材自动拆章</span></div>
+        <div class="stat"><b>1.0s XeLaTeX</b><span data-i18n="stat2">本机中文 + 数学公式 A4 PDF 秒编译</span></div>
+        <div class="stat"><b>0 / 80 Leakage</b><span data-i18n="stat3">国际版多轮对抗基准零泄漏 · ΔFPR=0</span></div>
+        <div class="stat"><b>100% Offline-Ready</b><span data-i18n="stat4">零 API Key 也能完整离线运行体验</span></div>
+      </div>
+    </section>
+
+    <!-- 5-Stage Semester Closed Loop -->
+    <section class="sec" id="workflow">
+      <div class="sec-head">
+        <span class="sec-eyebrow" data-i18n="loopEyebrow">FULL-SEMESTER COURSE OS</span>
+        <h2 data-i18n="loopTitle">一门硬核大学课的 5 步完整闭环</h2>
+        <p data-i18n="loopSub">不再是「问完就忘」的散装对话窗——大纲、教材、预习盲区、板书、错题、真题与个人薄弱点全程共享同一份本地记忆。</p>
+      </div>
+      <div class="loop-grid">
+        <div class="loop-step">
+          <span class="loop-num">01</span>
+          <h3 data-i18n="l1t">乱序资料一拖整理</h3>
+          <p data-i18n="l1d">把微信/超星里的 Word、扫描书签 PDF、PPT（含备注）、合并作业与 ZIP 一把拖入，自动拆章拆作业并 6 类归档。</p>
+        </div>
+        <div class="loop-step">
+          <span class="loop-num">02</span>
+          <h3 data-i18n="l2t">课前 10 分钟预习</h3>
+          <p data-i18n="l2d">双页码校准直看教材原页，拖动 ε-N 滑块破冰，3 道直觉陷阱题提前暴露盲区并自动回流错题本。</p>
+        </div>
+        <div class="loop-step">
+          <span class="loop-num">03</span>
+          <h3 data-i18n="l3t">大纲排周 + 章节体检</h3>
+          <p data-i18n="l3d">导入大纲排 16 周任务并导出手机日历 .ics；每章学完用公式前提卡 + 30 秒费曼默写 AI 揪漏洞。</p>
+        </div>
+        <div class="loop-step">
+          <span class="loop-num">04</span>
+          <h3 data-i18n="l4t">拍题/板书转 LaTeX</h3>
+          <p data-i18n="l4d">拍题先转规范 LaTeX 再发给 DeepSeek-R1 等任意模型；开防幻觉点击溯源原书，切严厉考官按得分点追问。</p>
+        </div>
+        <div class="loop-step">
+          <span class="loop-num">05</span>
+          <h3 data-i18n="l5t">1:1 模考 + 生态带走</h3>
+          <p data-i18n="l5d">历年真题剖析出 1:1 仿真卷与试题/解析双 A4 PDF，最后一键带进 Obsidian 白板 / Notion / Anki / Overleaf。</p>
+        </div>
       </div>
     </section>
 
     <!-- Live Interactive Mini-Demos -->
     <section class="sec" id="interactive">
       <div class="sec-head">
-        <h2 data-i18n="interTitle">🎛️ 就在主页体验两个“打破数分恐惧”的交互小引擎</h2>
-        <p data-i18n="interSub">内置在「📖 课前 10 分钟预习」中的真实前端交互组件，纯静态浏览器运行、零依赖、零延迟。</p>
+        <span class="sec-eyebrow" data-i18n="interEyebrow">LIVE BROWSER PLAYGROUND</span>
+        <h2 data-i18n="interTitle">🎛️ 就在主页试玩 3 个真实内置交互引擎</h2>
+        <p data-i18n="interSub">纯前端实时运行、零依赖、零延迟——先亲手体验学脉如何拆解《数学分析》最让人头疼的三个瞬间。</p>
       </div>
       <div class="demo-grid">
         <div class="card">
-          <h3 data-i18n="epsTitle">交互式 ε-N 邻域动态滑块（直观理解 ∀ε &gt; 0, ∃N）</h3>
+          <h3 data-i18n="epsTitle">① 交互式 ε-N 邻域动态滑块（直观感受 ∀ε &gt; 0, ∃N）</h3>
           <div class="eps-controls">
             <span>a<sub>n</sub> = 1 + (−1)<sup>n</sup> / n → 1</span>
             <label for="eps-range" style="font-weight:700;">ε = <span id="eps-val">0.12</span></label>
             <input id="eps-range" type="range" min="0.03" max="0.50" step="0.01" value="0.12">
           </div>
-          <svg id="eps-svg" class="eps-svg" viewBox="0 0 560 180" aria-label="Interactive epsilon-N sequence convergence diagram"></svg>
+          <svg id="eps-svg" class="eps-svg" viewBox="0 0 560 184" aria-label="Interactive epsilon-N sequence convergence diagram"></svg>
           <div class="eps-readout" id="eps-readout"></div>
         </div>
         <div class="card">
-          <h3 data-i18n="calTitle">📐 扫描教材「纸书页码 ↔ PDF 物理页码」双校准器</h3>
-          <p style="font-size:0.86rem;color:var(--muted);margin:0 0 8px;" data-i18n="calSub">
-            扫描版 PDF 常因封面与目录比纸书多出 10–15 页。学脉自动读取「第一章」PDF 书签推算偏移，输入老师报的纸书页码即可精准调出对应扫描原页。
+          <h3 data-i18n="calTitle">② 扫描教材「纸书页码 ↔ PDF 页码」双校准器</h3>
+          <p style="font-size:0.85rem;color:var(--muted);margin:0 0 8px;" data-i18n="calSub">
+            扫描版 PDF 常因封面与目录比纸书多出 10–15 页。学脉自动读取「第一章」书签推算偏移，输入老师报的纸书页码即刻定位扫描原页。
           </p>
           <div class="cal-row">
             <div class="cal-field">
@@ -395,78 +592,175 @@
           <div class="cal-out" id="cal-out"></div>
         </div>
       </div>
+
+      <!-- Widget 3: Messy ZIP Auto-Organizer Simulator + Direct Demo Pack -->
+      <div class="card zip-sim">
+        <div class="zip-top">
+          <div>
+            <h3 style="margin:0 0 3px;" data-i18n="zipTitle">③ 「乱七八糟学生资料包」一键自动拆分与分类模拟（附真实可下载 Mock ZIP）</h3>
+            <span style="font-size:0.84rem;color:var(--muted);" data-i18n="zipSub">仓库内置零版权《数学分析（I）》Mock 资料包（Word 大纲 + 12页书签教材 + 含备注PPT + 合并HW1–3 + 历年真题 + 群聊碎笔记 + 拍错题图），随时拖进本地工作台实测！</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn sm amber" id="zip-run-btn" type="button" data-i18n="zipRunBtn">⚡ 模拟拖入拆分</button>
+            <a class="btn sm demo-cta" href="./demo/" data-i18n="zipDemoBtn">🎬 打开 9 步演示教程 &amp; 下载 ZIP</a>
+          </div>
+        </div>
+        <div class="zip-cols">
+          <div class="zip-box">
+            <strong data-i18n="zipInTitle">📦 拖入 1 个乱序 ZIP（6 份原始文件）</strong>
+            <ul>
+              <li><code>开学微信群转发/01_教学大纲.docx</code></li>
+              <li><code>教材PDF/02_数分第1至3章_含书签.pdf</code> (12p)</li>
+              <li><code>课堂PPT/04_数列极限与归结原则.pptx</code> (含备注)</li>
+              <li><code>课后作业/05_作业合集_HW1-3.pdf</code></li>
+              <li><code>学长传的历年卷/06_2023-2025期中真题.txt</code></li>
+              <li><code>桌面乱七八糟/07_新建文本文档(3)_碎笔记.txt</code></li>
+            </ul>
+          </div>
+          <div class="zip-arrow" aria-hidden="true">→</div>
+          <div class="zip-box" style="border-style:solid;">
+            <strong id="zip-status-lbl" data-i18n="zipOutTitle">✨ 自动解压、拆分并归类为 10 份结构化课程单元（0 跳过）</strong>
+            <div class="zip-out-grid" id="zip-out-grid">
+              <div class="zip-chip"><b>📄 课程大纲 ×1</b><span>16周考核进度解析</span></div>
+              <div class="zip-chip"><b>📕 教材章节 ×3</b><span>书签自动拆第1/2/3章</span></div>
+              <div class="zip-chip"><b>📊 课件 PPT ×1</b><span>含 Speaker Notes 考点</span></div>
+              <div class="zip-chip"><b>📝 独立作业 ×3</b><span>自动拆 HW1 / HW2 / HW3</span></div>
+              <div class="zip-chip"><b>🧪 历年真题 ×1</b><span>直通 1:1 仿真模拟卷</span></div>
+              <div class="zip-chip"><b>💬 老师笔记 ×1</b><span>脏文件名智能识别归档</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <!-- Features -->
+    <!-- Balanced 3x3 Feature Grid -->
     <section class="sec" id="features">
       <div class="sec-head">
-        <h2 data-i18n="featTitle">围绕大学理工/经管真实学习闭环打造</h2>
-        <p data-i18n="featSub">从课前预习 → 课后拍题答疑 → 手写笔记转 LaTeX → 拍错题与艾宾浩斯复盘 → 期末冲刺打印 A4 PDF 与 Anki 刷卡，数据全留本机 SQLite。</p>
+        <span class="sec-eyebrow" data-i18n="featEyebrow">9 CORE MODULES</span>
+        <h2 data-i18n="featTitle">9 大核心模块，覆盖从预习到满绩的每个真实痛点</h2>
+        <p data-i18n="featSub">拒绝花哨噱头，每个模块都针对理工/经管高频刚需设计，数据 100% 沉淀在本机 SQLite。</p>
       </div>
       <div class="feat-grid">
         <div class="card feat-card">
           <div class="feat-icon">📖</div>
           <h3 data-i18n="f1t">课前 10 分钟防掉线预习</h3>
-          <p data-i18n="f1d">纸书/PDF 双页码校准、左右分屏扫描原页核验、3 题反例/证明拆步体检；答错步骤自动写入 preview_gap 同步个人档案并带入课后辅导。</p>
-        </div>
-        <div class="card feat-card">
-          <div class="feat-icon">📷</div>
-          <h3 data-i18n="f2t">两阶段拍照转 LaTeX 再问任意模型</h3>
-          <p data-i18n="f2d">支持 Ctrl+V 贴截图/上传题图，自动纠偏并经视觉模型或本机 CPU RapidOCR 先转标准 LaTeX，让 DeepSeek-R1 等纯文本强推理模型也能精准解题引导。</p>
-        </div>
-        <div class="card feat-card">
-          <div class="feat-icon">🔒</div>
-          <h3 data-i18n="f3t">防幻觉原文溯源 + 严厉考官抽考</h3>
-          <p data-i18n="f3d">一键勾选「严守上传资料」防 AI 瞎编，回复下方每条引用均可点击弹窗直看原书/OCR 摘录；支持切换「严厉考官踩点抽考」按得分点查漏。</p>
-        </div>
-        <div class="card feat-card">
-          <div class="feat-icon">✍️</div>
-          <h3 data-i18n="f4t">手写笔记多方校对转 LaTeX + PDF</h3>
-          <p data-i18n="f4d">已上传大 PDF 零重传直选，长文档自动分段转写再合稿（本地 200 页 / 云端 120 页），即时渲染 KaTeX 网页预览并本地 xelatex 编译内嵌 PDF。</p>
-        </div>
-        <div class="card feat-card">
-          <div class="feat-icon">📝</div>
-          <h3 data-i18n="f5t">拍错题一键入库 + 艾宾浩斯 + Anki</h3>
-          <p data-i18n="f5d">拍照自动去红笔杂迹还原干净原题并定位错因，1/3/7/14 天到期提醒，一键出「错题变式重做卷」或导出 Anki 原生 MathJax (.tsv) 闪卡。</p>
-        </div>
-        <div class="card feat-card">
-          <div class="feat-icon">🔥</div>
-          <h3 data-i18n="f6t">期末/考研倒计时冲刺 &amp; A4 速背卡</h3>
-          <p data-i18n="f6d">汇总全课章节、老师重点、历史提问与未掌握错题，生成每日冲刺排期 + 考前公式避坑卡，1 秒本地编译可打印 A4 中文+公式 PDF。</p>
-        </div>
-        <div class="card feat-card">
-          <div class="feat-icon">📄</div>
-          <h3 data-i18n="f10t">历年真题剖析 → 1:1 仿真模拟卷</h3>
-          <p data-i18n="f10d">上传或粘贴以前考试真题，自动剖析题型分值与高频设坑，结合你的薄弱点生成全新全真仿真卷并一键编译 A4 试题卷/解析卷 PDF。</p>
-        </div>
-        <div class="card feat-card">
-          <div class="feat-icon">📚</div>
-          <h3 data-i18n="f11t">章节深度总结 + 费曼回顾自检</h3>
-          <p data-i18n="f11d">任选教材章节提炼必背公式与前提陷阱、挂载本章盲区与错题，配套可打钩掌握度进度条与 30 秒费曼默写 AI 点评。</p>
+          <p data-i18n="f1d">纸书/PDF 双页码校准、左右分屏核对教材扫描原页、3 道反例与证明拆步体检；做错的步骤自动写入 <code>preview_gap</code> 同步个人档案与课后答疑。</p>
         </div>
         <div class="card feat-card">
           <div class="feat-icon">📅</div>
-          <h3 data-i18n="f12t">大纲导入全学期规划 + .ics 日历</h3>
-          <p data-i18n="f12d">导入课程大纲生成第 1–16 周学习任务卡与期中/期末里程碑，每周直达预习与章节回顾，并一键导出 .ics 导入手机/电脑日历。</p>
+          <h3 data-i18n="f2t">大纲导入 16 周规划 + .ics 日历</h3>
+          <p data-i18n="f2d">上传 Word/PDF/照片大纲自动排出第 1–16 周学习路线与期中期末里程碑，每周直达预习与章节回顾，并一键导出 <code>.ics</code> 同步手机日历。</p>
         </div>
         <div class="card feat-card">
-          <div class="feat-icon">🟣</div>
-          <h3 data-i18n="f7t">Obsidian 双链库 + Canvas + Notion 看板</h3>
-          <p data-i18n="f7d">一键打包含 MOC 主页、[[双链]]、Callout 错题卡与原生 .canvas 空间导图的 Obsidian Vault (.zip)，以及 UTF-8 BOM Notion/语雀通关看板 (.csv)。</p>
+          <div class="feat-icon">📚</div>
+          <h3 data-i18n="f3t">章节深度总结 + 费曼 30 秒体检</h3>
+          <p data-i18n="f3d">任选教材章节提炼必背定理公式与成立前提、自动融合本章预习盲区和错题，配套掌握度打钩清单与 30 秒费曼口述 AI 精准挑刺。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">📷</div>
+          <h3 data-i18n="f4t">两阶段拍照转 LaTeX 再问任意模型</h3>
+          <p data-i18n="f4d">支持 <code>Ctrl+V</code> 贴截图或上传题图，先经视觉模型或本机 CPU RapidOCR 转为标准 LaTeX 预览，让 DeepSeek-R1 等纯文本强推理模型零障碍解题。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">🔒</div>
+          <h3 data-i18n="f5t">防幻觉点击溯源 + 严厉考官抽考</h3>
+          <p data-i18n="f5d">开启「严守上传资料」拒绝模型编造定理，每条引用角标点击即弹原书/PPT 摘录；一键切「严厉考官模式」按阅卷得分点逐项追问。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">✍️</div>
+          <h3 data-i18n="f6t">手写板书多方校对转 LaTeX + PDF</h3>
+          <p data-i18n="f6d">支持长 PDF 自动分段转写合并（本地 200 页 / 云端 120 页）与双模型交叉核对，离线 KaTeX 实时渲染并由本机 <code>xelatex</code> 1 秒编译可打印 PDF。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">📝</div>
+          <h3 data-i18n="f7t">拍错题入库 + 艾宾浩斯 + Anki</h3>
+          <p data-i18n="f7d">拍红笔批改卷自动还原干净原题并拆解错因与避坑点，按 1/3/7/14 天到期提醒，支持一键生成错题变式重做卷与 Anki 原生 MathJax <code>.tsv</code>。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">🧪</div>
+          <h3 data-i18n="f8t">历年真题剖析 → 1:1 仿真模拟卷</h3>
+          <p data-i18n="f8d">喂入往年卷自动拆解题型权重、高频考点与阅卷坑，1:1 命制全新仿真模拟卷；在线交卷错题自动回流，并支持导出独立 A4 试题卷与解析卷 PDF。</p>
         </div>
         <div class="card feat-card">
           <div class="feat-icon">🗺️</div>
-          <h3 data-i18n="f9t">交互知识热力图谱 + Overleaf + 番茄钟</h3>
-          <p data-i18n="f9d">可点击 SVG 课程章节脑图（按薄弱度标色、一键导出 XMind/Mermaid），手写/笔记一键直传 Overleaf 协作编辑，附顶部 25 分钟番茄钟与 12 周热力图。</p>
+          <h3 data-i18n="f9t">交互知识图谱 + Obsidian/Notion/Overleaf</h3>
+          <p data-i18n="f9d">可点击薄弱度热力 SVG 课程脑图 + 顶部 25 分钟番茄钟与 12 周学习热力图；一键导出 Obsidian 双链库+<code>.canvas</code> 白板、Notion CSV、XMind 与 Overleaf。</p>
         </div>
       </div>
     </section>
 
-    <!-- Editions -->
+    <!-- Comparison Matrix -->
+    <section class="sec" id="compare">
+      <div class="sec-head">
+        <span class="sec-eyebrow" data-i18n="cmpEyebrow">WHY SYLLABUSGUARD</span>
+        <h2 data-i18n="cmpTitle">和通用聊天 AI / NotebookLM / 拍题软件有什么本质区别？</h2>
+        <p data-i18n="cmpSub">不是再套一层聊天框，而是真正打通教材结构、错题记忆与可打印考试产出的本地学习工作台。</p>
+      </div>
+      <div class="cmp-wrap">
+        <table class="cmp">
+          <thead>
+            <tr>
+              <th data-i18n="ch0">大学高频学习刚需</th>
+              <th class="ours" data-i18n="ch1">学脉 · SyllabusGuard</th>
+              <th data-i18n="ch2">ChatGPT / DeepSeek 网页</th>
+              <th data-i18n="ch3">NotebookLM</th>
+              <th data-i18n="ch4">传统拍题软件</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td data-i18n="cr1c0"><strong>250 MB 扫描教材按书签拆章 + 合并作业拆分</strong></td>
+              <td class="ours"><span class="chk-yes">✓</span> <span data-i18n="cr1c1">拖入即自动拆章/拆 HW + 按页 OCR</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr1c2">大小受限、需手动切分</span></td>
+              <td><span class="chk-mid">△</span> <span data-i18n="cr1c3">不按书签拆章，扫描件弱</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr1c4">不支持整本教材</span></td>
+            </tr>
+            <tr>
+              <td data-i18n="cr2c0"><strong>课前预习原页核验 + 盲区回流错题记忆</strong></td>
+              <td class="ours"><span class="chk-yes">✓</span> <span data-i18n="cr2c1">双页码校准 + 原页图 + 盲区直通答疑</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr2c2">无页码锚点、问完即忘</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr2c3">仅长文总结，无错题闭环</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr2c4">无预习环节</span></td>
+            </tr>
+            <tr>
+              <td data-i18n="cr3c0"><strong>拍题图喂给 DeepSeek-R1 等纯文本推理模型</strong></td>
+              <td class="ours"><span class="chk-yes">✓</span> <span data-i18n="cr3c1">两阶段先转规范 LaTeX 再发任意模型</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr3c2">纯文本推理模型拒收图片</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr3c3">不支持拍题即问</span></td>
+              <td><span class="chk-mid">△</span> <span data-i18n="cr3c4">只吐固定答案不引导</span></td>
+            </tr>
+            <tr>
+              <td data-i18n="cr4c0"><strong>防幻觉原文溯源 + 严厉考官踩点抽考</strong></td>
+              <td class="ours"><span class="chk-yes">✓</span> <span data-i18n="cr4c1">可点引用弹原文 + 得分点追问</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr4c2">易自信瞎编且易直接吐答案</span></td>
+              <td><span class="chk-mid">△</span> <span data-i18n="cr4c3">有引用但无严厉考官/错题记忆</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr4c4">无交互式追问</span></td>
+            </tr>
+            <tr>
+              <td data-i18n="cr5c0"><strong>历年真题 1:1 仿真卷 + 1 秒 XeLaTeX 双 PDF</strong></td>
+              <td class="ours"><span class="chk-yes">✓</span> <span data-i18n="cr5c1">独立试题卷/解析卷 A4 PDF + Overleaf</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr5c2">裸公式难打印、无真题剖析</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr5c3">无法编译 LaTeX A4 试卷</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr5c4">不支持本校往年卷定制</span></td>
+            </tr>
+            <tr>
+              <td data-i18n="cr6c0"><strong>数据本地私有 &amp; 开放外部笔记生态</strong></td>
+              <td class="ours"><span class="chk-yes">✓</span> <span data-i18n="cr6c1">SQLite + Obsidian Canvas / Notion / Anki / .ics</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr6c2">云端封闭聊天记录</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr6c3">云端锁定、需代理访问</span></td>
+              <td><span class="chk-no">✕</span> <span data-i18n="cr6c4">封闭 App 会员墙</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Editions & Models -->
     <section class="sec" id="editions">
       <div class="sec-head">
+        <span class="sec-eyebrow" data-i18n="edEyebrow">DUAL EDITIONS · 10+ PROVIDERS</span>
         <h2 data-i18n="edTitle">一套代码库，两个清晰隔离的专门版本</h2>
-        <p data-i18n="edSub">通过环境变量 <code>SYLLABUSGUARD_EDITION=cn|global</code> 或命令行 <code>--edition</code> 一键切换，界面、默认模型与部署镜像互不干扰。</p>
+        <p data-i18n="edSub">通过环境变量 <code>SYLLABUSGUARD_EDITION=cn|global</code> 或命令行 <code>--edition</code> 一键切换，界面、默认模型与镜像互不干扰。</p>
       </div>
       <div class="ed-grid">
         <div class="card ed-card cn">
@@ -474,7 +768,7 @@
           <h3 style="margin-top:10px;" data-i18n="edCnTitle">🇨🇳 学脉 · 国内专门版（推荐国内高校同学）</h3>
           <ul class="ed-list">
             <li data-i18n="edCn1"><strong>国内模型零墙直连</strong>：DeepSeek-R1/V3（原生折叠 <code>&lt;think&gt;</code> 思维链）、通义千问、智谱免费 <code>glm-4-flash / 4v-flash</code>、豆包火山方舟、Kimi、硅基流动、本机 Ollama。</li>
-            <li data-i18n="edCn2"><strong>聚焦高频学习流</strong>：隐藏海外 Syllabus 合规冗余栏，默认全中文界面，内置数学分析 / 408 / 概率论示例课。</li>
+            <li data-i18n="edCn2"><strong>聚焦高频学习流</strong>：隐藏海外 Syllabus 合规冗余栏，默认全中文界面，内置数学分析 / 408 / 概率论示例课及 9 步实操演示中心。</li>
             <li data-i18n="edCn3"><strong>国内镜像一键部署</strong>：<code>Dockerfile.cn</code> 内置阿里云 APT + 清华 PyPI 源（可选 <code>INSTALL_TEX=true</code> 内置 XeLaTeX），附 Windows <code>start_cn.ps1</code>。</li>
           </ul>
         </div>
@@ -488,13 +782,27 @@
           </ul>
         </div>
       </div>
+      <div class="provider-strip" aria-label="Supported model providers">
+        <span class="prov-pill">DeepSeek-R1 / V3</span>
+        <span class="prov-pill">通义千问 Qwen</span>
+        <span class="prov-pill">智谱免费 GLM-4 / 4V</span>
+        <span class="prov-pill">豆包火山方舟</span>
+        <span class="prov-pill">Kimi Moonshot</span>
+        <span class="prov-pill">硅基流动 SiliconFlow</span>
+        <span class="prov-pill">Google Gemini</span>
+        <span class="prov-pill">OpenAI GPT</span>
+        <span class="prov-pill">OpenRouter</span>
+        <span class="prov-pill">Ollama 本地模型</span>
+        <span class="prov-pill">100% 离线模式</span>
+      </div>
     </section>
 
     <!-- Quickstart -->
     <section class="sec" id="quickstart">
       <div class="sec-head">
+        <span class="sec-eyebrow" data-i18n="qsEyebrow">60-SECOND QUICKSTART</span>
         <h2 data-i18n="qsTitle">60 秒快速启动（零 API Key 也能完整体验）</h2>
-        <p data-i18n="qsSub">所有文档拆章、本地 CPU RapidOCR 转 LaTeX、离线 KaTeX 渲染、课前预习、艾宾浩斯错题本、Anki 导出与本地 XeLaTeX 编译均支持 100% 离线运行。</p>
+        <p data-i18n="qsSub">启动后直接访问 <code>/demo/</code> 下载内置《数学分析》Mock ZIP 拖入，3 分钟走完全部 9 大场景。</p>
       </div>
       <div class="code-tabs" id="code-tabs">
         <button class="code-tab active" data-code="cn-docker" type="button">🇨🇳 国内版 Docker</button>
@@ -511,6 +819,7 @@
     <!-- 3-Repo Suite -->
     <section class="sec" id="suite">
       <div class="sec-head">
+        <span class="sec-eyebrow" data-i18n="suiteEyebrow">EDU-OSS 3-REPO SUITE</span>
         <h2 data-i18n="suiteTitle">Edu-OSS 大学生涯开源三件套</h2>
         <p data-i18n="suiteSub">从选校/转学风险建模 → 在校课程深度自学 → 课内知识向工业界求职远迁移，全链路开源可复现。</p>
       </div>
@@ -524,8 +833,11 @@
         <div class="card suite-card current">
           <span class="pill accent">Stage 2 · Current</span>
           <h3 style="margin-top:8px;"><a href="https://github.com/pzy54154631-hub/syllabusguard">学脉 · SyllabusGuard ↗</a></h3>
-          <p style="font-size:0.86rem;color:var(--muted);" data-i18n="s2d">高校本地私有 AI 学习工作台：课前 10 分钟预习、扫描教材原页核验、拍照转 LaTeX 答疑、艾宾浩斯错题本、Anki 与 A4 PDF。</p>
-          <a class="btn sm primary" href="https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.0.0">📦 Release v1.0.0</a>
+          <p style="font-size:0.86rem;color:var(--muted);" data-i18n="s2d">高校本地私有 AI 课程操作系统：课前预习、大纲规划、章节费曼自检、拍照转 LaTeX、1:1 真题模拟与 Obsidian/Anki/XeLaTeX 生态。</p>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <a class="btn sm primary" href="https://github.com/pzy54154631-hub/syllabusguard/releases/latest">📦 Release v1.2.2</a>
+            <a class="btn sm demo-cta" href="./demo/" data-i18n="s2demo">🎬 9 步演示</a>
+          </div>
         </div>
         <div class="card suite-card">
           <span class="pill">Stage 3</span>
@@ -539,14 +851,15 @@
 
   <footer>
     <div class="wrap">
-      <p style="margin:0 0 6px;">
+      <p style="margin:0 0 8px;">
         <strong>学脉 · SyllabusGuard</strong> · MIT License ·
         <a href="https://github.com/pzy54154631-hub/syllabusguard">GitHub</a> ·
+        <a href="./demo/">9 步演示教程</a> ·
         <a href="https://github.com/pzy54154631-hub/syllabusguard/blob/main/README.zh-CN.md">中文文档</a> ·
         <a href="https://github.com/pzy54154631-hub/syllabusguard/blob/main/README.cn-edition.md">国内版部署指南</a> ·
         <a href="https://github.com/pzy54154631-hub/syllabusguard/issues">Issues</a>
       </p>
-      <p style="margin:0;font-size:0.78rem;">API keys stay in sessionStorage or local .env — zero telemetry, local-first SQLite storage.</p>
+      <p style="margin:0;font-size:0.78rem;">API keys stay strictly in browser sessionStorage or local .env — zero telemetry, local-first SQLite storage.</p>
     </div>
   </footer>
 
@@ -562,28 +875,34 @@
     (function () {
       const SHOTS = [
         {
-          src: "./screenshots/hero-cn-workbench.png",
-          url: "http://127.0.0.1:8002/ · 学脉国内专门版 · 数学分析（740页扫描教材 + 手写笔记）",
-          zh: "① 学脉国内专门版首屏：37 份《数学分析》书签拆章资料库 + 课前 10 分钟双页码预习",
-          en: "① CN Edition Workbench: 37-Chapter Bookmarked Mathematical Analysis Vault + 10-Min Pre-Class Preview",
+          src: "./screenshots/semester-planner-chapter.png",
+          url: "http://127.0.0.1:8008/ · 学脉 v1.2 国内专门版 · 9 大模块 + 大纲规划与 .ics 日历 + 番茄钟",
+          zh: "① 学脉 v1.2 完整工作台：39 份《数学分析》书签拆章资料库 + 9 大核心标签 + 课程大纲规划与 .ics 日历导出",
+          en: "① SyllabusGuard v1.2 Full Workbench: 9 Core Modules, 39-Chapter Vault, Syllabus Planner (.ics) & Pomodoro Timer",
         },
         {
           src: "./screenshots/preclass-preview-math.png",
-          url: "http://127.0.0.1:8002/ · 📖 课前预习 · 纸书 p.4 / PDF p.15 (§2 数集·确界原理)",
+          url: "http://127.0.0.1:8008/ · 📖 课前预习 · 纸书 p.4 / PDF p.15 (§2 数集·确界原理)",
           zh: "② 课前预习实景：KaTeX 分段公式 + 真实扫描原页并排核验 + 交互式 ε-N 动态滑块 (N=20)",
-          en: "② Pre-Class Preview: Crisp KaTeX Definition + Real Scanned Page Verification + Interactive ε-N Slider (N=20)",
-        },
-        {
-          src: "./screenshots/ecosystem-hub-mindmap.png",
-          url: "http://127.0.0.1:8002/ · 🗺️ 图谱与生态 · Obsidian / Anki / Notion / Overleaf + 交互脑图",
-          zh: "③ 跨工具生态互联中心：一键导出 Obsidian 双链库+Canvas / Notion / XMind / Overleaf + 可点击课程知识图谱",
-          en: "③ Study-Tool Ecosystem Hub: 1-Click Obsidian Vault + Canvas / Anki / Notion / Overleaf + Interactive Knowledge Mindmap",
+          en: "② Pre-Class Preview: Crisp KaTeX Definition + Real Scanned Page Verification + Interactive ε-N Slider",
         },
         {
           src: "./screenshots/past-exam-simulator.png",
-          url: "http://127.0.0.1:8002/ · 🧪 模拟与真题 · 历年真题剖析 → 1:1 仿真模拟卷 & A4 PDF",
-          zh: "④ 历年真题 1:1 仿真模拟：自动拆解题型权重与阅卷坑，命制新卷并 1 秒编译 XeLaTeX A4 试题卷 (39.3 KB)",
-          en: "④ Past-Exam 1:1 Simulator: Extracts Exam Blueprint & Traps, Generates Isomorphic Paper & Compiles XeLaTeX A4 PDF (39.3 KB)",
+          url: "http://127.0.0.1:8008/ · 🧪 模拟与真题 · 历年真题剖析 → 1:1 仿真模拟卷 & A4 PDF",
+          zh: "③ 历年真题 1:1 仿真模拟：自动拆解题型权重与阅卷坑，命制新卷并 1 秒编译 XeLaTeX A4 试题卷 (39.3 KB)",
+          en: "③ Past-Exam 1:1 Simulator: Extracts Exam Blueprint & Traps, Generates Isomorphic Paper & Compiles XeLaTeX A4 PDF",
+        },
+        {
+          src: "./screenshots/ecosystem-hub-mindmap.png",
+          url: "http://127.0.0.1:8008/ · 🗺️ 图谱与生态 · Obsidian / Anki / Notion / Overleaf + 交互脑图",
+          zh: "④ 跨工具生态互联中心：一键导出 Obsidian 双链库+Canvas / Notion / XMind / Overleaf + 可点击课程知识图谱",
+          en: "④ Study-Tool Ecosystem Hub: 1-Click Obsidian Vault + Canvas / Anki / Notion / Overleaf + Interactive Mindmap",
+        },
+        {
+          src: "./screenshots/photo-to-latex-socratic-chat.png",
+          url: "http://127.0.0.1:8008/ · 💬 苏格拉底对话 · 拍照先转 LaTeX 再问任意模型",
+          zh: "⑤ 两阶段拍照转 LaTeX 追问：先将题图转为规范 LaTeX 再发给 DeepSeek-R1/GPT/Gemini，支持防幻觉溯源与严厉考官模式",
+          en: "⑤ Two-Stage Photo → LaTeX Socratic Chat: Transcribes Problem Photos to Clean LaTeX for Any Text Reasoning Model",
         },
       ];
 
@@ -592,17 +911,17 @@
 git clone https://github.com/pzy54154631-hub/syllabusguard.git
 cd syllabusguard
 
-# 2. 复制国内版配置（可选填 DeepSeek / 智谱免费 / 通义千问 Key，不填也可离线跑）
+# 2. 复制国内版配置（可选填 DeepSeek / 智谱免费 / 通义千问 Key，不填也可全离线跑）
 cp .env.cn.example .env.cn
 
 # 3. 启动国内专门版（内置阿里云 APT + 清华 PyPI 源，纯 CPU 零 GPU）
 docker compose -f docker-compose.cn.yml up -d --build
-# 浏览器打开 http://127.0.0.1:8002/`,
+# 浏览器打开工作台 http://127.0.0.1:8002/ 或 9 步演示教程 http://127.0.0.1:8002/demo/`,
         "win": `# Windows PowerShell 一键启动学脉国内专门版
 git clone https://github.com/pzy54154631-hub/syllabusguard.git
 cd syllabusguard
 .\\start_cn.ps1
-# 如需自定义端口（例如 8008）：
+# 自定义端口（例如 8008），启动后直接打开 /demo/ 下载 Mock ZIP 实操：
 .\\start_cn.ps1 -Port 8008`,
         "cli": `# 清华镜像安装（含本机 CPU RapidOCR 与 PyMuPDF）
 pip install -e ".[ocr]" -i https://pypi.tuna.tsinghua.edu.cn/simple
@@ -623,61 +942,92 @@ python -m syllabusguard.mcp_server`,
       const I18N = {
         en: {
           brandTitle: "SyllabusGuard · 学脉",
-          navShowcase: "Showcase", navInteractive: "Live Demo", navFeatures: "Features",
-          navEditions: "Editions", navQuickstart: "Quickstart", navSuite: "3-Repo Suite",
+          navShowcase: "Showcase", navWorkflow: "Course Loop", navInteractive: "Playground",
+          navFeatures: "Modules", navCompare: "Compare", navQuickstart: "Quickstart",
+          navDemo: "🎬 9-Step Demo",
           pillEdition: "🇨🇳 China Domestic + 🌐 Global Dual Editions",
-          pillCpu: "Pure CPU · Zero GPU · Offline KaTeX · MIT",
-          heroTitle: 'Local-First AI <span class="grad">University Course Workbench</span>',
-          heroSub: "Built around real university STEM pain points: <strong>10-Min Pre-Class Preview with Scanned Page Anchors</strong>, <strong>Two-Stage Photo → LaTeX → Any-Model Socratic Tutor</strong>, <strong>Anti-Hallucination Source Citations</strong>, <strong>Snap-a-Photo Mistakes + Anki MathJax</strong>, and <strong>1-Second Local XeLaTeX A4 PDF</strong>.",
+          pillLocal: "Local SQLite · Offline KaTeX · MIT License",
+          heroTitle: 'Turn Any Hard University Course Into a<br><span class="grad">Local-First AI Course OS</span>',
+          heroSub: "Drop messy syllabi, 250 MB scanned textbooks, PPTs & past exams: get <strong>10-Min Pre-Class Previews with Scanned Page Anchors</strong>, <strong>16-Week Syllabus Plans (.ics)</strong>, <strong>Two-Stage Photo → LaTeX Socratic Tutoring</strong>, <strong>1:1 Past-Exam Simulators</strong>, and <strong>1s Local XeLaTeX PDFs + Obsidian/Anki Export</strong>.",
+          ctaDemo: "🎬 5-Min Math Analysis Walkthrough + Mock ZIP",
           ctaDeploy: "🚀 60-Second Local / Docker Quickstart",
           ctaRepo: "⭐ Star on GitHub",
-          ctaRelease: "📦 View v1.2.0 Release",
+          ctaRelease: "📦 Release v1.2.2",
           zoomBtn: "🔍 Zoom",
-          shotTip: "Switch real scenes below · Click image to inspect full resolution",
-          tab0t: "① Full Workbench Hero", tab0d: "740p scanned book split + dual page offset",
-          tab1t: "② Scan Anchor + ε-N", tab1d: "Side-by-side book p.4 + interactive slider",
-          tab2t: "③ Ecosystem + Mindmap", tab2d: "Obsidian/Anki/Notion/Overleaf + SVG graph",
-          tab3t: "④ Past-Exam Simulator", tab3d: "Blueprint analysis + 1:1 exam + A4 PDF",
+          shotTip: "Switch 5 real scenes below · Click image to inspect full resolution",
+          tab0t: "① v1.2 Full Workbench", tab0d: "9 modules + plan + Pomodoro",
+          tab1t: "② Pre-Class Scan", tab1d: "Book p.4 + ε-N slider",
+          tab2t: "③ Past-Exam 1:1", tab2d: "Isomorphic paper + PDFs",
+          tab3t: "④ Ecosystem Hub", tab3d: "Obsidian/Notion/Anki",
+          tab4t: "⑤ Photo → LaTeX", tab4d: "Two-stage Socratic tutor",
           stat1: "Bookmarked scanned textbook auto-splitting",
           stat2: "Local Chinese + Math A4 printable PDF",
           stat3: "Held-out multi-turn adversarial benchmark",
-          stat4: "Verified green on GitHub Actions CI",
-          interTitle: "🎛️ Try Two Live Pre-Class Math Widgets Right Here",
-          interSub: "Real interactive frontend micro-tools embedded inside the 10-Min Pre-Class Preview tab — pure static JS, zero latency.",
-          epsTitle: "Interactive ε-N Convergence Slider (Feel ∀ε > 0, ∃N)",
-          calTitle: "📐 Dual Printed-Book ↔ PDF Page Calibrator",
-          calSub: "Scanned textbook PDFs often have 10–15 frontmatter pages before Chapter 1. SyllabusGuard infers the offset automatically so entering printed book pages pulls up the exact scanned PDF page.",
+          stat4: "Full local experience without any API key",
+          loopEyebrow: "FULL-SEMESTER COURSE OS",
+          loopTitle: "One Closed Loop From Day 1 to Finals",
+          loopSub: "Not another stateless chat box — your syllabus, bookmarked textbook, preview gaps, board notes, mistakes, and past exams share one local memory.",
+          l1t: "Drop Messy Files", l1d: "Drag Word syllabi, 250 MB scanned PDFs, PPTs with speaker notes, combined HW packs & ZIPs — auto-split into clean units.",
+          l2t: "10-Min Pre-Class", l2d: "Dual book/PDF page anchors + interactive ε-N slider + 3 intuition traps whose misses sync directly into mistake memory.",
+          l3t: "Plan & Chapter Check", l3d: "Turn syllabi into 16-week plans (.ics calendar) and check mastery per chapter with a 30-second Feynman recall AI critique.",
+          l4t: "Photo→LaTeX Tutor", l4d: "Transcribe problem & board photos to clean LaTeX first so DeepSeek-R1 works seamlessly; verify citations & drill with Strict Examiner.",
+          l5t: "1:1 Mock & Export", l5d: "Analyze past exams to generate 1:1 simulated papers + dual A4 PDFs, then export to Obsidian Canvas, Notion, Anki & Overleaf.",
+          interEyebrow: "LIVE BROWSER PLAYGROUND",
+          interTitle: "🎛️ Try 3 Real Built-In Interactive Engines Right Here",
+          interSub: "Pure static JS running in your browser — feel how SyllabusGuard breaks down the toughest university STEM friction points.",
+          epsTitle: "① Interactive ε-N Convergence Slider (Feel ∀ε > 0, ∃N)",
+          calTitle: "② Dual Printed-Book ↔ PDF Page Calibrator",
+          calSub: "Scanned textbook PDFs often have 10–15 frontmatter pages before Chapter 1. SyllabusGuard infers the offset so printed page numbers pull up the exact scan.",
           calPagesLbl: "Printed Book Pages", calOffsetLbl: "Frontmatter Offset",
-          featTitle: "End-to-End Closed Loop for University STEM & Quant Courses",
-          featSub: "Pre-class preview → photo-to-LaTeX tutoring → handwritten notes to PDF → snap-a-photo Ebbinghaus mistakes → Exam Sprint & Anki — 100% local SQLite.",
-          f1t: "10-Min Pre-Class Preview", f1d: "Dual book/PDF page calibration, side-by-side real scanned page verification, 3 counterexample/proof-step checks, and preview_gap syncing straight into Personal Profile & post-class chat.",
-          f2t: "Two-Stage Photo → LaTeX → Any Model", f2d: "Upload or Ctrl+V paste problem photos; auto-rotates & transcribes to clean LaTeX via Vision or CPU RapidOCR first so text-only DeepSeek-R1 can tutor accurately.",
-          f3t: "Anti-Hallucination Citations & Strict Examiner", f3d: "Toggle Strict Grounding to prevent hallucinated theorems, click any 📚 citation chip to verify raw passages, and switch to Strict Examiner rubric grading.",
-          f4t: "Handwriting → Publication LaTeX & PDF", f4d: "Zero-reupload material_id selection, auto-splitting up to 200 pages locally / 120 pages cloud, live KaTeX preview, and local safe xelatex PDF compilation.",
-          f5t: "Snap-a-Photo Mistake Book + Anki", f5d: "Strips red pen scribble into clean LaTeX + root cause, schedules 1/3/7/14-day Ebbinghaus reviews, generates mistake-variant Mock Quizzes, and exports Anki MathJax .tsv decks.",
-          f6t: "Exam Countdown Sprint & A4 Cheat Sheets", f6d: "Synthesizes every chapter, lecture note, past Q&A, and due mistake into a day-by-day sprint schedule + printable A4 PDF cheat sheet.",
-          f10t: "Past-Exam Blueprint → 1:1 Simulated Exam", f10d: "Upload or paste past exams to extract section weights & grading traps, generate a fresh isomorphic exam paper, and compile separate A4 Question & Answer PDFs.",
-          f11t: "Chapter Deep Summary + Feynman Review", f11d: "Extracts core theorems, formulas, hypotheses, and chapter mistakes with an interactive mastery checklist progress bar and 30-second Feynman recall AI critique.",
-          f12t: "Syllabus Semester Planner + .ics Calendar", f12d: "Imports any course syllabus into a 16-week actionable study roadmap linking straight to Pre-Class Preview & Chapter Review, plus 1-click .ics calendar export.",
-          f7t: "Obsidian Vault + Canvas & Notion CSV", f7d: "One-click Obsidian Vault (.zip) with MOC, [[wikilinks]], Callout mistake cards & native JSON .canvas map, plus UTF-8 BOM Notion/Yuque CSV.",
-          f9t: "Interactive Mindmap, Overleaf & Pomodoro", f9d: "Clickable mastery-colored SVG knowledge graph (XMind/Mermaid export), 1-click direct Overleaf launch, and built-in Pomodoro + 12-week study heatmap.",
+          zipTitle: "③ Messy Student ZIP Auto-Organizer Simulator (Includes Real Downloadable Mock ZIP)",
+          zipSub: "Ships with a copyright-free Mathematical Analysis I mock pack (Word syllabus + 12p bookmarked PDF + PPT with speaker notes + combined HW1–3 + past exams + messy notes + mistake photos).",
+          zipRunBtn: "⚡ Simulate Drop & Split",
+          zipDemoBtn: "🎬 Open 9-Step Demo & Download ZIP",
+          zipInTitle: "📦 Drop 1 Messy ZIP (6 Raw Nested Files)",
+          zipOutTitle: "✨ Auto-Unzipped, Split & Classified Into 10 Structured Units (0 Skipped)",
+          featEyebrow: "9 CORE MODULES",
+          featTitle: "9 Focused Modules Built for Real STEM & Quant Courses",
+          featSub: "Every module solves a concrete student bottleneck, with 100% local SQLite storage and zero vendor lock-in.",
+          f1t: "10-Min Pre-Class Preview", f1d: "Dual book/PDF page calibration, side-by-side scanned page verification, 3 counterexample/proof-step checks, and preview_gap syncing to your profile & tutor.",
+          f2t: "Syllabus 16-Week Planner + .ics", f2d: "Import Word/PDF/photo syllabi into a week-by-week study roadmap with exam milestones, deep links to preview & chapter review, and .ics calendar export.",
+          f3t: "Chapter Summary + Feynman Review", f3d: "Extracts core theorems, hypotheses & chapter mistakes with an interactive mastery checklist progress bar and 30-second Feynman recall AI critique.",
+          f4t: "Two-Stage Photo → LaTeX → Any Model", f4d: "Upload or Ctrl+V paste problem photos; converts to clean LaTeX via Vision or CPU RapidOCR first so text-only DeepSeek-R1 tutors accurately.",
+          f5t: "Anti-Hallucination Citations & Examiner", f5d: "Toggle Strict Grounding to forbid invented theorems, click any citation chip to inspect raw passages, and switch to Strict Examiner rubric drilling.",
+          f6t: "Handwriting → LaTeX & 1s XeLaTeX PDF", f6d: "Splits long handwritten PDFs (up to 200p local / 120p cloud) with multi-model verification, live KaTeX preview, and safe local xelatex A4 PDF compilation.",
+          f7t: "Snap-a-Photo Mistakes + Ebbinghaus + Anki", f7d: "Strips red pen marks into clean LaTeX + root cause, schedules 1/3/7/14-day due reviews, generates mistake-variant quizzes, and exports Anki MathJax .tsv.",
+          f8t: "Past-Exam Blueprint → 1:1 Simulator", f8d: "Upload or paste past exams to extract section weights & grading traps, generate fresh 1:1 simulated exams, and export separate A4 Question & Answer PDFs.",
+          f9t: "Knowledge Mindmap + Open Tool Hub", f9d: "Clickable mastery-colored SVG knowledge graph, 25-min Pomodoro + 12-week heatmap, and 1-click Obsidian Vault + .canvas, Notion CSV, XMind & Overleaf exports.",
+          cmpEyebrow: "WHY SYLLABUSGUARD",
+          cmpTitle: "How Is This Different From Generic Chat AI, NotebookLM, or Photo-Solver Apps?",
+          cmpSub: "Built as a unified local course operating system — connecting textbooks, mistakes, exam papers, and open PKM tools.",
+          ch0: "Real University STEM Need", ch1: "SyllabusGuard · 学脉", ch2: "ChatGPT / DeepSeek Web", ch3: "NotebookLM", ch4: "Photo-Solver Apps",
+          cr1c0: "<strong>250 MB Scanned Textbook Bookmark Split &amp; HW Unpacking</strong>", cr1c1: "Auto-splits chapters & HW1–3 + on-demand OCR", cr1c2: "Size caps; manual splitting", cr1c3: "No bookmark chapter split", cr1c4: "No textbook support",
+          cr2c0: "<strong>Pre-Class Scan Verification + Mistake Memory Loop</strong>", cr2c1: "Dual page offset + scan image + preview_gap loop", cr2c2: "Stateless chats; no page anchors", cr2c3: "Summaries only; no mistake memory", cr2c4: "No pre-class workflow",
+          cr3c0: "<strong>Photo Questions Into Text-Only Reasoning Models (DeepSeek-R1)</strong>", cr3c1: "Two-stage Photo → Clean LaTeX → Any Model", cr3c2: "Text-only models reject images", cr3c3: "No snap-a-photo Q&A", cr3c4: "Dumps answers without tutoring",
+          cr4c0: "<strong>Anti-Hallucination Source Popovers + Strict Examiner Mode</strong>", cr4c1: "Clickable passage verification + rubric drilling", cr4c2: "Hallucinates & spoils full answers", cr4c3: "Citations only; no rubric examiner", cr4c4: "Zero interactive probing",
+          cr5c0: "<strong>Past-Exam 1:1 Simulator + 1s Local XeLaTeX Dual A4 PDFs</strong>", cr5c1: "Separate Question & Answer PDFs + Overleaf", cr5c2: "Unprintable raw LaTeX text", cr5c3: "Cannot compile LaTeX exam PDFs", cr5c4: "Generic banks; not your prof's exam",
+          cr6c0: "<strong>Local Privacy &amp; Open External PKM Ecosystem</strong>", cr6c1: "SQLite + Obsidian Canvas / Notion / Anki / .ics", cr6c2: "Cloud-siloed chat history", cr6c3: "Cloud lock-in; proxy required in CN", cr6c4: "Closed subscription app",
+          edEyebrow: "DUAL EDITIONS · 10+ PROVIDERS",
           edTitle: "One Codebase, Two Cleanly Isolated Editions",
-          edSub: "Switch cleanly via <code>SYLLABUSGUARD_EDITION=cn|global</code> or <code>--edition</code> with dedicated UI, model defaults, and Docker builds.",
+          edSub: "Switch via <code>SYLLABUSGUARD_EDITION=cn|global</code> or <code>--edition</code> with dedicated UI, model defaults, and Docker builds.",
           edCnTitle: "🇨🇳 China Domestic Edition (学脉国内专门版)",
-          edCn1: "<strong>Zero-Wall Domestic Model Hub</strong>: DeepSeek-R1/V3 (collapsible <code>&lt;think&gt;</code> chains), Qwen, Zhipu free <code>glm-4-flash / 4v-flash</code>, Doubao/Ark, Kimi, SiliconFlow, and local Ollama.",
-          edCn2: "<strong>Distraction-Free Study UX</strong>: Removes overseas compliance banners, ships with Math Analysis / 408 CS / Probability presets.",
+          edCn1: "<strong>Zero-Wall Domestic Model Hub</strong>: DeepSeek-R1/V3 (collapsible <code>&lt;think&gt;</code>), Qwen, Zhipu free <code>glm-4-flash / 4v-flash</code>, Doubao/Ark, Kimi, SiliconFlow, and local Ollama.",
+          edCn2: "<strong>Distraction-Free Study UX</strong>: Removes overseas compliance banners, ships with Math Analysis / 408 CS / Probability presets + interactive 9-step Demo Center.",
           edCn3: "<strong>China-Mirror Docker</strong>: <code>Dockerfile.cn</code> uses Aliyun APT + Tsinghua PyPI mirrors (optional <code>INSTALL_TEX=true</code>) plus Windows <code>start_cn.ps1</code>.",
           edGlTitle: "🌐 Global Edition (International + Research Suite)",
           edGl1: "<strong>Full Workbench + Syllabus Policy Monitor</strong>: 4-valued provenance Policy DSL, conservative abstention, and auto-drafted instructor clarification emails.",
           edGl2: "<strong>Reproducible Benchmarks</strong>: <code>0/80</code> held-out multi-turn leakage (95% CI 0.000–0.045), bilingual parity <code>ΔFPR=0, ΔEO=0</code>, constrained EM-BKT Log-Loss <code>0.5725</code>.",
           edGl3: "<strong>MCP Server &amp; Agent Skill</strong>: 9 stdio MCP tools ready for Claude Code, Cursor, Codex, and Antigravity.",
+          qsEyebrow: "60-SECOND QUICKSTART",
           qsTitle: "60-Second Quickstart (Zero API Key Needed to Try)",
-          qsSub: "Bookmarked PDF splitting, local CPU RapidOCR → LaTeX, offline KaTeX, Pre-Class Preview, Ebbinghaus mistakes, Anki export, and local XeLaTeX compile all run offline.",
+          qsSub: "After launch, open <code>/demo/</code> to grab the included Math Analysis Mock ZIP and walk through all 9 workflows in minutes.",
+          suiteEyebrow: "EDU-OSS 3-REPO SUITE",
           suiteTitle: "Edu-OSS 3-Repo Open-Source Suite",
           suiteSub: "Transfer decision risk modeling → Course-long AI study workbench → Classroom-to-industry far-transfer career prep.",
           s1d: "CN→US transfer decision, correlated articulation CVaR tail risk, KL-DRO robustness, and 3-layer psychometric fit lab.",
           s1live: "🌐 Open Live TransferFit App",
-          s2d: "Local-first AI course study workbench: 10-Min Pre-Class Preview, Scan Anchors, Photo→LaTeX Tutor, Ebbinghaus Mistakes, Anki & A4 PDF.",
+          s2d: "Local-first AI course OS: Pre-Class Preview, 16-Week Planner, Feynman Chapter Review, Photo→LaTeX, 1:1 Past-Exam Simulator & Obsidian/Anki/XeLaTeX.",
+          s2demo: "🎬 9-Step Demo",
           s3d: "5-major 12-pathway far-transfer graph, 48-task Counterfactual Lab (DeltaTransfer-Bench), 8-tool Career Copilot & MCP.",
         },
       };
@@ -715,15 +1065,31 @@ python -m syllabusguard.mcp_server`,
       document.getElementById("lang-btn").onclick = () => applyLang(lang === "zh" ? "en" : "zh");
 
       const themeBtn = document.getElementById("theme-btn");
+      function applyTheme(next) {
+        document.documentElement.setAttribute("data-theme", next);
+        themeBtn.textContent = next === "dark" ? "☀️ Light" : "🌙 Dark";
+        try { localStorage.setItem("sg.homepage.theme", next); } catch {}
+      }
+      try {
+        const savedTheme = localStorage.getItem("sg.homepage.theme");
+        if (savedTheme === "dark" || savedTheme === "light") applyTheme(savedTheme);
+      } catch {}
       themeBtn.onclick = () => {
         const dark = document.documentElement.getAttribute("data-theme") === "dark";
-        document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
-        themeBtn.textContent = dark ? "🌙 Dark" : "☀️ Light";
+        applyTheme(dark ? "light" : "dark");
       };
 
       document.querySelectorAll(".shot-tab").forEach(btn => {
         btn.onclick = () => { shotIdx = Number(btn.dataset.idx); renderShot(); };
       });
+      document.getElementById("shot-prev").onclick = () => {
+        shotIdx = (shotIdx - 1 + SHOTS.length) % SHOTS.length;
+        renderShot();
+      };
+      document.getElementById("shot-next").onclick = () => {
+        shotIdx = (shotIdx + 1) % SHOTS.length;
+        renderShot();
+      };
 
       const lb = document.getElementById("lightbox");
       function openLightbox() {
@@ -743,7 +1109,7 @@ python -m syllabusguard.mcp_server`,
         const eps = parseFloat(epsRange.value);
         document.getElementById("eps-val").textContent = eps.toFixed(2);
         const N = Math.ceil(1 / eps);
-        const W = 560, H = 180, padL = 44, padR = 16, yMid = 92, yScale = 64;
+        const W = 560, H = 184, padL = 44, padR = 16, yMid = 94, yScale = 64;
         const nMax = 30;
         const xOf = (n) => padL + ((n - 1) / (nMax - 1)) * (W - padL - padR);
         const yOf = (val) => yMid - (val - 1.0) * yScale;
@@ -800,6 +1166,24 @@ python -m syllabusguard.mcp_server`,
       }
       calPages.addEventListener("input", renderCal);
       calOffset.addEventListener("input", renderCal);
+
+      // Widget 3: Messy ZIP Auto-Organizer Animation
+      document.getElementById("zip-run-btn").onclick = () => {
+        const chips = Array.from(document.querySelectorAll("#zip-out-grid .zip-chip"));
+        chips.forEach(c => c.classList.remove("lit"));
+        const lbl = document.getElementById("zip-status-lbl");
+        lbl.textContent = lang === "zh" ? "⏳ 正在模拟解压 ZIP、按书签拆章与识别脏文件名…" : "⏳ Simulating ZIP unpack, bookmark splitting & classification…";
+        chips.forEach((chip, i) => {
+          setTimeout(() => {
+            chip.classList.add("lit");
+            if (i === chips.length - 1) {
+              lbl.textContent = lang === "zh"
+                ? "✅ 拆分完成！6 份乱序文件 → 10 份结构化课程单元（0 跳过），已就绪！"
+                : "✅ Split complete! 6 messy files → 10 structured course units (0 skipped)!";
+            }
+          }, 120 * (i + 1));
+        });
+      };
 
       // Code Tabs + Copy
       function renderCode() {

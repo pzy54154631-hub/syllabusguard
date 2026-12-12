@@ -2,42 +2,46 @@
 
 # 学脉 · SyllabusGuard
 
-**高校全流程本地私有 AI 课程学习工作台 —— 提供 🇨🇳 国内专门版 & 🌐 国际版双轨发行**
+**高校全流程本地私有 AI 课程操作系统 —— 提供 🇨🇳 国内专门版 & 🌐 国际版双轨发行**
 
-*课前 10 分钟预习（双页码校准 + 扫描教材原页核验 + 交互式 ε-N 滑块）· 拍照先转 LaTeX 再问 DeepSeek · 防幻觉点击溯源 · 拍错题入库 + 艾宾浩斯 + Anki 闪卡 · 1 秒本地 XeLaTeX 编译 A4 PDF*
+*乱序资料一拖拆章拆作业 · 课前 10 分钟预习（双页码校准 + 原页核验 + ε-N 滑块）· 大纲 16 周规划 (.ics) · 拍照先转 LaTeX 再问 DeepSeek · 历年真题 1:1 仿真模拟卷 · Obsidian/Anki/Notion 生态 · 1 秒本地 XeLaTeX 编译 A4 PDF*
 
 [![产品官网](https://img.shields.io/badge/%E5%AE%98%E6%96%B9%E4%BA%A7%E5%93%81%E4%B8%BB%E9%A1%B5-%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-1d4ed8?style=for-the-badge)](https://pzy54154631-hub.github.io/syllabusguard/)
+[![9步演示](https://img.shields.io/badge/5%E5%88%86%E9%92%9F%E6%BC%94%E7%A4%BA%E6%95%99%E7%A8%8B-%E6%95%B0%E5%88%86Mock%E5%8C%85-0f766e?style=for-the-badge)](https://pzy54154631-hub.github.io/syllabusguard/demo/)
 [![CI](https://img.shields.io/github/actions/workflow/status/pzy54154631-hub/syllabusguard/ci.yml?branch=main&label=CI&style=for-the-badge)](https://github.com/pzy54154631-hub/syllabusguard/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/pzy54154631-hub/syllabusguard?style=for-the-badge&color=0f766e)](https://github.com/pzy54154631-hub/syllabusguard/releases/latest)
-[![Tests](https://img.shields.io/badge/Tests-620%20Py%20%2B%2015%20JS-15803d?style=for-the-badge)](https://github.com/pzy54154631-hub/syllabusguard/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](./LICENSE)
 
-[**🌐 在线互动产品官网**](https://pzy54154631-hub.github.io/syllabusguard/) · [**English README**](./README.md) · [**🇨🇳 国内版部署指南**](./README.cn-edition.md) · [**🚀 60 秒快速启动**](#60-秒快速启动) · [**📦 Release v1.2.0**](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.2.0)
+[**🌐 在线互动产品官网**](https://pzy54154631-hub.github.io/syllabusguard/) · [**🎬 9 步数分演示教程 & Mock 包**](https://pzy54154631-hub.github.io/syllabusguard/demo/) · [**English README**](./README.md) · [**🇨🇳 国内版部署指南**](./README.cn-edition.md) · [**🚀 60 秒快速启动**](#60-秒快速启动) · [**📦 最新 Release**](https://github.com/pzy54154631-hub/syllabusguard/releases/latest)
 
 <br/>
 
-<img src="./docs/screenshots/hero-cn-workbench.png" alt="学脉国内专门版实机首屏：真实740页扫描版数学分析教材书签拆章与双页码课前预习" width="100%" />
+<img src="./docs/screenshots/semester-planner-chapter.png" alt="学脉国内专门版 v1.2 实机首屏：39份数学分析书签拆章资料库、9大模块、课程大纲规划与番茄钟" width="100%" />
 
-<sub><em>基于真实 740 页扫描版《数学分析》教材 + 78 页手写课堂笔记实机运行截图 —— 纯 CPU 零 GPU、内置离线 KaTeX、数据全留本机 SQLite。</em></sub>
+<sub><em>基于真实 740 页扫描版《数学分析》教材 + 78 页手写课堂笔记实机运行截图 —— 9 大核心模块、纯 CPU 零 GPU、内置离线 KaTeX、数据全留本机 SQLite。</em></sub>
 
 </div>
 
 ---
 
-### 核心场景实机画廊
+### 核心场景实机画廊（全学期课程操作系统）
 
-| 📖 课前 10 分钟预习（真实扫描原页并排核验 + 交互式 $\varepsilon$-$N$ 滑块） | 🗺️ 跨工具生态互联中心（Obsidian / Anki / Notion / Overleaf + 交互知识图谱） |
+| 📖 课前 10 分钟预习（真实扫描原页核验 + $\varepsilon$-$N$ 滑块） | 📅 课程大纲 16 周规划（`.ics` 日历）+ 章节费曼回顾 |
 | :---: | :---: |
-| ![课前10分钟预习实机截图](./docs/screenshots/preclass-preview-math.png) | ![跨学习工具生态互联中心与交互知识图谱截屏](./docs/screenshots/ecosystem-hub-mindmap.png) |
+| ![课前10分钟预习实机截图](./docs/screenshots/preclass-preview-math.png) | ![课程大纲全学期规划与章节回顾实机截屏](./docs/screenshots/semester-planner-chapter.png) |
+
+| 📄 历年真题命题剖析 → 1:1 仿真模拟卷 + 双 A4 PDF | 🗺️ 跨工具生态互联中心（Obsidian / Anki / Notion / Overleaf + 脑图） |
+| :---: | :---: |
+| ![历年真题风格剖析与1比1仿真模拟卷实机截屏](./docs/screenshots/past-exam-simulator.png) | ![跨学习工具生态互联中心与交互知识图谱截屏](./docs/screenshots/ecosystem-hub-mindmap.png) |
 
 <details>
-<summary><b>🔥 展开更多实机截屏：期末倒计时冲刺 1.0 秒 XeLaTeX A4 PDF &amp; 暗色拍照转 LaTeX 苏格拉底对话</b></summary>
+<summary><b>🔥 展开更多实机截屏：期末倒计时冲刺 1.0 秒 XeLaTeX A4 PDF &amp; 拍照先转 LaTeX 苏格拉底对话</b></summary>
 
 <br/>
 
-| 🔥 期末倒计时冲刺 + 1.0 秒本地 XeLaTeX 编译 A4 PDF | 📄 历年真题命题剖析 → 1:1 仿真模拟卷 + A4 试题 PDF |
+| 🔥 期末倒计时冲刺 + 1.0 秒本地 XeLaTeX 编译 A4 PDF | 📷 两阶段拍照先转 LaTeX 再问任意模型 |
 | :---: | :---: |
-| ![国内专门版主工作台与本地XeLaTeX编译截图](./docs/screenshots/cn-workbench-sprint-pdf.png) | ![历年真题风格剖析与1比1仿真模拟卷实机截屏](./docs/screenshots/past-exam-simulator.png) |
+| ![国内专门版主工作台与本地XeLaTeX编译截图](./docs/screenshots/cn-workbench-sprint-pdf.png) | ![拍照先转LaTeX苏格拉底对话实机截屏](./docs/screenshots/photo-to-latex-socratic-chat.png) |
 
 </details>
 
@@ -104,6 +108,12 @@ docker compose up -d --build
 > - **零成本学生党**：本机 CPU RapidOCR 或 **智谱 `glm-4v-flash`（免费识图转 LaTeX）** + **DeepSeek-R1/V3** 或 **智谱 `glm-4-flash`（免费对话）**。
 > - **100% 离线零流量**：本机 CPU RapidOCR + **Ollama（`qwen2.5` / `deepseek-r1:7b`）**，所有教材、笔记与 API Key 均留在本机。
 
+### 🎬 5 分钟零门槛实操演示（仓库自带《数学分析》乱序 Mock 包）
+
+想快速上手或给同学/导师做 5 分钟实机演示？启动后直接访问 **`http://127.0.0.1:8002/demo/`**（或在线浏览 [互动演示教程页](https://pzy54154631-hub.github.io/syllabusguard/demo/) 与 [Markdown 9 步分镜文档](./docs/DEMO_TUTORIAL_MATH_ANALYSIS.md)）：
+- 一键拖入 **`demo_packs/math_analysis_demo/math_analysis_messy_pack.zip`**（26 KB）：自动解压多层乱序文件夹、按书签将 12 页教材拆成 3 章、将合并 HW1–HW3 拆成 3 份作业、提取 PPT 讲者备注并智能识别脏文件名（0 跳过）。
+- 配套 **`03_老师板书手写笔记_上确界与递推极限.png`** 演示手写转 LaTeX + 本地 XeLaTeX 编译 PDF，配套 **`08_拍错题照片_递推极限未证存在直接取极限.png`** 演示拍错题一键入库与拍照转 LaTeX 追问。
+
 ---
 
 ## 核心功能清单
@@ -138,7 +148,7 @@ python -m eval.run_learner_benchmark     # 受约束 EM-BKT Log-Loss 0.5725 / Br
 | 阶段 | 开源仓库 | 核心定位 | 在线体验 / Release |
 | :--- | :--- | :--- | :--- |
 | **Stage 1** | [TransferFit](https://github.com/pzy54154631-hub/transferfit) | CN→US 本科转学决策、相关认证 CVaR、KL-DRO 鲁棒规划与心理适配 | [🌐 在线网页版](https://pzy54154631-hub.github.io/transferfit/) · [v1.0.0](https://github.com/pzy54154631-hub/transferfit/releases/tag/v1.0.0) |
-| **Stage 2** | **学脉 · SyllabusGuard** *（本仓库）* | 高校本地私有 AI 课程学习工作台（国内专门版 + 国际版） | [🌐 在线产品官网](https://pzy54154631-hub.github.io/syllabusguard/) · [v1.0.0](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.0.0) |
+| **Stage 2** | **学脉 · SyllabusGuard** *（本仓库）* | 高校本地私有 AI 课程操作系统（国内专门版 + 国际版） | [🌐 在线产品官网](https://pzy54154631-hub.github.io/syllabusguard/) · [🎬 9 步演示](https://pzy54154631-hub.github.io/syllabusguard/demo/) · [最新 Release](https://github.com/pzy54154631-hub/syllabusguard/releases/latest) |
 | **Stage 3** | [Course2Skill](https://github.com/pzy54154631-hub/course2skill) | 5 专业 12 路径课内→求职远迁移、48 任务反事实实验台与 Career Copilot | [v1.0.0](https://github.com/pzy54154631-hub/course2skill/releases/tag/v1.0.0) |
 
 ## 开源协议与安全说明

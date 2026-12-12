@@ -2,42 +2,46 @@
 
 # 学脉 · SyllabusGuard
 
-**Local-First AI University Course Workbench — Dual Dedicated Editions (`🇨🇳 CN Domestic` + `🌐 Global`)**
+**Local-First AI University Course OS — Dual Dedicated Editions (`🇨🇳 CN Domestic` + `🌐 Global`)**
 
-*10-Min Pre-Class Preview with Real Scanned Page Anchors · Two-Stage Photo → LaTeX → Any-Model Socratic Tutor · Strict Anti-Hallucination Citations · Snap-a-Photo Ebbinghaus Mistakes · 1-Second Local XeLaTeX A4 PDF & Anki MathJax Export*
+*Drop Messy Syllabi, 250 MB Scanned Textbooks, PPTs & Past Exams → 10-Min Pre-Class Preview · 16-Week Syllabus Plan (.ics) · Two-Stage Photo → LaTeX Socratic Tutor · 1:1 Past-Exam Simulator · Obsidian/Anki/Notion Hub · 1-Second Local XeLaTeX A4 PDF*
 
 [![Product Homepage](https://img.shields.io/badge/Live%20Homepage-pzy54154631--hub.github.io-1d4ed8?style=for-the-badge)](https://pzy54154631-hub.github.io/syllabusguard/)
+[![9-Step Demo](https://img.shields.io/badge/5--Min%20Live%20Demo-Math%20Analysis%20Mock%20Pack-0f766e?style=for-the-badge)](https://pzy54154631-hub.github.io/syllabusguard/demo/)
 [![CI](https://img.shields.io/github/actions/workflow/status/pzy54154631-hub/syllabusguard/ci.yml?branch=main&label=CI&style=for-the-badge)](https://github.com/pzy54154631-hub/syllabusguard/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/pzy54154631-hub/syllabusguard?style=for-the-badge&color=0f766e)](https://github.com/pzy54154631-hub/syllabusguard/releases/latest)
-[![Tests](https://img.shields.io/badge/Tests-620%20Py%20%2B%2015%20JS-15803d?style=for-the-badge)](https://github.com/pzy54154631-hub/syllabusguard/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](./LICENSE)
 
-[**🌐 Interactive Product Homepage**](https://pzy54154631-hub.github.io/syllabusguard/) · [**🇨🇳 简体中文文档**](./README.zh-CN.md) · [**🇨🇳 国内专门版部署指南**](./README.cn-edition.md) · [**🚀 60s Quickstart**](#60-second-quickstart) · [**📦 Release v1.2.0**](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.2.0)
+[**🌐 Interactive Product Homepage**](https://pzy54154631-hub.github.io/syllabusguard/) · [**🎬 9-Step Demo & Mock ZIP**](https://pzy54154631-hub.github.io/syllabusguard/demo/) · [**🇨🇳 简体中文文档**](./README.zh-CN.md) · [**🇨🇳 国内版部署指南**](./README.cn-edition.md) · [**🚀 60s Quickstart**](#60-second-quickstart) · [**📦 Latest Release**](https://github.com/pzy54154631-hub/syllabusguard/releases/latest)
 
 <br/>
 
-<img src="./docs/screenshots/hero-cn-workbench.png" alt="SyllabusGuard CN Edition live workbench with real 740-page scanned Mathematical Analysis textbook and dual-page Pre-Class Preview" width="100%" />
+<img src="./docs/screenshots/semester-planner-chapter.png" alt="SyllabusGuard CN Edition v1.2 full-semester workbench with 39 Mathematical Analysis chapters, Syllabus Planner (.ics), Pomodoro Timer and 9 core study tabs" width="100%" />
 
-<sub><em>Live capture on a real 740-page scanned Mathematical Analysis textbook + 78-page handwritten notes — zero GPU, bundled offline KaTeX, local SQLite.</em></sub>
+<sub><em>Live capture on a real 740-page scanned Mathematical Analysis textbook + 78-page handwritten notes — 9 unified modules, zero GPU, bundled offline KaTeX, local SQLite.</em></sub>
 
 </div>
 
 ---
 
-### Visual Tour
+### Visual Tour (Full-Semester Course OS)
 
-| 📖 Pre-Class Preview: Real Scanned Page + Interactive $\varepsilon$-$N$ Slider | 🗺️ Study-Tool Ecosystem Hub (Obsidian / Anki / Notion / Overleaf + Mindmap) |
+| 📖 Pre-Class Preview: Real Scanned Page + Interactive $\varepsilon$-$N$ Slider | 📅 Syllabus 16-Week Planner (.ics) + Chapter Feynman Review |
 | :---: | :---: |
-| ![Pre-Class Preview with Scanned Page Anchor and Interactive Epsilon-N Slider](./docs/screenshots/preclass-preview-math.png) | ![Study-Tool Ecosystem Hub and Interactive Course Knowledge Mindmap](./docs/screenshots/ecosystem-hub-mindmap.png) |
+| ![Pre-Class Preview with Scanned Page Anchor and Interactive Epsilon-N Slider](./docs/screenshots/preclass-preview-math.png) | ![Syllabus 16-Week Planner and Chapter Review Workbench](./docs/screenshots/semester-planner-chapter.png) |
+
+| 📄 Past-Exam Style Blueprint → 1:1 Simulated Exam + Dual A4 PDFs | 🗺️ Study-Tool Ecosystem Hub (Obsidian / Anki / Notion / Overleaf + Mindmap) |
+| :---: | :---: |
+| ![Past-Exam Style Analysis and 1:1 Simulated Exam with XeLaTeX A4 PDF](./docs/screenshots/past-exam-simulator.png) | ![Study-Tool Ecosystem Hub and Interactive Course Knowledge Mindmap](./docs/screenshots/ecosystem-hub-mindmap.png) |
 
 <details>
-<summary><b>🔥 More Live Screenshots: Exam Sprint 1.0s XeLaTeX A4 PDF &amp; Dark-Mode Photo → LaTeX Socratic Tutor</b></summary>
+<summary><b>🔥 More Live Screenshots: Exam Countdown Sprint 1.0s XeLaTeX A4 PDF &amp; Photo → LaTeX Socratic Chat</b></summary>
 
 <br/>
 
-| 🔥 Exam Countdown Sprint + 1.0s Local XeLaTeX A4 PDF | 📄 Past-Exam Style Blueprint → 1:1 Simulated Exam + A4 Paper PDF |
+| 🔥 Exam Countdown Sprint + 1.0s Local XeLaTeX A4 PDF | 📷 Two-Stage Photo → LaTeX → Any-Model Socratic Tutor |
 | :---: | :---: |
-| ![CN Edition Workbench and Local XeLaTeX A4 PDF Compilation](./docs/screenshots/cn-workbench-sprint-pdf.png) | ![Past-Exam Style Analysis and 1:1 Simulated Exam with XeLaTeX A4 PDF](./docs/screenshots/past-exam-simulator.png) |
+| ![CN Edition Workbench and Local XeLaTeX A4 PDF Compilation](./docs/screenshots/cn-workbench-sprint-pdf.png) | ![Two-Stage Photo to LaTeX Socratic Chat](./docs/screenshots/photo-to-latex-socratic-chat.png) |
 
 </details>
 
@@ -108,6 +112,14 @@ syllabusguard serve --edition global --port 8000
 
 > **Zero API key required to try:** Every core workflow (document splitting, local CPU RapidOCR → LaTeX, KaTeX rendering, offline Socratic tutor, Ebbinghaus mistake tracking, Exam Sprint, A4 PDF compilation with local TeX, and Anki export) works out of the box locally without any cloud key.
 
+### 🎬 5-Minute Live Demo (Zero-Copyright Math Analysis Mock Pack Included)
+
+Want to test **every single feature** in 5 minutes without hunting for files? Open **`http://127.0.0.1:8002/demo/`** after launch (or browse the [online interactive demo guide](https://pzy54154631-hub.github.io/syllabusguard/demo/) & [Markdown walkthrough](./docs/DEMO_TUTORIAL_MATH_ANALYSIS.md)):
+
+- Drop **`demo_packs/math_analysis_demo/math_analysis_messy_pack.zip`** (26 KB) straight into the upload zone — watch SyllabusGuard unpack nested messy folders, split a 12-page bookmarked textbook into 3 chapters, split combined HW1–3 into 3 homeworks, extract PPT Speaker Notes, and auto-classify chaotic filenames with 0 skipped items.
+- Use **`03_老师板书手写笔记_上确界与递推极限.png`** for Handwriting → LaTeX + local XeLaTeX PDF, and **`08_拍错题照片_递推极限未证存在直接取极限.png`** for Snap-a-Photo Mistake Capture & Two-Stage Photo → LaTeX Socratic Chat.
+- Regenerate the entire mock pack anytime with `python scripts/build_math_analysis_demo_pack.py`.
+
 ---
 
 ## Core Feature Matrix
@@ -150,7 +162,7 @@ pytest -q
 | Stage | Repository | Focus | Live Demo / Release |
 | :--- | :--- | :--- | :--- |
 | **Stage 1** | [TransferFit](https://github.com/pzy54154631-hub/transferfit) | CN→US Transfer Decision, Correlated Articulation $\operatorname{CVaR}_{0.95}$, KL-DRO & Psychometric Fit | [🌐 Live Web App](https://pzy54154631-hub.github.io/transferfit/) · [v1.0.0](https://github.com/pzy54154631-hub/transferfit/releases/tag/v1.0.0) |
-| **Stage 2** | **SyllabusGuard · 学脉** *(this repo)* | Local-First University Course Study Workbench (CN + Global Editions) | [🌐 Product Homepage](https://pzy54154631-hub.github.io/syllabusguard/) · [v1.0.0](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.0.0) |
+| **Stage 2** | **SyllabusGuard · 学脉** *(this repo)* | Local-First University Course OS (CN + Global Editions) | [🌐 Homepage](https://pzy54154631-hub.github.io/syllabusguard/) · [🎬 Demo](https://pzy54154631-hub.github.io/syllabusguard/demo/) · [Latest Release](https://github.com/pzy54154631-hub/syllabusguard/releases/latest) |
 | **Stage 3** | [Course2Skill](https://github.com/pzy54154631-hub/course2skill) | 5-Major Far-Transfer Graph, 48-Task Counterfactual Lab (`DeltaTransfer-Bench`) & Career Copilot | [v1.0.0](https://github.com/pzy54154631-hub/course2skill/releases/tag/v1.0.0) |
 
 ## License
