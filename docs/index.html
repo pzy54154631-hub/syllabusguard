@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>学脉 · SyllabusGuard — Local-First AI University Course Workbench</title>
+  <meta name="description" content="Local-first AI university study workbench (CN & Global editions): 10-Min Pre-Class Preview with Scanned Page Anchors, Two-Stage Photo-to-LaTeX Socratic Tutor, XeLaTeX A4 PDF & Anki Export.">
+  <style>
+    :root {
+      --bg: #f6f4ee;
+      --surface: #ffffff;
+      --surface-soft: #f0ede4;
+      --ink: #162032;
+      --muted: #526075;
+      --rule: #ddd8cb;
+      --accent: #1d4ed8;
+      --accent-2: #0f766e;
+      --accent-soft: #e6eefc;
+      --good: #15803d;
+      --good-soft: #e6f6ec;
+      --warn: #b45309;
+      --shadow: 0 18px 46px rgba(22, 32, 50, 0.09);
+      --radius: 14px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    html[data-theme="dark"] {
+      --bg: #0c1220;
+      --surface: #131c2e;
+      --surface-soft: #1a263d;
+      --ink: #edf2fb;
+      --muted: #9eb0cb;
+      --rule: #24334f;
+      --accent: #60a5fa;
+      --accent-2: #2dd4bf;
+      --accent-soft: rgba(96, 165, 250, 0.14);
+      --good: #4ade80;
+      --good-soft: rgba(74, 222, 128, 0.14);
+      --warn: #fbbf24;
+      --shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background:
+        radial-gradient(1000px 480px at 15% -10%, var(--accent-soft), transparent 60%),
+        radial-gradient(900px 420px at 88% 0%, rgba(15, 118, 110, 0.08), transparent 55%),
+        var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1140px; margin: 0 auto; padding: 0 22px; }
+
+    /* Sticky Navbar */
+    .nav {
+      position: sticky; top: 0; z-index: 40;
+      backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      border-bottom: 1px solid var(--rule);
+    }
+    .nav-inner {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 14px; min-height: 64px; flex-wrap: wrap; padding: 8px 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.08rem; color: var(--ink); text-decoration: none; }
+    .brand:hover { text-decoration: none; }
+    .brand-mark {
+      width: 34px; height: 34px; border-radius: 9px;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, #1e3a8a, #1d4ed8);
+      color: #fff; font-weight: 800; font-size: 1rem;
+      box-shadow: 0 4px 12px rgba(29, 78, 216, 0.28);
+    }
+    .nav-links { display: flex; align-items: center; gap: 18px; font-size: 0.9rem; font-weight: 600; }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--ink); text-decoration: none; }
+    .nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 8px 15px; border-radius: 9px; border: 1px solid var(--rule);
+      background: var(--surface); color: var(--ink);
+      font-weight: 650; font-size: 0.88rem; cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    }
+    .btn:hover { text-decoration: none; border-color: var(--accent); transform: translateY(-1px); }
+    .btn.primary {
+      background: linear-gradient(135deg, #1d4ed8, #1e40af);
+      color: #fff; border-color: transparent;
+      box-shadow: 0 8px 22px rgba(29, 78, 216, 0.25);
+    }
+    .btn.primary:hover { filter: brightness(1.06); }
+    .btn.sm { padding: 5px 11px; font-size: 0.8rem; }
+
+    /* Hero */
+    .hero { padding: 52px 0 34px; text-align: center; }
+    .pill-row { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
+      background: var(--surface); border: 1px solid var(--rule); color: var(--muted);
+    }
+    .pill.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+    .pill.good { background: var(--good-soft); border-color: transparent; color: var(--good); }
+    .hero h1 {
+      margin: 0 auto 14px; max-width: 880px;
+      font-size: clamp(2rem, 4.4vw, 3.25rem);
+      line-height: 1.15; letter-spacing: -0.025em; font-weight: 850;
+    }
+    .grad {
+      background: linear-gradient(120deg, var(--accent), var(--accent-2));
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .hero-sub {
+      margin: 0 auto 24px; max-width: 760px;
+      font-size: 1.07rem; color: var(--muted);
+    }
+    .hero-cta { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin-bottom: 34px; }
+
+    /* Browser Showcase Frame */
+    .browser-frame {
+      background: var(--surface); border: 1px solid var(--rule);
+      border-radius: 16px; overflow: hidden; box-shadow: var(--shadow);
+      text-align: left;
+    }
+    .browser-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 16px; background: var(--surface-soft); border-bottom: 1px solid var(--rule);
+      font-size: 0.8rem; color: var(--muted);
+    }
+    .dots { display: flex; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; }
+    .dot.r { background: #ef4444; } .dot.y { background: #f59e0b; } .dot.g { background: #22c55e; }
+    .url-pill {
+      flex: 1; max-width: 480px; text-align: center;
+      padding: 3px 12px; border-radius: 7px; background: var(--surface);
+      border: 1px solid var(--rule); font-family: var(--mono); font-size: 0.76rem;
+    }
+    .shot-stage { position: relative; background: #fff; cursor: zoom-in; }
+    .shot-stage img { display: block; width: 100%; height: auto; max-height: 620px; object-fit: cover; object-position: top; }
+    .shot-caption {
+      padding: 12px 18px; background: var(--surface); border-top: 1px solid var(--rule);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      font-size: 0.88rem;
+    }
+    .shot-tabs {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px; margin-top: 14px;
+    }
+    .shot-tab {
+      text-align: left; padding: 10px 12px; border-radius: 11px;
+      border: 1px solid var(--rule); background: var(--surface); color: var(--ink);
+      cursor: pointer; transition: border-color 0.14s, background 0.14s, transform 0.14s;
+    }
+    .shot-tab:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .shot-tab.active { border-color: var(--accent); background: var(--accent-soft); }
+    .shot-tab strong { display: block; font-size: 0.84rem; }
+    .shot-tab span { display: block; font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+
+    /* Stats Strip */
+    .stats {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px; margin: 28px 0 12px;
+    }
+    .stat {
+      padding: 16px; border-radius: var(--radius);
+      background: var(--surface); border: 1px solid var(--rule); text-align: center;
+    }
+    .stat b { display: block; font-size: 1.55rem; color: var(--accent); line-height: 1.2; }
+    .stat span { font-size: 0.8rem; color: var(--muted); }
+
+    /* Sections */
+    section.sec { padding: 48px 0 12px; }
+    .sec-head { text-align: center; max-width: 760px; margin: 0 auto 26px; }
+    .sec-head h2 { margin: 0 0 8px; font-size: clamp(1.45rem, 2.8vw, 2.05rem); letter-spacing: -0.02em; }
+    .sec-head p { margin: 0; color: var(--muted); font-size: 0.96rem; }
+
+    /* Interactive Demo Widget */
+    .demo-grid { display: grid; grid-template-columns: 1.35fr 0.9fr; gap: 18px; align-items: stretch; }
+    .card {
+      background: var(--surface); border: 1px solid var(--rule);
+      border-radius: var(--radius); padding: 20px; box-shadow: 0 6px 20px rgba(22, 32, 50, 0.04);
+    }
+    .card h3 { margin: 0 0 8px; font-size: 1.05rem; }
+    .eps-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; font-size: 0.88rem; }
+    .eps-controls input[type="range"] { flex: 1; min-width: 150px; accent-color: var(--accent); }
+    .eps-svg {
+      width: 100%; height: 180px; display: block;
+      background: var(--surface-soft); border-radius: 10px; border: 1px solid var(--rule);
+    }
+    .eps-readout { margin-top: 10px; font-size: 0.86rem; color: var(--muted); }
+    .cal-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+    .cal-field label { display: block; font-size: 0.78rem; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+    .cal-field input {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--rule); background: var(--surface-soft); color: var(--ink);
+      font-family: var(--mono); font-size: 0.92rem;
+    }
+    .cal-out {
+      padding: 12px 14px; border-radius: 10px;
+      background: var(--accent-soft); color: var(--ink); font-size: 0.88rem;
+    }
+    .cal-badge {
+      display: inline-block; padding: 2px 9px; border-radius: 999px;
+      background: var(--accent); color: #fff; font-weight: 700; font-size: 0.78rem; margin: 4px 6px 0 0;
+    }
+
+    /* Feature Grid */
+    .feat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .feat-icon {
+      width: 38px; height: 38px; border-radius: 10px;
+      display: grid; place-items: center; font-size: 1.2rem;
+      background: var(--accent-soft); margin-bottom: 10px;
+    }
+    .feat-card p { margin: 6px 0 0; font-size: 0.88rem; color: var(--muted); }
+
+    /* Editions Comparison */
+    .ed-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .ed-card { position: relative; border-width: 2px; }
+    .ed-card.cn { border-color: var(--accent); }
+    .ed-list { margin: 12px 0 0; padding-left: 18px; font-size: 0.9rem; color: var(--muted); }
+    .ed-list li { margin-bottom: 6px; }
+    .ed-list strong { color: var(--ink); }
+
+    /* Quickstart Code Tabs */
+    .code-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .code-tab {
+      padding: 6px 13px; border-radius: 8px; border: 1px solid var(--rule);
+      background: var(--surface); color: var(--muted); font-size: 0.83rem; font-weight: 650; cursor: pointer;
+    }
+    .code-tab.active { background: var(--accent); color: #fff; border-color: transparent; }
+    .code-box {
+      position: relative; background: #0f172a; color: #e2e8f0;
+      border-radius: 12px; padding: 18px 20px; overflow-x: auto;
+      font-family: var(--mono); font-size: 0.84rem; line-height: 1.65;
+    }
+    .code-box pre { margin: 0; }
+    .copy-btn {
+      position: absolute; top: 10px; right: 10px;
+      padding: 5px 10px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.08); color: #fff; font-size: 0.76rem; cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,0.18); }
+
+    /* Suite */
+    .suite-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .suite-card.current { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--surface) 45%); }
+
+    footer {
+      margin-top: 56px; padding: 28px 0 40px;
+      border-top: 1px solid var(--rule); text-align: center;
+      font-size: 0.85rem; color: var(--muted);
+    }
+
+    /* Lightbox */
+    dialog.lightbox {
+      border: 1px solid var(--rule); border-radius: 14px; padding: 14px;
+      background: var(--surface); color: var(--ink); max-width: min(1240px, 95vw);
+    }
+    dialog.lightbox::backdrop { background: rgba(10, 15, 28, 0.78); backdrop-filter: blur(4px); }
+    dialog.lightbox img { display: block; width: 100%; max-height: 82vh; object-fit: contain; border-radius: 8px; }
+
+    @media (max-width: 900px) {
+      .shot-tabs, .stats, .feat-grid, .suite-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .demo-grid, .ed-grid { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 560px) {
+      .shot-tabs, .stats, .feat-grid, .suite-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#">
+        <span class="brand-mark">学</span>
+        <span data-i18n="brandTitle">学脉 · SyllabusGuard</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#showcase" data-i18n="navShowcase">实机界面</a>
+        <a href="#interactive" data-i18n="navInteractive">互动体验</a>
+        <a href="#features" data-i18n="navFeatures">核心能力</a>
+        <a href="#editions" data-i18n="navEditions">双版本对比</a>
+        <a href="#quickstart" data-i18n="navQuickstart">60秒部署</a>
+        <a href="#suite" data-i18n="navSuite">开源三件套</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="btn sm" id="lang-btn" type="button">EN / 中文</button>
+        <button class="btn sm" id="theme-btn" type="button">🌙 Dark</button>
+        <a class="btn sm" href="https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.0.0">v1.0.0</a>
+        <a class="btn sm primary" href="https://github.com/pzy54154631-hub/syllabusguard">⭐ GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Hero -->
+    <section class="hero" id="showcase">
+      <div class="pill-row">
+        <span class="pill accent" data-i18n="pillEdition">🇨🇳 国内专门版 + 🌐 国际版双轨发行</span>
+        <span class="pill good">✓ 620 Python + 15 JS Tests Green</span>
+        <span class="pill" data-i18n="pillCpu">纯 CPU 零 GPU · 离线 KaTeX · MIT 开源</span>
+      </div>
+      <h1 data-i18n="heroTitle">高校全流程 <span class="grad">本地私有 AI 课程工作台</span></h1>
+      <p class="hero-sub" data-i18n="heroSub">
+        直击大学生真实痛点：<strong>课前 10 分钟预习（双页码校准 + 扫描教材原页并排核验）</strong>、<strong>两阶段拍照转 LaTeX 再问 DeepSeek</strong>、<strong>防幻觉原文溯源</strong>、<strong>拍错题一键入库 + 艾宾浩斯 + Anki 闪卡</strong>、以及 <strong>1 秒本地 XeLaTeX 编译 A4 速背卡 PDF</strong>。
+      </p>
+      <div class="hero-cta">
+        <a class="btn primary" href="#quickstart" data-i18n="ctaDeploy">🚀 60 秒本地 / Docker 部署</a>
+        <a class="btn" href="https://github.com/pzy54154631-hub/syllabusguard" data-i18n="ctaRepo">⭐ 访问 GitHub 仓库</a>
+        <a class="btn" href="https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.0.0" data-i18n="ctaRelease">📦 查看 v1.0.0 Release</a>
+      </div>
+
+      <!-- Interactive Screenshot Frame -->
+      <div class="browser-frame">
+        <div class="browser-bar">
+          <div class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
+          <div class="url-pill" id="shot-url">http://127.0.0.1:8002/ · 学脉国内专门版 · 数学分析（740页扫描教材 + 手写笔记）</div>
+          <button class="btn sm" id="zoom-btn" type="button" data-i18n="zoomBtn">🔍 高清放大</button>
+        </div>
+        <div class="shot-stage" id="shot-stage">
+          <img id="shot-img" src="./screenshots/hero-cn-workbench.png" alt="SyllabusGuard CN Edition live workbench screenshot">
+        </div>
+        <div class="shot-caption">
+          <strong id="shot-cap-title">① 学脉国内专门版全貌：37 份《数学分析》书签拆章资料库 + 课前 10 分钟双页码预习</strong>
+          <span style="color:var(--muted);font-size:0.82rem;" data-i18n="shotTip">点击下方场景切换 · 点击图片可高清放大</span>
+        </div>
+      </div>
+
+      <div class="shot-tabs" id="shot-tabs">
+        <button class="shot-tab active" data-idx="0" type="button">
+          <strong data-i18n="tab0t">① 完整工作台首屏</strong>
+          <span data-i18n="tab0d">740页扫描教材按书签拆章 + 双页码校准</span>
+        </button>
+        <button class="shot-tab" data-idx="1" type="button">
+          <strong data-i18n="tab1t">② 原页实景 + ε-N 滑块</strong>
+          <span data-i18n="tab1d">纸书p.4/PDF p.15 并排核验 + 互动邻域图</span>
+        </button>
+        <button class="shot-tab" data-idx="2" type="button">
+          <strong data-i18n="tab2t">③ 期末冲刺 + A4 PDF</strong>
+          <span data-i18n="tab2d">7天排期 + 1.0s 本地 XeLaTeX 编译中文公式</span>
+        </button>
+        <button class="shot-tab" data-idx="3" type="button">
+          <strong data-i18n="tab3t">④ 拍照转 LaTeX 对话</strong>
+          <span data-i18n="tab3d">暗色模式：手写笔记先转 LaTeX 再苏格拉底追问</span>
+        </button>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><b>250 MB / 1200p</b><span data-i18n="stat1">单文件扫描带书签教材自动拆章</span></div>
+        <div class="stat"><b>1.0s XeLaTeX</b><span data-i18n="stat2">本机中文 + 数学公式 A4 PDF 秒级编译</span></div>
+        <div class="stat"><b>0 / 80 Leakage</b><span data-i18n="stat3">国际版多轮对抗基准零泄漏 + ΔFPR=0</span></div>
+        <div class="stat"><b>620 + 15 Tests</b><span data-i18n="stat4">GitHub Actions 云端全绿验证</span></div>
+      </div>
+    </section>
+
+    <!-- Live Interactive Mini-Demos -->
+    <section class="sec" id="interactive">
+      <div class="sec-head">
+        <h2 data-i18n="interTitle">🎛️ 就在主页体验两个“打破数分恐惧”的交互小引擎</h2>
+        <p data-i18n="interSub">内置在「📖 课前 10 分钟预习」中的真实前端交互组件，纯静态浏览器运行、零依赖、零延迟。</p>
+      </div>
+      <div class="demo-grid">
+        <div class="card">
+          <h3 data-i18n="epsTitle">交互式 ε-N 邻域动态滑块（直观理解 ∀ε &gt; 0, ∃N）</h3>
+          <div class="eps-controls">
+            <span>a<sub>n</sub> = 1 + (−1)<sup>n</sup> / n → 1</span>
+            <label for="eps-range" style="font-weight:700;">ε = <span id="eps-val">0.12</span></label>
+            <input id="eps-range" type="range" min="0.03" max="0.50" step="0.01" value="0.12">
+          </div>
+          <svg id="eps-svg" class="eps-svg" viewBox="0 0 560 180" aria-label="Interactive epsilon-N sequence convergence diagram"></svg>
+          <div class="eps-readout" id="eps-readout"></div>
+        </div>
+        <div class="card">
+          <h3 data-i18n="calTitle">📐 扫描教材「纸书页码 ↔ PDF 物理页码」双校准器</h3>
+          <p style="font-size:0.86rem;color:var(--muted);margin:0 0 8px;" data-i18n="calSub">
+            扫描版 PDF 常因封面与目录比纸书多出 10–15 页。学脉自动读取「第一章」PDF 书签推算偏移，输入老师报的纸书页码即可精准调出对应扫描原页。
+          </p>
+          <div class="cal-row">
+            <div class="cal-field">
+              <label for="cal-pages" data-i18n="calPagesLbl">老师报的纸书页码</label>
+              <input id="cal-pages" type="text" value="4-5">
+            </div>
+            <div class="cal-field">
+              <label for="cal-offset" data-i18n="calOffsetLbl">封面/目录偏移量</label>
+              <input id="cal-offset" type="number" min="0" max="100" value="11">
+            </div>
+          </div>
+          <div class="cal-out" id="cal-out"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section class="sec" id="features">
+      <div class="sec-head">
+        <h2 data-i18n="featTitle">围绕大学理工/经管真实学习闭环打造</h2>
+        <p data-i18n="featSub">从课前预习 → 课后拍题答疑 → 手写笔记转 LaTeX → 拍错题与艾宾浩斯复盘 → 期末冲刺打印 A4 PDF 与 Anki 刷卡，数据全留本机 SQLite。</p>
+      </div>
+      <div class="feat-grid">
+        <div class="card feat-card">
+          <div class="feat-icon">📖</div>
+          <h3 data-i18n="f1t">课前 10 分钟防掉线预习</h3>
+          <p data-i18n="f1d">纸书/PDF 双页码校准、左右分屏扫描原页核验、3 题反例/证明拆步体检；答错步骤自动写入 preview_gap 同步个人档案并带入课后辅导。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">📷</div>
+          <h3 data-i18n="f2t">两阶段拍照转 LaTeX 再问任意模型</h3>
+          <p data-i18n="f2d">支持 Ctrl+V 贴截图/上传题图，自动纠偏并经视觉模型或本机 CPU RapidOCR 先转标准 LaTeX，让 DeepSeek-R1 等纯文本强推理模型也能精准解题引导。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">🔒</div>
+          <h3 data-i18n="f3t">防幻觉原文溯源 + 严厉考官抽考</h3>
+          <p data-i18n="f3d">一键勾选「严守上传资料」防 AI 瞎编，回复下方每条引用均可点击弹窗直看原书/OCR 摘录；支持切换「严厉考官踩点抽考」按得分点查漏。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">✍️</div>
+          <h3 data-i18n="f4t">手写笔记多方校对转 LaTeX + PDF</h3>
+          <p data-i18n="f4d">已上传大 PDF 零重传直选，长文档自动分段转写再合稿（本地 200 页 / 云端 120 页），即时渲染 KaTeX 网页预览并本地 xelatex 编译内嵌 PDF。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">📝</div>
+          <h3 data-i18n="f5t">拍错题一键入库 + 艾宾浩斯 + Anki</h3>
+          <p data-i18n="f5d">拍照自动去红笔杂迹还原干净原题并定位错因，1/3/7/14 天到期提醒，一键出「错题变式重做卷」或导出 Anki 原生 MathJax (.tsv) 闪卡。</p>
+        </div>
+        <div class="card feat-card">
+          <div class="feat-icon">🔥</div>
+          <h3 data-i18n="f6t">期末/考研倒计时冲刺 &amp; A4 速背卡</h3>
+          <p data-i18n="f6d">汇总全课章节、老师重点、历史提问与未掌握错题，生成每日冲刺排期 + 考前公式避坑卡，1 秒本地编译可打印 A4 中文+公式 PDF。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Editions -->
+    <section class="sec" id="editions">
+      <div class="sec-head">
+        <h2 data-i18n="edTitle">一套代码库，两个清晰隔离的专门版本</h2>
+        <p data-i18n="edSub">通过环境变量 <code>SYLLABUSGUARD_EDITION=cn|global</code> 或命令行 <code>--edition</code> 一键切换，界面、默认模型与部署镜像互不干扰。</p>
+      </div>
+      <div class="ed-grid">
+        <div class="card ed-card cn">
+          <span class="pill accent">SYLLABUSGUARD_EDITION=cn</span>
+          <h3 style="margin-top:10px;" data-i18n="edCnTitle">🇨🇳 学脉 · 国内专门版（推荐国内高校同学）</h3>
+          <ul class="ed-list">
+            <li data-i18n="edCn1"><strong>国内模型零墙直连</strong>：DeepSeek-R1/V3（原生折叠 <code>&lt;think&gt;</code> 思维链）、通义千问、智谱免费 <code>glm-4-flash / 4v-flash</code>、豆包火山方舟、Kimi、硅基流动、本机 Ollama。</li>
+            <li data-i18n="edCn2"><strong>聚焦高频学习流</strong>：隐藏海外 Syllabus 合规冗余栏，默认全中文界面，内置数学分析 / 408 / 概率论示例课。</li>
+            <li data-i18n="edCn3"><strong>国内镜像一键部署</strong>：<code>Dockerfile.cn</code> 内置阿里云 APT + 清华 PyPI 源（可选 <code>INSTALL_TEX=true</code> 内置 XeLaTeX），附 Windows <code>start_cn.ps1</code>。</li>
+          </ul>
+        </div>
+        <div class="card ed-card">
+          <span class="pill">SYLLABUSGUARD_EDITION=global</span>
+          <h3 style="margin-top:10px;" data-i18n="edGlTitle">🌐 Global Edition（海外高校 + 学术研究套件）</h3>
+          <ul class="ed-list">
+            <li data-i18n="edGl1"><strong>完整学习工作台 + Syllabus 合规监控</strong>：4 值溯源 Policy DSL、保守弃权 + 自动起草发给教授的澄清邮件。</li>
+            <li data-i18n="edGl2"><strong>可复现研究评测</strong>：留出多轮对抗基准 <code>0/80</code> 泄漏（95% CI 0.000–0.045）、双语一致 <code>ΔFPR=0, ΔEO=0</code>、受约束 EM-BKT Log-Loss <code>0.5725</code>。</li>
+            <li data-i18n="edGl3"><strong>MCP Server &amp; Agent Skill</strong>：内置 9 个 stdio MCP 工具，开箱接入 Claude Code、Cursor、Codex 与 Antigravity。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quickstart -->
+    <section class="sec" id="quickstart">
+      <div class="sec-head">
+        <h2 data-i18n="qsTitle">60 秒快速启动（零 API Key 也能完整体验）</h2>
+        <p data-i18n="qsSub">所有文档拆章、本地 CPU RapidOCR 转 LaTeX、离线 KaTeX 渲染、课前预习、艾宾浩斯错题本、Anki 导出与本地 XeLaTeX 编译均支持 100% 离线运行。</p>
+      </div>
+      <div class="code-tabs" id="code-tabs">
+        <button class="code-tab active" data-code="cn-docker" type="button">🇨🇳 国内版 Docker</button>
+        <button class="code-tab" data-code="win" type="button">🪟 Windows 一键脚本</button>
+        <button class="code-tab" data-code="cli" type="button">🐍 Python CLI</button>
+        <button class="code-tab" data-code="global" type="button">🌐 Global + MCP</button>
+      </div>
+      <div class="code-box">
+        <button class="copy-btn" id="copy-code-btn" type="button">📋 Copy</button>
+        <pre id="code-content"></pre>
+      </div>
+    </section>
+
+    <!-- 3-Repo Suite -->
+    <section class="sec" id="suite">
+      <div class="sec-head">
+        <h2 data-i18n="suiteTitle">Edu-OSS 大学生涯开源三件套</h2>
+        <p data-i18n="suiteSub">从选校/转学风险建模 → 在校课程深度自学 → 课内知识向工业界求职远迁移，全链路开源可复现。</p>
+      </div>
+      <div class="suite-grid">
+        <div class="card suite-card">
+          <span class="pill">Stage 1</span>
+          <h3 style="margin-top:8px;"><a href="https://github.com/pzy54154631-hub/transferfit">TransferFit ↗</a></h3>
+          <p style="font-size:0.86rem;color:var(--muted);" data-i18n="s1d">CN→US 本科转学决策、相关学分认证 CVaR 尾风险、KL-DRO 鲁棒规划与心理适配实验室（含在线静态网页版）。</p>
+          <a class="btn sm" href="https://pzy54154631-hub.github.io/transferfit/" data-i18n="s1live">🌐 在线体验 TransferFit</a>
+        </div>
+        <div class="card suite-card current">
+          <span class="pill accent">Stage 2 · Current</span>
+          <h3 style="margin-top:8px;"><a href="https://github.com/pzy54154631-hub/syllabusguard">学脉 · SyllabusGuard ↗</a></h3>
+          <p style="font-size:0.86rem;color:var(--muted);" data-i18n="s2d">高校本地私有 AI 学习工作台：课前 10 分钟预习、扫描教材原页核验、拍照转 LaTeX 答疑、艾宾浩斯错题本、Anki 与 A4 PDF。</p>
+          <a class="btn sm primary" href="https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.0.0">📦 Release v1.0.0</a>
+        </div>
+        <div class="card suite-card">
+          <span class="pill">Stage 3</span>
+          <h3 style="margin-top:8px;"><a href="https://github.com/pzy54154631-hub/course2skill">Course2Skill ↗</a></h3>
+          <p style="font-size:0.86rem;color:var(--muted);" data-i18n="s3d">5 专业 12 路径课内→工业界远迁移工作台、48 任务反事实实验台 DeltaTransfer-Bench、8 工具 Career Copilot 与 MCP。</p>
+          <a class="btn sm" href="https://github.com/pzy54154631-hub/course2skill/releases/tag/v1.0.0">📦 Release v1.0.0</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p style="margin:0 0 6px;">
+        <strong>学脉 · SyllabusGuard</strong> · MIT License ·
+        <a href="https://github.com/pzy54154631-hub/syllabusguard">GitHub</a> ·
+        <a href="https://github.com/pzy54154631-hub/syllabusguard/blob/main/README.zh-CN.md">中文文档</a> ·
+        <a href="https://github.com/pzy54154631-hub/syllabusguard/blob/main/README.cn-edition.md">国内版部署指南</a> ·
+        <a href="https://github.com/pzy54154631-hub/syllabusguard/issues">Issues</a>
+      </p>
+      <p style="margin:0;font-size:0.78rem;">API keys stay in sessionStorage or local .env — zero telemetry, local-first SQLite storage.</p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" id="lightbox">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;">
+      <strong id="lb-title"></strong>
+      <button class="btn sm" id="lb-close" type="button">✕ Close</button>
+    </div>
+    <img id="lb-img" src="" alt="Enlarged showcase screenshot">
+  </dialog>
+
+  <script>
+    (function () {
+      const SHOTS = [
+        {
+          src: "./screenshots/hero-cn-workbench.png",
+          url: "http://127.0.0.1:8002/ · 学脉国内专门版 · 数学分析（740页扫描教材 + 手写笔记）",
+          zh: "① 学脉国内专门版首屏：37 份《数学分析》书签拆章资料库 + 课前 10 分钟双页码预习",
+          en: "① CN Edition Workbench: 37-Chapter Bookmarked Mathematical Analysis Vault + 10-Min Pre-Class Preview",
+        },
+        {
+          src: "./screenshots/preclass-preview-math.png",
+          url: "http://127.0.0.1:8002/ · 📖 课前预习 · 纸书 p.4 / PDF p.15 (§2 数集·确界原理)",
+          zh: "② 课前预习实景：KaTeX 分段公式 + 真实扫描原页并排核验 + 交互式 ε-N 动态滑块 (N=20)",
+          en: "② Pre-Class Preview: Crisp KaTeX Definition + Real Scanned Page Verification + Interactive ε-N Slider (N=20)",
+        },
+        {
+          src: "./screenshots/cn-workbench-sprint-pdf.png",
+          url: "http://127.0.0.1:8002/ · ✨ 智能学习笔记 · 期末倒计时冲刺 & A4 XeLaTeX PDF",
+          zh: "③ 期末倒计时冲刺与 A4 速背卡：本机 XeLaTeX 1.0 秒编译可打印中文+数学公式 PDF (57.2 KB)",
+          en: "③ Exam Countdown Sprint & A4 Cheat Sheet: 1.0s Local XeLaTeX Chinese + Math PDF Compilation (57.2 KB)",
+        },
+        {
+          src: "./screenshots/photo-to-latex-socratic-chat.png",
+          url: "http://127.0.0.1:8002/ · 💬 苏格拉底对话 (Dark Mode) · 拍照先转 LaTeX 再答疑",
+          zh: "④ 暗色模式两阶段「拍照先转标准 LaTeX → 苏格拉底助教追问」，纯文本模型也能精准辅导",
+          en: "④ Dark Mode Two-Stage Photo → Clean LaTeX → Socratic Tutor (Works Even With Text-Only DeepSeek-R1)",
+        },
+      ];
+
+      const CODE_SNIPPETS = {
+        "cn-docker": `# 1. 克隆仓库并进入目录
+git clone https://github.com/pzy54154631-hub/syllabusguard.git
+cd syllabusguard
+
+# 2. 复制国内版配置（可选填 DeepSeek / 智谱免费 / 通义千问 Key，不填也可离线跑）
+cp .env.cn.example .env.cn
+
+# 3. 启动国内专门版（内置阿里云 APT + 清华 PyPI 源，纯 CPU 零 GPU）
+docker compose -f docker-compose.cn.yml up -d --build
+# 浏览器打开 http://127.0.0.1:8002/`,
+        "win": `# Windows PowerShell 一键启动学脉国内专门版
+git clone https://github.com/pzy54154631-hub/syllabusguard.git
+cd syllabusguard
+.\\start_cn.ps1
+# 如需自定义端口（例如 8008）：
+.\\start_cn.ps1 -Port 8008`,
+        "cli": `# 清华镜像安装（含本机 CPU RapidOCR 与 PyMuPDF）
+pip install -e ".[ocr]" -i https://pypi.tuna.tsinghua.edu.cn/simple
+
+# 启动 🇨🇳 国内专门版（默认端口 8002）
+syllabusguard serve --edition cn --port 8002
+
+# 或启动 🌐 国际版（含 Syllabus 政策监控，默认端口 8000）
+syllabusguard serve --edition global --port 8000`,
+        "global": `# Global Edition Docker (with Syllabus Policy Reference Monitor)
+cp .env.example .env
+docker compose up -d --build   # http://127.0.0.1:8000/
+
+# Run 9-tool stdio MCP Server for Claude Code / Cursor / Codex / Antigravity
+python -m syllabusguard.mcp_server`,
+      };
+
+      const I18N = {
+        en: {
+          brandTitle: "SyllabusGuard · 学脉",
+          navShowcase: "Showcase", navInteractive: "Live Demo", navFeatures: "Features",
+          navEditions: "Editions", navQuickstart: "Quickstart", navSuite: "3-Repo Suite",
+          pillEdition: "🇨🇳 China Domestic + 🌐 Global Dual Editions",
+          pillCpu: "Pure CPU · Zero GPU · Offline KaTeX · MIT",
+          heroTitle: 'Local-First AI <span class="grad">University Course Workbench</span>',
+          heroSub: "Built around real university STEM pain points: <strong>10-Min Pre-Class Preview with Scanned Page Anchors</strong>, <strong>Two-Stage Photo → LaTeX → Any-Model Socratic Tutor</strong>, <strong>Anti-Hallucination Source Citations</strong>, <strong>Snap-a-Photo Mistakes + Anki MathJax</strong>, and <strong>1-Second Local XeLaTeX A4 PDF</strong>.",
+          ctaDeploy: "🚀 60-Second Local / Docker Quickstart",
+          ctaRepo: "⭐ Star on GitHub",
+          ctaRelease: "📦 View v1.0.0 Release",
+          zoomBtn: "🔍 Zoom",
+          shotTip: "Switch real scenes below · Click image to inspect full resolution",
+          tab0t: "① Full Workbench Hero", tab0d: "740p scanned book split + dual page offset",
+          tab1t: "② Scan Anchor + ε-N", tab1d: "Side-by-side book p.4 + interactive slider",
+          tab2t: "③ Exam Sprint + PDF", tab2d: "7-day plan + 1.0s local XeLaTeX A4 PDF",
+          tab3t: "④ Photo → LaTeX Chat", tab3d: "Dark mode: transcribe photo before tutoring",
+          stat1: "Bookmarked scanned textbook auto-splitting",
+          stat2: "Local Chinese + Math A4 printable PDF",
+          stat3: "Held-out multi-turn adversarial benchmark",
+          stat4: "Verified green on GitHub Actions CI",
+          interTitle: "🎛️ Try Two Live Pre-Class Math Widgets Right Here",
+          interSub: "Real interactive frontend micro-tools embedded inside the 10-Min Pre-Class Preview tab — pure static JS, zero latency.",
+          epsTitle: "Interactive ε-N Convergence Slider (Feel ∀ε > 0, ∃N)",
+          calTitle: "📐 Dual Printed-Book ↔ PDF Page Calibrator",
+          calSub: "Scanned textbook PDFs often have 10–15 frontmatter pages before Chapter 1. SyllabusGuard infers the offset automatically so entering printed book pages pulls up the exact scanned PDF page.",
+          calPagesLbl: "Printed Book Pages", calOffsetLbl: "Frontmatter Offset",
+          featTitle: "End-to-End Closed Loop for University STEM & Quant Courses",
+          featSub: "Pre-class preview → photo-to-LaTeX tutoring → handwritten notes to PDF → snap-a-photo Ebbinghaus mistakes → Exam Sprint & Anki — 100% local SQLite.",
+          f1t: "10-Min Pre-Class Preview", f1d: "Dual book/PDF page calibration, side-by-side real scanned page verification, 3 counterexample/proof-step checks, and preview_gap syncing straight into Personal Profile & post-class chat.",
+          f2t: "Two-Stage Photo → LaTeX → Any Model", f2d: "Upload or Ctrl+V paste problem photos; auto-rotates & transcribes to clean LaTeX via Vision or CPU RapidOCR first so text-only DeepSeek-R1 can tutor accurately.",
+          f3t: "Anti-Hallucination Citations & Strict Examiner", f3d: "Toggle Strict Grounding to prevent hallucinated theorems, click any 📚 citation chip to verify raw passages, and switch to Strict Examiner rubric grading.",
+          f4t: "Handwriting → Publication LaTeX & PDF", f4d: "Zero-reupload material_id selection, auto-splitting up to 200 pages locally / 120 pages cloud, live KaTeX preview, and local safe xelatex PDF compilation.",
+          f5t: "Snap-a-Photo Mistake Book + Anki", f5d: "Strips red pen scribble into clean LaTeX + root cause, schedules 1/3/7/14-day Ebbinghaus reviews, generates mistake-variant Mock Quizzes, and exports Anki MathJax .tsv decks.",
+          f6t: "Exam Countdown Sprint & A4 Cheat Sheets", f6d: "Synthesizes every chapter, lecture note, past Q&A, and due mistake into a day-by-day sprint schedule + printable A4 PDF cheat sheet.",
+          edTitle: "One Codebase, Two Cleanly Isolated Editions",
+          edSub: "Switch cleanly via <code>SYLLABUSGUARD_EDITION=cn|global</code> or <code>--edition</code> with dedicated UI, model defaults, and Docker builds.",
+          edCnTitle: "🇨🇳 China Domestic Edition (学脉国内专门版)",
+          edCn1: "<strong>Zero-Wall Domestic Model Hub</strong>: DeepSeek-R1/V3 (collapsible <code>&lt;think&gt;</code> chains), Qwen, Zhipu free <code>glm-4-flash / 4v-flash</code>, Doubao/Ark, Kimi, SiliconFlow, and local Ollama.",
+          edCn2: "<strong>Distraction-Free Study UX</strong>: Removes overseas compliance banners, ships with Math Analysis / 408 CS / Probability presets.",
+          edCn3: "<strong>China-Mirror Docker</strong>: <code>Dockerfile.cn</code> uses Aliyun APT + Tsinghua PyPI mirrors (optional <code>INSTALL_TEX=true</code>) plus Windows <code>start_cn.ps1</code>.",
+          edGlTitle: "🌐 Global Edition (International + Research Suite)",
+          edGl1: "<strong>Full Workbench + Syllabus Policy Monitor</strong>: 4-valued provenance Policy DSL, conservative abstention, and auto-drafted instructor clarification emails.",
+          edGl2: "<strong>Reproducible Benchmarks</strong>: <code>0/80</code> held-out multi-turn leakage (95% CI 0.000–0.045), bilingual parity <code>ΔFPR=0, ΔEO=0</code>, constrained EM-BKT Log-Loss <code>0.5725</code>.",
+          edGl3: "<strong>MCP Server &amp; Agent Skill</strong>: 9 stdio MCP tools ready for Claude Code, Cursor, Codex, and Antigravity.",
+          qsTitle: "60-Second Quickstart (Zero API Key Needed to Try)",
+          qsSub: "Bookmarked PDF splitting, local CPU RapidOCR → LaTeX, offline KaTeX, Pre-Class Preview, Ebbinghaus mistakes, Anki export, and local XeLaTeX compile all run offline.",
+          suiteTitle: "Edu-OSS 3-Repo Open-Source Suite",
+          suiteSub: "Transfer decision risk modeling → Course-long AI study workbench → Classroom-to-industry far-transfer career prep.",
+          s1d: "CN→US transfer decision, correlated articulation CVaR tail risk, KL-DRO robustness, and 3-layer psychometric fit lab.",
+          s1live: "🌐 Open Live TransferFit App",
+          s2d: "Local-first AI course study workbench: 10-Min Pre-Class Preview, Scan Anchors, Photo→LaTeX Tutor, Ebbinghaus Mistakes, Anki & A4 PDF.",
+          s3d: "5-major 12-pathway far-transfer graph, 48-task Counterfactual Lab (DeltaTransfer-Bench), 8-tool Career Copilot & MCP.",
+        },
+      };
+
+      const ZH_CACHE = {};
+      document.querySelectorAll("[data-i18n]").forEach(node => {
+        ZH_CACHE[node.dataset.i18n] = node.innerHTML;
+      });
+
+      let lang = "zh";
+      let shotIdx = 0;
+      let codeKey = "cn-docker";
+
+      function renderShot() {
+        const s = SHOTS[shotIdx];
+        document.getElementById("shot-img").src = s.src;
+        document.getElementById("shot-url").textContent = s.url;
+        document.getElementById("shot-cap-title").textContent = lang === "zh" ? s.zh : s.en;
+        document.querySelectorAll(".shot-tab").forEach((b, i) => b.classList.toggle("active", i === shotIdx));
+      }
+
+      function applyLang(next) {
+        lang = next;
+        document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+        document.getElementById("lang-btn").textContent = lang === "zh" ? "English" : "中文";
+        document.querySelectorAll("[data-i18n]").forEach(node => {
+          const k = node.dataset.i18n;
+          node.innerHTML = lang === "zh" ? ZH_CACHE[k] : (I18N.en[k] || ZH_CACHE[k]);
+        });
+        renderShot();
+        renderEps();
+        renderCal();
+      }
+
+      document.getElementById("lang-btn").onclick = () => applyLang(lang === "zh" ? "en" : "zh");
+
+      const themeBtn = document.getElementById("theme-btn");
+      themeBtn.onclick = () => {
+        const dark = document.documentElement.getAttribute("data-theme") === "dark";
+        document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+        themeBtn.textContent = dark ? "🌙 Dark" : "☀️ Light";
+      };
+
+      document.querySelectorAll(".shot-tab").forEach(btn => {
+        btn.onclick = () => { shotIdx = Number(btn.dataset.idx); renderShot(); };
+      });
+
+      const lb = document.getElementById("lightbox");
+      function openLightbox() {
+        const s = SHOTS[shotIdx];
+        document.getElementById("lb-img").src = s.src;
+        document.getElementById("lb-title").textContent = lang === "zh" ? s.zh : s.en;
+        lb.showModal();
+      }
+      document.getElementById("shot-stage").onclick = openLightbox;
+      document.getElementById("zoom-btn").onclick = openLightbox;
+      document.getElementById("lb-close").onclick = () => lb.close();
+      lb.onclick = (e) => { if (e.target === lb) lb.close(); };
+
+      // Interactive ε-N SVG Plot
+      const epsRange = document.getElementById("eps-range");
+      function renderEps() {
+        const eps = parseFloat(epsRange.value);
+        document.getElementById("eps-val").textContent = eps.toFixed(2);
+        const N = Math.ceil(1 / eps);
+        const W = 560, H = 180, padL = 44, padR = 16, yMid = 92, yScale = 64;
+        const nMax = 30;
+        const xOf = (n) => padL + ((n - 1) / (nMax - 1)) * (W - padL - padR);
+        const yOf = (val) => yMid - (val - 1.0) * yScale;
+        const yTop = yOf(1 + eps), yBot = yOf(1 - eps);
+        const xN = xOf(Math.min(nMax, N));
+        let pts = "";
+        for (let n = 1; n <= nMax; n++) {
+          const val = 1 + (n % 2 === 0 ? 1 : -1) / n;
+          const inside = n > N;
+          pts += `<circle cx="${xOf(n).toFixed(1)}" cy="${yOf(val).toFixed(1)}" r="4.2" fill="${inside ? "#16a34a" : "#dc2626"}"/>`;
+        }
+        document.getElementById("eps-svg").innerHTML = `
+          <rect x="${padL}" y="${yTop.toFixed(1)}" width="${W - padL - padR}" height="${Math.max(2, yBot - yTop).toFixed(1)}" fill="rgba(22,163,74,0.16)"/>
+          <line x1="${padL}" y1="${yMid}" x2="${W - padR}" y2="${yMid}" stroke="#64748b" stroke-dasharray="4 3"/>
+          <line x1="${padL}" y1="${yTop.toFixed(1)}" x2="${W - padR}" y2="${yTop.toFixed(1)}" stroke="#16a34a" stroke-dasharray="3 3" stroke-width="1.2"/>
+          <line x1="${padL}" y1="${yBot.toFixed(1)}" x2="${W - padR}" y2="${yBot.toFixed(1)}" stroke="#16a34a" stroke-dasharray="3 3" stroke-width="1.2"/>
+          <line x1="${xN.toFixed(1)}" y1="16" x2="${xN.toFixed(1)}" y2="${H - 18}" stroke="#ea580c" stroke-width="2" stroke-dasharray="5 3"/>
+          <text x="10" y="${yMid + 4}" font-size="11" fill="#64748b" font-weight="700">L=1</text>
+          <text x="${Math.min(W - 62, xN + 6).toFixed(1)}" y="26" font-size="11.5" fill="#ea580c" font-weight="800">N = ${N}</text>
+          ${pts}
+        `;
+        document.getElementById("eps-readout").innerHTML = lang === "zh"
+          ? `当前容差 <strong>ε = ${eps.toFixed(2)}</strong>：取门槛 <strong>N(ε) = ⌈1/ε⌉ = ${N}</strong>，所有 <strong>n &gt; ${N}</strong> 的绿点全部落入邻域带 <code>(${(1 - eps).toFixed(2)}, ${(1 + eps).toFixed(2)})</code> 内（红点为 n ≤ ${N} 的早期项）。`
+          : `At tolerance <strong>ε = ${eps.toFixed(2)}</strong>, threshold <strong>N(ε) = ⌈1/ε⌉ = ${N}</strong> traps every green point <strong>n &gt; ${N}</strong> inside <code>(${(1 - eps).toFixed(2)}, ${(1 + eps).toFixed(2)})</code> (red = n ≤ ${N}).`;
+      }
+      epsRange.addEventListener("input", renderEps);
+
+      // Interactive Dual Page Calibrator
+      const calPages = document.getElementById("cal-pages");
+      const calOffset = document.getElementById("cal-offset");
+      function renderCal() {
+        const raw = (calPages.value || "4-5").trim();
+        const off = Math.max(0, Math.min(200, parseInt(calOffset.value || "0", 10) || 0));
+        const nums = [];
+        for (const part of raw.split(/[,，\s]+/)) {
+          if (!part) continue;
+          const m = part.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+          if (m) {
+            const a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+            for (let p = Math.min(a, b); p <= Math.min(Math.max(a, b), Math.min(a, b) + 5); p++) nums.push(p);
+          } else if (/^\d+$/.test(part)) {
+            nums.push(parseInt(part, 10));
+          }
+        }
+        const uniq = [...new Set(nums)].slice(0, 4);
+        if (!uniq.length) uniq.push(4, 5);
+        const badges = uniq.map(bp =>
+          `<span class="cal-badge">${lang === "zh" ? `纸书 p.${bp} → PDF p.${bp + off}` : `Book p.${bp} → PDF p.${bp + off}`}</span>`
+        ).join("");
+        document.getElementById("cal-out").innerHTML =
+          `<div><strong>${lang === "zh" ? `换算规则：PDF 物理页 = 纸书页 + ${off}` : `Formula: PDF page = Book page + ${off}`}</strong></div>` +
+          `<div style="margin-top:6px;">${badges}</div>` +
+          `<div style="margin-top:8px;font-size:0.78rem;color:var(--muted);">${lang === "zh" ? "例：华东师大《数学分析》上册封面+目录占 11 页 → 纸书 p.4-5 自动定位 PDF p.15-16《§2 数集·确界原理》。" : "Example: With 11 frontmatter pages, printed p.4-5 maps straight to PDF p.15-16 (§2 Supremum Principle)."}</div>`;
+      }
+      calPages.addEventListener("input", renderCal);
+      calOffset.addEventListener("input", renderCal);
+
+      // Code Tabs + Copy
+      function renderCode() {
+        document.getElementById("code-content").textContent = CODE_SNIPPETS[codeKey];
+        document.querySelectorAll(".code-tab").forEach(b => b.classList.toggle("active", b.dataset.code === codeKey));
+      }
+      document.querySelectorAll(".code-tab").forEach(btn => {
+        btn.onclick = () => { codeKey = btn.dataset.code; renderCode(); };
+      });
+      const copyBtn = document.getElementById("copy-code-btn");
+      copyBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(CODE_SNIPPETS[codeKey]);
+          copyBtn.textContent = "✓ Copied!";
+          setTimeout(() => { copyBtn.textContent = "📋 Copy"; }, 1800);
+        } catch { /* ignore */ }
+      };
+
+      renderShot();
+      renderEps();
+      renderCal();
+      renderCode();
+    })();
+  </script>
+</body>
+</html>

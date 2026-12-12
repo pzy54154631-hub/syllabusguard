@@ -1,27 +1,47 @@
-# SyllabusGuard · 学脉 CourseOS
+<div align="center">
 
-[![CI](https://github.com/pzy54154631-hub/syllabusguard/actions/workflows/ci.yml/badge.svg)](https://github.com/pzy54154631-hub/syllabusguard/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/pzy54154631-hub/syllabusguard)](https://github.com/pzy54154631-hub/syllabusguard/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+# 学脉 · SyllabusGuard
 
-> **Local-First AI Course Study Workbench — Available in Two Dedicated Editions:**
-> - **🌐 Global Edition (`SYLLABUSGUARD_EDITION=global`)**: Course Materials Vault + Socratic Tutor + Syllabus AI Policy Monitor & Bilingual Classroom Bridge for international / US university students.
-> - **🇨🇳 China Domestic Edition (`SYLLABUSGUARD_EDITION=cn`, 学脉国内专门版)**: Zero-wall domestic model hub (DeepSeek-R1/V3, Qwen, Zhipu free GLM-4-Flash/4V-Flash, Doubao/Ark, Kimi, SiliconFlow, local Ollama), Word `.docx` + 250 MB bookmarked scanned textbook splitting, photo-to-LaTeX tutoring, Ebbinghaus mistake curve, Exam Sprint + printable A4 PDF, and native MathJax Anki export.
->
-> [简体中文总览 (README.zh-CN.md)](./README.zh-CN.md) · [国内专门版部署指南 (README.cn-edition.md)](./README.cn-edition.md) · [Contributing](./CONTRIBUTING.md) · [MIT License](./LICENSE)
+**Local-First AI University Course Workbench — Dual Dedicated Editions (`🇨🇳 CN Domestic` + `🌐 Global`)**
 
-### Live Showcase (Real 740-Page Scanned *Mathematical Analysis* Textbook + Handwritten Notes)
+*10-Min Pre-Class Preview with Real Scanned Page Anchors · Two-Stage Photo → LaTeX → Any-Model Socratic Tutor · Strict Anti-Hallucination Citations · Snap-a-Photo Ebbinghaus Mistakes · 1-Second Local XeLaTeX A4 PDF & Anki MathJax Export*
 
-| 📖 10-Min Pre-Class Preview (Scanned Page Anchor + KaTeX + Interactive $\varepsilon$-$N$ Slider) | 🔥 CN Edition Workbench (37-Doc Vault + Exam Sprint + 1.0s Local XeLaTeX A4 PDF) |
+[![Product Homepage](https://img.shields.io/badge/Live%20Homepage-pzy54154631--hub.github.io-1d4ed8?style=for-the-badge)](https://pzy54154631-hub.github.io/syllabusguard/)
+[![CI](https://img.shields.io/github/actions/workflow/status/pzy54154631-hub/syllabusguard/ci.yml?branch=main&label=CI&style=for-the-badge)](https://github.com/pzy54154631-hub/syllabusguard/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/pzy54154631-hub/syllabusguard?style=for-the-badge&color=0f766e)](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.0.0)
+[![Tests](https://img.shields.io/badge/Tests-620%20Py%20%2B%2015%20JS-15803d?style=for-the-badge)](https://github.com/pzy54154631-hub/syllabusguard/actions)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](./LICENSE)
+
+[**🌐 Interactive Product Homepage**](https://pzy54154631-hub.github.io/syllabusguard/) · [**🇨🇳 简体中文文档**](./README.zh-CN.md) · [**🇨🇳 国内专门版部署指南**](./README.cn-edition.md) · [**🚀 60s Quickstart**](#60-second-quickstart) · [**📦 Release v1.0.0**](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.0.0)
+
+<br/>
+
+<img src="./docs/screenshots/hero-cn-workbench.png" alt="SyllabusGuard CN Edition live workbench with real 740-page scanned Mathematical Analysis textbook and dual-page Pre-Class Preview" width="100%" />
+
+<sub><em>Live capture on a real 740-page scanned Mathematical Analysis textbook + 78-page handwritten notes — zero GPU, bundled offline KaTeX, local SQLite.</em></sub>
+
+</div>
+
+---
+
+### Visual Tour
+
+| 📖 Pre-Class Preview: Real Scanned Page + Interactive $\varepsilon$-$N$ Slider | 🔥 Exam Countdown Sprint + 1.0s Local XeLaTeX A4 PDF |
 | :---: | :---: |
 | ![Pre-Class Preview with Scanned Page Anchor and Interactive Epsilon-N Slider](./docs/screenshots/preclass-preview-math.png) | ![CN Edition Workbench and Local XeLaTeX A4 PDF Compilation](./docs/screenshots/cn-workbench-sprint-pdf.png) |
 
 <details>
-<summary>📷 Click to view Dark Mode Two-Stage Photo → LaTeX → Socratic Tutor Screenshot</summary>
+<summary><b>📷 Click to expand Dark Mode: Two-Stage Photo → Clean LaTeX → Socratic Tutor</b></summary>
+
+<br/>
 
 ![Photo to LaTeX Socratic Chat in Dark Mode](./docs/screenshots/photo-to-latex-socratic-chat.png)
 
 </details>
+
+> **Two Cleanly Isolated Editions (`SYLLABUSGUARD_EDITION=cn|global`)**:
+> - **🇨🇳 China Domestic Edition (`cn`, 学脉国内专门版)**: Zero-wall domestic model hub (DeepSeek-R1/V3 with collapsible `<think>`, Qwen, Zhipu free `glm-4-flash`/`4v-flash`, Doubao/Ark, Kimi, SiliconFlow, Ollama), Word `.docx` + 250 MB bookmarked scanned textbook splitting, Aliyun/Tsinghua Docker mirrors.
+> - **🌐 Global Edition (`global`)**: Full study workbench plus Syllabus AI Policy Reference Monitor (`0/80` leakage, $\Delta_{\text{FPR}}=0, \Delta_{\text{EO}}=0$), constrained EM-BKT learner modeling, and 9-tool MCP Server.
 
 ---
 
@@ -120,6 +140,14 @@ node --check web/study_workbench.js
 node --test tests/export_consent.test.cjs
 pytest -q
 ```
+
+## Edu-OSS 3-Repo Open-Source Suite
+
+| Stage | Repository | Focus | Live Demo / Release |
+| :--- | :--- | :--- | :--- |
+| **Stage 1** | [TransferFit](https://github.com/pzy54154631-hub/transferfit) | CN→US Transfer Decision, Correlated Articulation $\operatorname{CVaR}_{0.95}$, KL-DRO & Psychometric Fit | [🌐 Live Web App](https://pzy54154631-hub.github.io/transferfit/) · [v1.0.0](https://github.com/pzy54154631-hub/transferfit/releases/tag/v1.0.0) |
+| **Stage 2** | **SyllabusGuard · 学脉** *(this repo)* | Local-First University Course Study Workbench (CN + Global Editions) | [🌐 Product Homepage](https://pzy54154631-hub.github.io/syllabusguard/) · [v1.0.0](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.0.0) |
+| **Stage 3** | [Course2Skill](https://github.com/pzy54154631-hub/course2skill) | 5-Major Far-Transfer Graph, 48-Task Counterfactual Lab (`DeltaTransfer-Bench`) & Career Copilot | [v1.0.0](https://github.com/pzy54154631-hub/course2skill/releases/tag/v1.0.0) |
 
 ## License
 
