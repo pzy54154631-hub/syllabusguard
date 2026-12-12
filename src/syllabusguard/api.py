@@ -22,11 +22,13 @@ from . import llm_client
 from . import local_latex
 from . import service
 from . import study_advanced
+from . import study_ecosystem
 from . import study_notebook
 from .llm_client import ProviderError, ProviderResponseTooLarge
-from .schemas import (AgentTurnRequest, BilingualParityRequest, CompileLatexRequest, ExamSprintPlanRequest,
-                      ExportMarkdownPdfRequest, HandwritingInspectRequest, HandwritingLatexRequest, Language,
-                      MaterialOcrPagesRequest, PhotoMistakeCreateRequest, PhotoToLatexRequest,
+from .schemas import (AgentTurnRequest, AudioOverviewCreateRequest, BilingualParityRequest, CompileLatexRequest,
+                      ExamSprintPlanRequest, ExportMarkdownPdfRequest, FocusSessionCreateRequest,
+                      HandwritingInspectRequest, HandwritingLatexRequest, Language, MaterialOcrPagesRequest,
+                      OverleafExportRequest, PhotoMistakeCreateRequest, PhotoToLatexRequest,
                       PreclassPreviewCreateRequest, PreclassPreviewPatchRequest, ProviderSettings, RecordReviewRequest,
                       RedTeamRequest, SlideDeckGenerateRequest, SlideDeckRefineRequest, StudyChatRequest,
                       StudyCourseCreateRequest, StudyMaterialBatchRequest, StudyMaterialCreateRequest,
@@ -393,6 +395,8 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
         notes = store.workspaces.list_course_notes(workspace_id)
         quizzes = store.workspaces.list_mock_quizzes(workspace_id)
         previews = store.workspaces.list_course_previews(workspace_id)
+        podcasts = store.workspaces.list_course_podcasts(workspace_id)
+        focus_heatmap = study_ecosystem.build_focus_heatmap(store.workspaces, workspace_id)
         profile = store.workspaces.get_course_profile(workspace_id) or study_advanced.sync_personal_profile(
             store.workspaces, workspace_id)
         return {
@@ -404,6 +408,8 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             "notes": notes,
             "quizzes": quizzes,
             "previews": previews,
+            "podcasts": podcasts,
+            "focus_heatmap": focus_heatmap,
             "profile": profile,
             "max_upload_mb": study_notebook.MAX_MATERIAL_BYTES // (1024 * 1024),
             "summary": {
@@ -416,6 +422,9 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
                 "notes_count": len(notes),
                 "quizzes_count": len(quizzes),
                 "previews_count": len(previews),
+                "podcasts_count": len(podcasts),
+                "focus_minutes": focus_heatmap["total_focus_minutes"],
+                "streak_days": focus_heatmap["active_streak_days"],
                 "weak_points_count": len((profile or {}).get("weak_points") or []),
             },
         }
@@ -942,6 +951,76 @@ def create_app(store: SessionStore | None = None, *, db_path: str | Path | None 
             return study_advanced.export_anki_flashcards(store.workspaces, workspace_id, source=source)
         except LookupError:
             raise service.NotFound("Unknown course workspace.") from None
+
+    @app.get("/api/study/courses/{workspace_id}/mindmap")
+    def study_course_mindmap(workspace_id: str):
+        """Return interactive mastery-colored Course Knowledge Graph + Obsidian Canvas + XMind MD + Mermaid."""
+        try:
+            return study_ecosystem.build_course_mindmap(store.workspaces, workspace_id)
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+
+    @app.get("/api/study/courses/{workspace_id}/export/obsidian")
+    def study_export_obsidian(workspace_id: str, download: bool = Query(False)):
+        """Export the full course as a ready-to-open Obsidian bi-directional Vault (.zip) with native .canvas map."""
+        try:
+            res = study_ecosystem.export_obsidian_vault_zip(store.workspaces, workspace_id)
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        if download:
+            return Response(
+                content=res["zip_bytes"],
+                media_type="application/zip",
+                headers={"Content-Disposition": f'attachment; filename="{res["filename"]}"'},
+            )
+        return {k: v for k, v in res.items() if k != "zip_bytes"}
+
+    @app.get("/api/study/courses/{workspace_id}/export/notion")
+    def study_export_notion(workspace_id: str):
+        """Export a Notion Database / Yuque (语雀) UTF-8 BOM CSV + Markdown exam progress dashboard."""
+        try:
+            return study_ecosystem.export_notion_yuque_dashboard(store.workspaces, workspace_id)
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+
+    @app.post("/api/study/courses/{workspace_id}/export/overleaf")
+    def study_export_overleaf(workspace_id: str, body: OverleafExportRequest):
+        """Convert Markdown+LaTeX or raw .tex into a full compilable XeLaTeX document for 1-click Overleaf launch."""
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        try:
+            return study_ecosystem.build_overleaf_latex_payload(body.title, body.content)
+        except ValueError as exc:
+            raise InvalidRequest(str(exc)) from None
+
+    @app.post("/api/study/courses/{workspace_id}/audio-overview")
+    async def study_create_audio_overview(workspace_id: str, request: Request, body: AudioOverviewCreateRequest):
+        """Generate a NotebookLM-style 2-host conversational study podcast grounded in materials & weak points."""
+        client = _study_client(request.headers, provider_id=body.provider_id, model=body.model)
+        try:
+            podcast = await run_in_threadpool(
+                study_ecosystem.generate_audio_overview_podcast,
+                store.workspaces, workspace_id,
+                focus=body.focus, style=body.style, client=client, ui_language=body.ui_language,
+            )
+        except LookupError:
+            raise service.NotFound("Unknown course workspace.") from None
+        return {"podcast": podcast, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.delete("/api/study/courses/{workspace_id}/audio-overview/{podcast_id}")
+    def study_delete_audio_overview(workspace_id: str, podcast_id: str):
+        if not store.workspaces.delete_course_podcast(workspace_id, podcast_id):
+            raise service.NotFound("Audio overview podcast not found.")
+        return {"deleted": podcast_id, "snapshot": _course_snapshot(workspace_id)}
+
+    @app.post("/api/study/courses/{workspace_id}/focus-sessions")
+    def study_log_focus_session(workspace_id: str, body: FocusSessionCreateRequest):
+        """Log a completed Pomodoro / Deep-Work study focus session and update the 12-week heatmap."""
+        if store.workspaces.get_workspace(workspace_id) is None:
+            raise service.NotFound("Unknown course workspace.")
+        session = store.workspaces.log_focus_session(
+            workspace_id, topic=body.topic, minutes=body.minutes, mode=body.mode)
+        return {"session": session, "snapshot": _course_snapshot(workspace_id)}
 
     @app.post("/api/study/courses/{workspace_id}/quizzes/{quiz_id}/submit")
     async def study_submit_quiz(workspace_id: str, quiz_id: str, request: Request, body: StudyQuizSubmitRequest):

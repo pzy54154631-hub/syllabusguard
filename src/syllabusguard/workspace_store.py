@@ -128,6 +128,26 @@ class WorkspaceStore:
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS previews_by_workspace ON course_previews(workspace_id, updated_at);
+            CREATE TABLE IF NOT EXISTS course_podcasts (
+                podcast_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                focus TEXT,
+                style TEXT NOT NULL DEFAULT 'feynman_duo',
+                turns_json TEXT NOT NULL,
+                duration_min INTEGER NOT NULL DEFAULT 4,
+                generated_by TEXT NOT NULL DEFAULT 'offline',
+                created_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS podcasts_by_workspace ON course_podcasts(workspace_id, created_at);
+            CREATE TABLE IF NOT EXISTS study_focus_sessions (
+                session_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces ON DELETE CASCADE,
+                topic TEXT NOT NULL DEFAULT '',
+                minutes INTEGER NOT NULL DEFAULT 25,
+                mode TEXT NOT NULL DEFAULT 'pomodoro',
+                day_key TEXT NOT NULL,
+                completed_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS focus_by_workspace ON study_focus_sessions(workspace_id, day_key);
         """)
         # Forward-compatible migration for existing SQLite files created before PDF caching & Ebbinghaus columns.
         existing_cols = {row[1] for row in self._db.execute("PRAGMA table_info(course_materials)")}
@@ -721,6 +741,66 @@ class WorkspaceStore:
             if ok:
                 db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
             return ok
+
+    # ------------------------------------------------- audio overview podcasts
+
+    @staticmethod
+    def _decode_podcast(row):
+        d = dict(row)
+        d["turns"] = json.loads(d.pop("turns_json"))
+        return d
+
+    def create_course_podcast(self, workspace_id, *, title, focus=None, style="feynman_duo",
+                              turns=None, duration_min=4, generated_by="offline"):
+        pid, now = uuid4().hex, _now()
+        with self.transaction() as db:
+            db.execute("""INSERT INTO course_podcasts
+                (podcast_id,workspace_id,title,focus,style,turns_json,duration_min,generated_by,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?)""",
+                (pid, workspace_id, title, focus, style,
+                 json.dumps(list(turns or []), ensure_ascii=False),
+                 int(duration_min or 4), generated_by, now))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        with self.lock:
+            row = self._db.execute("SELECT * FROM course_podcasts WHERE podcast_id=?", (pid,)).fetchone()
+            return self._decode_podcast(row)
+
+    def list_course_podcasts(self, workspace_id):
+        with self.lock:
+            rows = self._db.execute("SELECT * FROM course_podcasts WHERE workspace_id=? ORDER BY created_at DESC",
+                                    (workspace_id,))
+            return [self._decode_podcast(row) for row in rows]
+
+    def delete_course_podcast(self, workspace_id, podcast_id):
+        with self.transaction() as db:
+            ok = bool(db.execute("DELETE FROM course_podcasts WHERE workspace_id=? AND podcast_id=?",
+                                 (workspace_id, podcast_id)).rowcount)
+            if ok:
+                db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (_now(), workspace_id))
+            return ok
+
+    # ------------------------------------------------- pomodoro focus sessions
+
+    def log_focus_session(self, workspace_id, *, topic="", minutes=25, mode="pomodoro"):
+        sid, now = uuid4().hex, _now()
+        day_key = now[:10]
+        mins = max(1, min(240, int(minutes or 25)))
+        with self.transaction() as db:
+            db.execute("""INSERT INTO study_focus_sessions
+                (session_id,workspace_id,topic,minutes,mode,day_key,completed_at)
+                VALUES (?,?,?,?,?,?,?)""",
+                (sid, workspace_id, (topic or "").strip()[:140], mins, mode, day_key, now))
+            db.execute("UPDATE workspaces SET updated_at=? WHERE workspace_id=?", (now, workspace_id))
+        with self.lock:
+            row = self._db.execute("SELECT * FROM study_focus_sessions WHERE session_id=?", (sid,)).fetchone()
+            return dict(row)
+
+    def list_focus_sessions(self, workspace_id, limit=200):
+        with self.lock:
+            rows = self._db.execute(
+                "SELECT * FROM study_focus_sessions WHERE workspace_id=? ORDER BY completed_at DESC LIMIT ?",
+                (workspace_id, max(1, int(limit))))
+            return [dict(row) for row in rows]
 
     def close(self):
         with self.lock:

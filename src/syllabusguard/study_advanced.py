@@ -35,11 +35,14 @@ def _extract_json_block(text: str) -> dict | None:
         start, end = cleaned.find("{"), cleaned.rfind("}")
         if start != -1 and end > start:
             cleaned = cleaned[start:end + 1]
-    try:
-        obj = json.loads(cleaned)
-        return obj if isinstance(obj, dict) else None
-    except ValueError:
-        return None
+    for candidate in (cleaned, re.sub(r'\\(?![\"\\/bfnrtu])', r'\\\\', cleaned)):
+        try:
+            obj = json.loads(candidate)
+            if isinstance(obj, dict):
+                return obj
+        except ValueError:
+            continue
+    return None
 
 
 # =========================================================================

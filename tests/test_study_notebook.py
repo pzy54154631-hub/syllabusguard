@@ -943,6 +943,60 @@ def test_cn_edition_and_pain_point_upgrades(tmp_path):
         assert "漏证最小性" in prompt_blob
         assert "拆成 ε/2" in prompt_blob
 
+        # 13. Study-Tool Ecosystem Hub: Mindmap + Obsidian Vault(.zip+.canvas) + Notion/Yuque CSV + Overleaf + 2-Host Podcast + Pomodoro Heatmap!
+        mm = client.get(f"/api/study/courses/{wid}/mindmap")
+        assert mm.status_code == 200, mm.text
+        mm_data = mm.json()
+        assert mm_data["branches"] and "flowchart LR" in mm_data["mermaid"]
+        assert mm_data["obsidian_canvas"]["nodes"] and mm_data["obsidian_canvas"]["edges"]
+        assert "# " in mm_data["xmind_markdown"]
+
+        pod = client.post(
+            f"/api/study/courses/{wid}/audio-overview",
+            json={"focus": "§2 数集·确界原理", "style": "feynman_duo", "ui_language": "zh-CN"},
+            headers={"X-LLM-Mode": "offline"},
+        )
+        assert pod.status_code == 200, pod.text
+        pod_data = pod.json()["podcast"]
+        assert len(pod_data["turns"]) >= 6
+        assert any(t["role"] == "host_a" for t in pod_data["turns"])
+        assert any(t["role"] == "host_b" for t in pod_data["turns"])
+        assert "-->" in pod_data["srt_content"]
+
+        obs = client.get(f"/api/study/courses/{wid}/export/obsidian")
+        assert obs.status_code == 200, obs.text
+        obs_data = obs.json()
+        assert obs_data["file_count"] >= 6
+        zbytes = base64.b64decode(obs_data["zip_base64"])
+        with zipfile.ZipFile(io.BytesIO(zbytes), "r") as zf:
+            names = zf.namelist()
+            assert any(n.endswith("00_课程主页_MOC.md") for n in names)
+            assert any(n.endswith("00_课程知识全景.canvas") for n in names)
+            assert any("02_错题本/" in n for n in names)
+            assert any("04_考前音频播客/" in n for n in names)
+
+        notion = client.get(f"/api/study/courses/{wid}/export/notion")
+        assert notion.status_code == 200, notion.text
+        ndata = notion.json()
+        assert ndata["row_count"] >= 3 and ndata["csv_content"].startswith("\ufeff")
+        assert "课前预习盲区" in ndata["csv_content"]
+
+        ovl = client.post(
+            f"/api/study/courses/{wid}/export/overleaf",
+            json={"title": "确界原理笔记", "content": "# 确界原理\n设 $\\sup(A+B) = \\sup A + \\sup B$。"},
+        )
+        assert ovl.status_code == 200, ovl.text
+        assert r"\documentclass" in ovl.json()["latex"]
+        assert ovl.json()["overleaf_docs_url"] == "https://www.overleaf.com/docs"
+
+        pomo = client.post(
+            f"/api/study/courses/{wid}/focus-sessions",
+            json={"topic": "数学分析 确界原理", "minutes": 25, "mode": "pomodoro"},
+        )
+        assert pomo.status_code == 200, pomo.text
+        hm = pomo.json()["snapshot"]["focus_heatmap"]
+        assert hm["total_focus_minutes"] >= 25 and hm["active_streak_days"] >= 1 and len(hm["days"]) == 84
+
 
 def test_workbench_static_assets_and_js_syntax():
     with TestClient(create_app(db_path=":memory:")) as client:

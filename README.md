@@ -8,11 +8,11 @@
 
 [![Product Homepage](https://img.shields.io/badge/Live%20Homepage-pzy54154631--hub.github.io-1d4ed8?style=for-the-badge)](https://pzy54154631-hub.github.io/syllabusguard/)
 [![CI](https://img.shields.io/github/actions/workflow/status/pzy54154631-hub/syllabusguard/ci.yml?branch=main&label=CI&style=for-the-badge)](https://github.com/pzy54154631-hub/syllabusguard/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/pzy54154631-hub/syllabusguard?style=for-the-badge&color=0f766e)](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.0.0)
+[![Release](https://img.shields.io/github/v/release/pzy54154631-hub/syllabusguard?style=for-the-badge&color=0f766e)](https://github.com/pzy54154631-hub/syllabusguard/releases/latest)
 [![Tests](https://img.shields.io/badge/Tests-620%20Py%20%2B%2015%20JS-15803d?style=for-the-badge)](https://github.com/pzy54154631-hub/syllabusguard/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](./LICENSE)
 
-[**🌐 Interactive Product Homepage**](https://pzy54154631-hub.github.io/syllabusguard/) · [**🇨🇳 简体中文文档**](./README.zh-CN.md) · [**🇨🇳 国内专门版部署指南**](./README.cn-edition.md) · [**🚀 60s Quickstart**](#60-second-quickstart) · [**📦 Release v1.0.0**](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.0.0)
+[**🌐 Interactive Product Homepage**](https://pzy54154631-hub.github.io/syllabusguard/) · [**🇨🇳 简体中文文档**](./README.zh-CN.md) · [**🇨🇳 国内专门版部署指南**](./README.cn-edition.md) · [**🚀 60s Quickstart**](#60-second-quickstart) · [**📦 Release v1.1.0**](https://github.com/pzy54154631-hub/syllabusguard/releases/tag/v1.1.0)
 
 <br/>
 
@@ -26,16 +26,18 @@
 
 ### Visual Tour
 
-| 📖 Pre-Class Preview: Real Scanned Page + Interactive $\varepsilon$-$N$ Slider | 🔥 Exam Countdown Sprint + 1.0s Local XeLaTeX A4 PDF |
+| 📖 Pre-Class Preview: Real Scanned Page + Interactive $\varepsilon$-$N$ Slider | 🗺️ Study-Tool Ecosystem Hub (Obsidian / Anki / Notion / Overleaf + Mindmap) |
 | :---: | :---: |
-| ![Pre-Class Preview with Scanned Page Anchor and Interactive Epsilon-N Slider](./docs/screenshots/preclass-preview-math.png) | ![CN Edition Workbench and Local XeLaTeX A4 PDF Compilation](./docs/screenshots/cn-workbench-sprint-pdf.png) |
+| ![Pre-Class Preview with Scanned Page Anchor and Interactive Epsilon-N Slider](./docs/screenshots/preclass-preview-math.png) | ![Study-Tool Ecosystem Hub and Interactive Course Knowledge Mindmap](./docs/screenshots/ecosystem-hub-mindmap.png) |
 
 <details>
-<summary><b>📷 Click to expand Dark Mode: Two-Stage Photo → Clean LaTeX → Socratic Tutor</b></summary>
+<summary><b>🔥 More Live Screenshots: Exam Sprint 1.0s XeLaTeX A4 PDF &amp; Dark-Mode Photo → LaTeX Socratic Tutor</b></summary>
 
 <br/>
 
-![Photo to LaTeX Socratic Chat in Dark Mode](./docs/screenshots/photo-to-latex-socratic-chat.png)
+| 🔥 Exam Countdown Sprint + 1.0s Local XeLaTeX A4 PDF | 📷 Dark Mode Photo → Clean LaTeX → Socratic Tutor |
+| :---: | :---: |
+| ![CN Edition Workbench and Local XeLaTeX A4 PDF Compilation](./docs/screenshots/cn-workbench-sprint-pdf.png) | ![Photo to LaTeX Socratic Chat in Dark Mode](./docs/screenshots/photo-to-latex-socratic-chat.png) |
 
 </details>
 
@@ -117,6 +119,7 @@ syllabusguard serve --edition global --port 8000
 - **Snap-a-Photo Mistake Book + Ebbinghaus Curve (`📝 作业与考试错题`)**: Upload a mistake photo to strip scribble into clean LaTeX + root cause + rubric correction; tracks 1 / 3 / 7 / 14-day due reviews, exports printable A4 Mistake PDFs and Anki decks, and launches 1-click **🎯 Targeted Mistake Variant Quizzes**.
 - **Mock Quiz + Live Personal Learning Profile (`🧪 Mock 小测` & `👤 个人学习档案`)**: Generates MCQ + proof/derivation drills from uploaded notes & weak points; grading automatically logs missed items to the mistake book, archives feedback as searchable material, and updates your editable Personal Profile.
 - **Exam Countdown Sprint & A4 Printable Cheat Sheets (`✨ 智能学习笔记`)**: Combines all chapters, teacher notes, past Q&A, and due mistakes into a Day-by-Day countdown sprint plan + A4 formula/pitfall cheat sheet, exportable in 1 click to **A4 Chinese+Math PDF** or **Anki `.tsv`**.
+- **Study-Tool Ecosystem Hub & Audio Overview (`🗺️ 图谱与生态`)**: One-click export to **Obsidian Vault `.zip`** (with `[[wikilinks]]`, MOC homepage, Callout mistake cards & native **JSON Canvas `.canvas`**), **Notion / 语雀 `.csv`**, **XMind / Markmap `.md` & Mermaid `.mmd`**, **1-click Overleaf launch**, interactive clickable SVG Course Knowledge & Weakness Mindmap, **NotebookLM-style 2-Host Audio Overview Podcast** (with live dual-voice browser TTS playback + `.md`/`.srt` export), and **🍅 Pomodoro Timer + 12-Week Study Heatmap**.
 - **Multi-Provider Hub (`🔑 多 API 接口`)**: 2-step Vendor → Model cascading switcher supporting DeepSeek, Qwen, Zhipu GLM, Doubao/Ark, Kimi, SiliconFlow, Google Gemini, OpenAI, OpenRouter, Ollama, and custom OpenAI-compatible relays. Keys stay in browser `sessionStorage` or server env vars and are never written to disk or logs.
 
 ---

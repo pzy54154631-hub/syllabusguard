@@ -61,6 +61,7 @@
       tabHandwriting: "手写转 LaTeX",
       tabRecords: "作业与考试错题",
       tabNotes: "智能学习笔记",
+      tabEcosystem: "图谱与生态",
       apiHubBtn: "🔑 多 API 接口",
       modelOffline: "本地离线模式（不调 API）",
       memMaterials: "份资料已入上下文",
@@ -173,6 +174,7 @@
       tabHandwriting: "Handwriting→LaTeX",
       tabRecords: "HW & Exam Log",
       tabNotes: "Smart Study Notes",
+      tabEcosystem: "Map & Tools",
       apiHubBtn: "🔑 API Providers",
       modelOffline: "Offline Local Mode",
       memMaterials: "materials indexed",
@@ -272,6 +274,22 @@
     busyPreview: false,
     busyPreviewSubmit: false,
     lastPreviewResult: null,
+    mindmapData: null,
+    mindmapCourseId: null,
+    busyMindmap: false,
+    selectedMapNode: null,
+    activePodcastId: null,
+    podcastFocus: "",
+    podcastStyle: "feynman_duo",
+    busyPodcast: false,
+    podPlaying: false,
+    podSpeakIdx: -1,
+    podRate: 1.15,
+    pomoRunning: false,
+    pomoRemainingSec: 25 * 60,
+    pomoTotalMin: 25,
+    pomoTimerId: null,
+    busyPomoLog: false,
     activeQuizId: null,
     quizAnswers: {},
     lastQuizFeedback: null,
@@ -1011,6 +1029,23 @@
           text: T("deleteCourse"),
           onclick: handleDeleteCourse,
         }));
+        const mm = String(Math.floor(state.pomoRemainingSec / 60)).padStart(2, "0");
+        const ss = String(state.pomoRemainingSec % 60).padStart(2, "0");
+        leftControls.append(el("span", { class: "sw-pomo-pill" + (state.pomoRunning ? " running" : ""), id: "sw-pomo-pill" },
+          el("span", { id: "sw-pomo-clock", text: `🍅 ${mm}:${ss}` }),
+          el("button", {
+            class: "sw-btn small ghost", type: "button", id: "sw-pomo-toggle",
+            text: state.pomoRunning ? "暂停" : "专注",
+            onclick: togglePomodoroTimer,
+          }),
+          el("button", {
+            class: "sw-btn small ghost", type: "button", id: "sw-pomo-checkin",
+            disabled: state.busyPomoLog,
+            title: "记录一次专注打卡并点亮学习热力图",
+            text: "✓ 打卡",
+            onclick: () => logPomodoroCheckin(state.pomoTotalMin),
+          }),
+        ));
       }
     }
 
@@ -1566,6 +1601,12 @@
     state.prevCheckedQs = {};
     state.prevCustomQ = "";
     state.lastPreviewResult = null;
+    state.mindmapData = null;
+    state.mindmapCourseId = null;
+    state.selectedMapNode = null;
+    state.activePodcastId = null;
+    state.podcastFocus = "";
+    stopPodcastSpeech();
     state.quizAnswers = {};
     state.lastQuizFeedback = null;
     state.hwResult = null;
@@ -2895,6 +2936,13 @@
           text: "🃏 导出 Anki 闪卡",
           onclick: () => downloadAnkiDeck("all"),
         }),
+        el("button", {
+          class: "sw-btn small",
+          type: "button",
+          id: "sw-note-open-overleaf",
+          text: "🟢 在 Overleaf 打开",
+          onclick: () => openInOverleaf(current.title, current.markdown),
+        }),
         (state.localLatex && state.localLatex.tex_compiler_available) ? el("button", {
           class: "sw-btn small primary",
           type: "button",
@@ -3942,6 +3990,10 @@
             URL.revokeObjectURL(url);
           },
         }),
+        el("button", {
+          class: "sw-btn small", type: "button", id: "sw-hw-open-overleaf", text: "🟢 在 Overleaf 打开",
+          onclick: () => openInOverleaf(displayedStem, displayedLatex),
+        }),
       );
 
       if (caps.tex_compiler_available) {
@@ -4571,6 +4623,600 @@
     return body;
   }
 
+  // =========================================================================
+  // Study-Tool Ecosystem Hub: Obsidian (.zip+.canvas), Notion/Yuque (.csv),
+  // Overleaf direct launch, Interactive Mindmap, 2-Host Podcast & Pomodoro!
+  // =========================================================================
+
+  function downloadTextFile(filename, content, mime = "text/plain;charset=utf-8") {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = el("a", { href: url, download: filename });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  async function openInOverleaf(title, content) {
+    if (!state.activeId || !content) return;
+    try {
+      const res = await api(`/api/study/courses/${state.activeId}/export/overleaf`, {
+        body: { title: title || "SyllabusGuard_Notes", content },
+      });
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = res.overleaf_docs_url || "https://www.overleaf.com/docs";
+      form.target = "_blank";
+      form.style.display = "none";
+      const fSnip = document.createElement("textarea");
+      fSnip.name = "encoded_snip";
+      fSnip.value = encodeURIComponent(res.latex || "");
+      const fName = document.createElement("input");
+      fName.type = "hidden";
+      fName.name = "snip_name";
+      fName.value = res.filename || "notes.tex";
+      form.append(fSnip, fName);
+      document.body.append(form);
+      form.submit();
+      form.remove();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function downloadObsidianVault() {
+    if (!state.activeId) return;
+    const st = document.getElementById("sw-eco-status");
+    if (st) { st.className = "sw-status"; st.textContent = "正在打包 Obsidian 双链知识库与 .canvas 画布…"; }
+    try {
+      const res = await api(`/api/study/courses/${state.activeId}/export/obsidian`);
+      const bin = atob(res.zip_base64);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([arr], { type: "application/zip" }));
+      const a = el("a", { href: url, download: res.filename || "Obsidian_Vault.zip" });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      if (st) {
+        st.className = "sw-status ok";
+        st.textContent = `✅ 已导出 Obsidian 双链库 ${res.filename}（含 ${res.file_count} 个文件与原生 .canvas 空间导图，解压后在 Obsidian 打开文件夹即可！）`;
+      }
+      const dlg = el("dialog", { class: "modal", id: "sw-obsidian-modal", style: "max-width:min(680px,92vw);" },
+        el("div", { class: "modal-head" },
+          el("h2", { text: `🟣 已导出 Obsidian 双链知识库（${res.file_count} 个文件）` }),
+          el("button", { class: "sw-btn small", type: "button", text: "✕", onclick: () => { dlg.close(); dlg.remove(); } }),
+        ),
+        el("p", { style: "font-size:0.84rem;color:var(--ink-muted);margin:0 0 0.6rem;", text: "解压后用 Obsidian「打开本地仓库」，即可直接看到 00_课程主页_MOC.md 双链总览、00_课程知识全景.canvas 空间画布、课前预习、错题本 Callouts 与智能笔记！" }),
+        el("ul", { class: "sw-diff-list", style: "max-height:46vh;overflow-y:auto;" },
+          ...(res.files || []).slice(0, 24).map(f => el("li", { text: f })),
+        ),
+      );
+      document.body.append(dlg);
+      dlg.showModal();
+    } catch (err) {
+      if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+    }
+  }
+
+  async function downloadNotionBoard() {
+    if (!state.activeId) return;
+    const st = document.getElementById("sw-eco-status");
+    try {
+      const res = await api(`/api/study/courses/${state.activeId}/export/notion`);
+      downloadTextFile(res.filename || "Notion_Yuque_Board.csv", res.csv_content || "", "text/csv;charset=utf-8");
+      if (st) {
+        st.className = "sw-status ok";
+        st.textContent = `✅ 已导出 Notion / 语雀通用看板 ${res.filename}（共 ${res.row_count} 行，UTF-8 BOM 零乱码，直接导入 Notion Database 或语雀数据表！）`;
+      }
+    } catch (err) {
+      if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+    }
+  }
+
+  function togglePomodoroTimer() {
+    if (state.pomoRunning) {
+      state.pomoRunning = false;
+      if (state.pomoTimerId) { clearInterval(state.pomoTimerId); state.pomoTimerId = null; }
+      renderModeBar();
+      return;
+    }
+    state.pomoRunning = true;
+    state.pomoTimerId = setInterval(() => {
+      if (state.pomoRemainingSec > 0) {
+        state.pomoRemainingSec -= 1;
+        const clk = document.getElementById("sw-pomo-clock");
+        if (clk) {
+          const mm = String(Math.floor(state.pomoRemainingSec / 60)).padStart(2, "0");
+          const ss = String(state.pomoRemainingSec % 60).padStart(2, "0");
+          clk.textContent = `🍅 ${mm}:${ss}`;
+        }
+      } else {
+        clearInterval(state.pomoTimerId);
+        state.pomoTimerId = null;
+        state.pomoRunning = false;
+        state.pomoRemainingSec = state.pomoTotalMin * 60;
+        logPomodoroCheckin(state.pomoTotalMin);
+      }
+    }, 1000);
+    renderModeBar();
+  }
+
+  async function logPomodoroCheckin(minutes = 25, topic = "") {
+    if (!state.activeId || state.busyPomoLog) return;
+    state.busyPomoLog = true;
+    try {
+      const effTopic = topic || (state.snapshot && state.snapshot.course && state.snapshot.course.title) || "专注学习";
+      const res = await api(`/api/study/courses/${state.activeId}/focus-sessions`, {
+        body: { topic: effTopic, minutes: Number(minutes) || 25, mode: "pomodoro" },
+      });
+      state.busyPomoLog = false;
+      state.pomoRunning = false;
+      if (state.pomoTimerId) { clearInterval(state.pomoTimerId); state.pomoTimerId = null; }
+      state.pomoRemainingSec = state.pomoTotalMin * 60;
+      await refreshCourses(state.activeId, res.snapshot);
+      const st = document.getElementById("sw-eco-status");
+      if (st) { st.className = "sw-status ok"; st.textContent = `🍅 已记录 ${minutes} 分钟番茄专注打卡，学习热力图已点亮！`; }
+    } catch (err) {
+      state.busyPomoLog = false;
+      renderModeBar();
+    }
+  }
+
+  function stopPodcastSpeech() {
+    state.podPlaying = false;
+    state.podSpeakIdx = -1;
+    try {
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    } catch { /* ignore */ }
+  }
+
+  function playPodcastTurns(turns, startIdx = 0) {
+    if (!turns || !turns.length) return;
+    stopPodcastSpeech();
+    if (typeof window === "undefined" || !window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
+      const st = document.getElementById("sw-pod-status");
+      if (st) { st.className = "sw-status err"; st.textContent = "当前浏览器不支持语音合成，可直接阅读下方双人脚本或下载 .md/.srt。"; }
+      return;
+    }
+    state.podPlaying = true;
+    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+    const zhVoices = voices.filter(v => /zh|cmn|chinese/i.test(v.lang || v.name || ""));
+    const enVoices = voices.filter(v => /en/i.test(v.lang || ""));
+
+    function speakOne(idx) {
+      if (!state.podPlaying || idx >= turns.length) {
+        state.podPlaying = false;
+        state.podSpeakIdx = -1;
+        renderWorkbench();
+        return;
+      }
+      state.podSpeakIdx = idx;
+      renderWorkbench();
+      const t = turns[idx];
+      const text = t.spoken_text || t.text || "";
+      const utt = new SpeechSynthesisUtterance(text);
+      const isZh = /[\u4e00-\u9fff]/.test(text);
+      utt.lang = isZh ? "zh-CN" : "en-US";
+      utt.rate = state.podRate || 1.15;
+      utt.pitch = t.role === "host_a" ? 0.94 : 1.12;
+      const pool = isZh ? zhVoices : enVoices;
+      if (pool.length >= 2) utt.voice = t.role === "host_a" ? pool[0] : pool[1];
+      else if (pool.length === 1) utt.voice = pool[0];
+      utt.onend = () => { if (state.podPlaying) speakOne(idx + 1); };
+      utt.onerror = () => { if (state.podPlaying) speakOne(idx + 1); };
+      window.speechSynthesis.speak(utt);
+    }
+    speakOne(startIdx);
+  }
+
+  async function ensureMindmapLoaded(force = false) {
+    if (!state.activeId) return;
+    if (!force && state.mindmapData && state.mindmapCourseId === state.activeId) return;
+    if (state.busyMindmap) return;
+    state.busyMindmap = true;
+    try {
+      const data = await api(`/api/study/courses/${state.activeId}/mindmap`);
+      state.mindmapData = data;
+      state.mindmapCourseId = state.activeId;
+    } catch { /* ignore */ }
+    state.busyMindmap = false;
+    if (state.activeTab === "ecosystem") renderWorkbench();
+  }
+
+  function renderInteractiveMindmapSvg(mm) {
+    const branches = (mm && mm.branches) || [];
+    const NS = "http://www.w3.org/2000/svg";
+    const rowH = 56;
+    const totalH = Math.max(210, branches.length * rowH + 34);
+    const W = 780;
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${totalH}`);
+    svg.setAttribute("class", "sw-mm-svg");
+    svg.setAttribute("id", "sw-mm-svg");
+
+    const addSvg = (tag, attrs, textVal = null) => {
+      const node = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, String(v));
+      if (textVal !== null) node.textContent = textVal;
+      return node;
+    };
+
+    const statusColors = {
+      weak: { fill: "#fef2f2", stroke: "#dc2626", text: "#991b1b" },
+      reviewing: { fill: "#fffbeb", stroke: "#d97706", text: "#92400e" },
+      mastered: { fill: "#f0fdf4", stroke: "#16a34a", text: "#166534" },
+      neutral: { fill: "#eff6ff", stroke: "#2563eb", text: "#1e3a8a" },
+    };
+
+    const rootY = Math.round(totalH / 2) - 24;
+    const rootX = 14, rootW = 165, rootH = 48;
+
+    // Draw edges & branch + leaf nodes
+    branches.forEach((br, idx) => {
+      const by = 18 + idx * rowH;
+      const bx = 225, bw = 228, bh = 38;
+      const col = statusColors[br.status] || statusColors.neutral;
+
+      // Curved Bezier edge Root -> Branch
+      const x1 = rootX + rootW, y1 = rootY + rootH / 2;
+      const x2 = bx, y2 = by + bh / 2;
+      const mx = (x1 + x2) / 2;
+      svg.append(addSvg("path", {
+        d: `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`,
+        fill: "none", stroke: col.stroke, "stroke-width": 1.8, opacity: "0.7",
+      }));
+
+      // Branch clickable group
+      const bg = addSvg("g", { class: "sw-mm-node", "data-node-id": br.id });
+      const isSel = state.selectedMapNode && state.selectedMapNode.id === br.id;
+      bg.append(addSvg("rect", {
+        x: bx, y: by, width: bw, height: bh, rx: 8,
+        fill: col.fill, stroke: col.stroke, "stroke-width": isSel ? 2.8 : 1.5,
+      }));
+      const brLabel = (br.label || "").length > 18 ? (br.label || "").slice(0, 17) + "…" : (br.label || "");
+      bg.append(addSvg("text", { x: bx + 10, y: by + 23, fill: col.text, "font-size": "12", "font-weight": "700" }, brLabel));
+      bg.onclick = () => {
+        state.selectedMapNode = {
+          id: br.id, label: br.full_title || br.label, status: br.status,
+          detail: br.page_span ? `章节范围：${br.page_span}` : "点击下方按钮一键发起专项预习/抽考/Mock",
+          action_topic: br.action_topic || br.label, material_id: br.material_id || "",
+        };
+        renderWorkbench();
+      };
+      svg.append(bg);
+
+      // Up to 2 compact child pills on the right
+      const kids = (br.children || []).slice(0, 2);
+      kids.forEach((ch, j) => {
+        const kx = 486 + j * 144, kw = 136, kh = 30, ky = by + 4;
+        const kcol = statusColors[ch.status] || statusColors.neutral;
+        if (j === 0) {
+          svg.append(addSvg("line", {
+            x1: bx + bw, y1: by + bh / 2, x2: kx, y2: ky + kh / 2,
+            stroke: kcol.stroke, "stroke-width": 1.3, opacity: "0.65",
+          }));
+        } else {
+          svg.append(addSvg("line", {
+            x1: kx - 8, y1: ky + kh / 2, x2: kx, y2: ky + kh / 2,
+            stroke: kcol.stroke, "stroke-width": 1.2, opacity: "0.6",
+          }));
+        }
+        const kg = addSvg("g", { class: "sw-mm-node", "data-node-id": ch.id });
+        const kSel = state.selectedMapNode && state.selectedMapNode.id === ch.id;
+        kg.append(addSvg("rect", {
+          x: kx, y: ky, width: kw, height: kh, rx: 6,
+          fill: kcol.fill, stroke: kcol.stroke, "stroke-width": kSel ? 2.6 : 1.2,
+        }));
+        const kTxt = (ch.label || "").length > 11 ? (ch.label || "").slice(0, 10) + "…" : (ch.label || "");
+        kg.append(addSvg("text", { x: kx + 8, y: ky + 19, fill: kcol.text, "font-size": "11", "font-weight": "600" }, kTxt));
+        kg.onclick = () => {
+          state.selectedMapNode = {
+            id: ch.id, label: ch.label, status: ch.status,
+            detail: ch.detail || "", action_topic: ch.action_topic || ch.label,
+            material_id: br.material_id || "",
+          };
+          renderWorkbench();
+        };
+        svg.append(kg);
+      });
+    });
+
+    // Root node on the left
+    const rg = addSvg("g", { class: "sw-mm-node" });
+    rg.append(addSvg("rect", {
+      x: rootX, y: rootY, width: rootW, height: rootH, rx: 10,
+      fill: "#1e3a8a", stroke: "#1d4ed8", "stroke-width": 2,
+    }));
+    const rTitle = (mm.course_title || "Course").length > 11 ? (mm.course_title || "").slice(0, 10) + "…" : (mm.course_title || "Course");
+    rg.append(addSvg("text", { x: rootX + 12, y: rootY + 22, fill: "#ffffff", "font-size": "12.5", "font-weight": "800" }, rTitle));
+    const st = (mm.root && mm.root.stats) || {};
+    rg.append(addSvg("text", { x: rootX + 12, y: rootY + 38, fill: "#bfdbfe", "font-size": "10" }, `资料${st.materials || 0} · 盲区${st.weak || 0} · 攻克${st.mastered || 0}`));
+    svg.append(rg);
+
+    return svg;
+  }
+
+  function buildEcosystemTab() {
+    const snap = state.snapshot;
+    const body = el("div", { class: "sw-panel-body" });
+    const statusLine = el("p", { class: "sw-status", id: "sw-eco-status" });
+
+    if (!state.mindmapData || state.mindmapCourseId !== state.activeId) {
+      ensureMindmapLoaded(false);
+    }
+
+    // 1. Cross-Tool Ecosystem Export & Integration Hub (6 cards!)
+    const firstNote = (snap.notes || [])[0] || null;
+    const ecoGrid = el("div", { class: "sw-eco-grid", id: "sw-eco-grid" },
+      el("div", { class: "sw-eco-card" },
+        el("div", {}, el("strong", { text: "🟣 Obsidian 双链库 + Canvas" }), el("p", { text: "一键打包 MOC 主页、[[双链]]、错题 Callouts 与原生 .canvas 空间导图 (.zip)" })),
+        el("button", { class: "sw-btn small primary", type: "button", id: "sw-eco-obsidian", text: "📦 导出 Obsidian Vault (.zip)", onclick: downloadObsidianVault }),
+      ),
+      el("div", { class: "sw-eco-card" },
+        el("div", {}, el("strong", { text: "🃏 Anki 原生公式闪卡" }), el("p", { text: "自动转为 Anki MathJax \\(...\\) 格式 UTF-8 TSV，直接导入 FSRS 刷卡" })),
+        el("button", { class: "sw-btn small", type: "button", id: "sw-eco-anki", text: "🃏 导出 Anki 闪卡 (.tsv)", onclick: () => downloadAnkiDeck("all") }),
+      ),
+      el("div", { class: "sw-eco-card" },
+        el("div", {}, el("strong", { text: "📊 Notion / 语雀通关看板" }), el("p", { text: "导出含预习盲区、到期错题、优先级的 UTF-8 BOM CSV 数据表" })),
+        el("button", { class: "sw-btn small", type: "button", id: "sw-eco-notion", text: "📊 导出 Notion/语雀 (.csv)", onclick: downloadNotionBoard }),
+      ),
+      el("div", { class: "sw-eco-card" },
+        el("div", {}, el("strong", { text: "🗺️ XMind / Markmap 导图" }), el("p", { text: "导出标准 Markdown 大纲与 Mermaid 代码，直入 XMind/Typora/MarginNote" })),
+        el("div", { style: "display:flex;gap:0.35rem;flex-wrap:wrap;" },
+          el("button", {
+            class: "sw-btn small", type: "button", id: "sw-eco-xmind", text: "📥 XMind .md",
+            onclick: () => {
+              if (!state.mindmapData) return;
+              downloadTextFile(`${snap.course.title.replace(/[^\w\u4e00-\u9fff-]+/g, "_")}_XMind导图.md`, state.mindmapData.xmind_markdown, "text/markdown;charset=utf-8");
+              statusLine.className = "sw-status ok"; statusLine.textContent = "✅ 已下载 XMind / Markmap 兼容导图大纲 (.md)";
+            },
+          }),
+          el("button", {
+            class: "sw-btn small", type: "button", id: "sw-eco-mermaid", text: "📥 Mermaid",
+            onclick: () => {
+              if (!state.mindmapData) return;
+              downloadTextFile(`${snap.course.title.replace(/[^\w\u4e00-\u9fff-]+/g, "_")}_Mindmap.mmd`, state.mindmapData.mermaid, "text/plain;charset=utf-8");
+              statusLine.className = "sw-status ok"; statusLine.textContent = "✅ 已下载 Mermaid 流程图源码 (.mmd)";
+            },
+          }),
+        ),
+      ),
+      el("div", { class: "sw-eco-card" },
+        el("div", {}, el("strong", { text: "🟢 Overleaf 一键协作排版" }), el("p", { text: "将最新智能笔记 / 手写转写 LaTeX 零复制直传 Overleaf 浏览器编辑" })),
+        el("button", {
+          class: "sw-btn small", type: "button", id: "sw-eco-overleaf", text: "🚀 在 Overleaf 打开最新笔记",
+          onclick: () => {
+            const content = (state.hwResult && state.hwResult.latex)
+              || (firstNote && firstNote.markdown)
+              || (state.mindmapData && state.mindmapData.xmind_markdown)
+              || `# ${snap.course.title}\n\n课程整理中`;
+            const title = (firstNote && firstNote.title) || snap.course.title;
+            openInOverleaf(title, content);
+          },
+        }),
+      ),
+      el("div", { class: "sw-eco-card" },
+        el("div", {}, el("strong", { text: "🤖 Claude Code / Cursor MCP" }), el("p", { text: "支持标准 stdio MCP 服务，让外部 AI 编码工具直连你的课程上下文" })),
+        el("button", {
+          class: "sw-btn small", type: "button", id: "sw-eco-mcp-copy", text: "📋 复制 MCP 启动命令",
+          onclick: async () => {
+            try {
+              await navigator.clipboard.writeText("python -m syllabusguard.mcp_server");
+              statusLine.className = "sw-status ok"; statusLine.textContent = "✅ 已复制 MCP 命令：python -m syllabusguard.mcp_server";
+            } catch { /* ignore */ }
+          },
+        }),
+      ),
+    );
+    body.append(
+      el("div", { style: "font-weight:700;font-size:0.94rem;margin-bottom:0.5rem;" }, "🔌 跨学习工具生态一键互联（Obsidian · Anki · Notion/语雀 · XMind · Overleaf · MCP）"),
+      ecoGrid,
+      statusLine,
+    );
+
+    // 2. Interactive Course Knowledge & Weakness Mindmap (MarginNote / XMind style!)
+    const mmCard = el("div", { class: "sw-prev-card", id: "sw-mindmap-card" },
+      el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.4rem;margin-bottom:0.55rem;" },
+        el("h3", { style: "margin:0;", text: "🗺️ 交互式课程知识图谱 & 薄弱点热力图（点击任意节点一键预习 / 抽考 / Mock）" }),
+        el("div", { style: "display:flex;gap:0.3rem;align-items:center;font-size:0.75rem;" },
+          el("span", { class: "sw-tag open", text: "🔴 薄弱/盲区" }),
+          el("span", { class: "sw-tag reviewing", text: "🟡 预习中" }),
+          el("span", { class: "sw-tag mastered", text: "🟢 已攻克" }),
+          el("button", { class: "sw-btn small ghost", type: "button", text: "↻ 刷新", onclick: () => ensureMindmapLoaded(true) }),
+        ),
+      ),
+    );
+    if (state.mindmapData && state.mindmapCourseId === state.activeId) {
+      mmCard.append(el("div", { class: "sw-mm-wrap" }, renderInteractiveMindmapSvg(state.mindmapData)));
+      if (state.selectedMapNode) {
+        const sn = state.selectedMapNode;
+        mmCard.append(el("div", { class: "sw-mm-action", id: "sw-mm-action-bar" },
+          el("div", {},
+            el("strong", { text: `📌 已选中节点：${sn.label}` }),
+            sn.detail ? el("div", { style: "font-size:0.78rem;color:var(--ink-muted);margin-top:0.15rem;", text: sn.detail }) : null,
+          ),
+          el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;" },
+            el("button", {
+              class: "sw-btn small primary", type: "button", id: "sw-mm-act-chat", text: "💬 苏格拉底抽考此考点",
+              onclick: () => {
+                state.chatDraft = `请针对知识图谱里的「${sn.action_topic}」对我做一次苏格拉底深度追问，先检查我对核心定义与反例的掌握！`;
+                state.activeTab = "chat";
+                renderWorkbench();
+              },
+            }),
+            el("button", {
+              class: "sw-btn small", type: "button", id: "sw-mm-act-preview", text: "📖 课前预习此节",
+              onclick: () => {
+                state.prevTopic = sn.action_topic;
+                if (sn.material_id) state.prevMatId = sn.material_id;
+                state.activeTab = "preview";
+                renderWorkbench();
+              },
+            }),
+            el("button", {
+              class: "sw-btn small", type: "button", id: "sw-mm-act-quiz", text: "🧪 去出 Mock 小测",
+              onclick: () => { state.activeTab = "quiz"; renderWorkbench(); },
+            }),
+          ),
+        ));
+      }
+    } else {
+      mmCard.append(el("p", { class: "sw-status", text: "正在构建课程知识图谱…" }));
+    }
+    body.append(mmCard);
+
+    // 3. NotebookLM-Style 2-Host Audio Overview Podcast!
+    const podcasts = snap.podcasts || [];
+    const podStatus = el("p", { class: "sw-status", id: "sw-pod-status" });
+    const podFocusIn = el("input", {
+      class: "sw-input", id: "sw-pod-focus", style: "flex:1;min-width:190px;",
+      value: state.podcastFocus,
+      placeholder: "播客串讲主题（留空则自动聚焦最新课前预习盲区与到期错题）…",
+      oninput: (e) => { state.podcastFocus = e.target.value; },
+    });
+    const podStyleSel = el("select", {
+      class: "sw-select", id: "sw-pod-style", style: "width:auto;",
+      onchange: (e) => { state.podcastStyle = e.target.value; },
+    },
+      el("option", { value: "feynman_duo", text: "🎙️ 费曼双人串讲（教授×同学）", selected: state.podcastStyle === "feynman_duo" }),
+      el("option", { value: "exam_cram", text: "🔥 考前高频踩坑速听", selected: state.podcastStyle === "exam_cram" }),
+      el("option", { value: "socratic_debate", text: "⚡ 苏格拉底反例辩论", selected: state.podcastStyle === "socratic_debate" }),
+    );
+    const podGenBtn = el("button", {
+      class: "sw-btn primary", type: "button", id: "sw-pod-gen",
+      disabled: state.busyPodcast,
+      text: state.busyPodcast ? "正在录制双人考前播客…" : "🎧 生成双人考前音频播客",
+      onclick: async () => {
+        state.busyPodcast = true;
+        renderWorkbench();
+        try {
+          const res = await api(`/api/study/courses/${state.activeId}/audio-overview`, {
+            body: {
+              focus: state.podcastFocus.trim() || undefined,
+              style: state.podcastStyle,
+              ui_language: state.lang,
+              ...selectedModelFields(),
+            },
+          });
+          state.busyPodcast = false;
+          state.activePodcastId = res.podcast.podcast_id;
+          await refreshCourses(state.activeId, res.snapshot);
+        } catch (err) {
+          state.busyPodcast = false;
+          renderWorkbench();
+          const st = document.getElementById("sw-pod-status");
+          if (st) { st.className = "sw-status err"; st.textContent = err.message; }
+        }
+      },
+    });
+
+    const podCard = el("div", { class: "sw-prev-card", id: "sw-podcast-card" },
+      el("h3", { text: "🎧 NotebookLM 式双人考前音频播客（通勤 / 散步 / 睡前磨耳朵 · 浏览器原生双音色免费播放）" }),
+      el("div", { class: "sw-note-toolbar", style: "margin-bottom:0.4rem;" }, podFocusIn, podStyleSel, podGenBtn),
+      podStatus,
+    );
+
+    if (podcasts.length) {
+      if (!podcasts.some(p => p.podcast_id === state.activePodcastId)) {
+        state.activePodcastId = podcasts[0].podcast_id;
+      }
+      const pPicker = el("div", { class: "sw-note-picker" });
+      for (const pd of podcasts) {
+        pPicker.append(el("button", {
+          type: "button",
+          class: "sw-pill" + (pd.podcast_id === state.activePodcastId ? " active" : ""),
+          text: `${pd.title} (~${pd.duration_min}m)`,
+          onclick: () => { stopPodcastSpeech(); state.activePodcastId = pd.podcast_id; renderWorkbench(); },
+        }));
+      }
+      podCard.append(pPicker);
+
+      const curPod = podcasts.find(p => p.podcast_id === state.activePodcastId) || podcasts[0];
+      const turns = curPod.turns || [];
+      const rateSel = el("select", {
+        class: "sw-select", style: "width:auto;",
+        onchange: (e) => { state.podRate = Number(e.target.value) || 1.15; },
+      },
+        ...[1.0, 1.15, 1.35, 1.6, 2.0].map(r => el("option", { value: String(r), text: `${r}x 倍速`, selected: Math.abs(state.podRate - r) < 0.01 })),
+      );
+      const playerBar = el("div", { class: "sw-pod-player", id: "sw-pod-player" },
+        el("button", {
+          class: "sw-btn small primary", type: "button", id: "sw-pod-play",
+          text: state.podPlaying ? "⏹ 停止朗读" : "▶ 播放双人播客",
+          onclick: () => {
+            if (state.podPlaying) { stopPodcastSpeech(); renderWorkbench(); }
+            else { playPodcastTurns(turns, 0); }
+          },
+        }),
+        rateSel,
+        el("span", { class: "sw-tag muted", text: `${curPod.generated_by} · ${turns.length} 轮对谈 · 约 ${curPod.duration_min} 分钟` }),
+        el("button", {
+          class: "sw-btn small", type: "button", text: "📥 下载脚本 .md",
+          onclick: () => {
+            const md = `# ${curPod.title}\n\n` + turns.map(t => `**${t.speaker}**：${t.text}`).join("\n\n") + "\n";
+            downloadTextFile(`${curPod.title.replace(/[^\w\u4e00-\u9fff-]+/g, "_")}.md`, md, "text/markdown;charset=utf-8");
+          },
+        }),
+        el("button", {
+          class: "sw-btn danger", type: "button", style: "margin-left:auto;", text: T("del"),
+          onclick: async () => {
+            stopPodcastSpeech();
+            const res = await api(`/api/study/courses/${state.activeId}/audio-overview/${curPod.podcast_id}`, { method: "DELETE" });
+            state.activePodcastId = null;
+            await refreshCourses(state.activeId, res.snapshot);
+          },
+        }),
+      );
+      const turnsWrap = el("div", { class: "sw-pod-turns", id: "sw-pod-turns" });
+      turns.forEach((t, idx) => {
+        const isNow = state.podPlaying && state.podSpeakIdx === idx;
+        turnsWrap.append(el("div", {
+          class: `sw-pod-turn ${t.role || "host_a"}${isNow ? " speaking" : ""}`,
+          onclick: () => playPodcastTurns(turns, idx),
+          title: "点击从这一轮开始播放",
+          style: "cursor:pointer;",
+        },
+          el("strong", { style: "color:var(--accent);margin-right:0.4rem;", text: `${t.role === "host_a" ? "👨‍🏫" : "🧑‍🎓"} ${t.speaker}：` }),
+          renderInline(t.text || ""),
+        ));
+      });
+      podCard.append(playerBar, turnsWrap);
+    } else {
+      podCard.append(el("p", { style: "font-size:0.83rem;color:var(--ink-muted);margin:0.35rem 0 0;", text: "点击上方按钮，自动把你的教材章节、预习盲区和错题编成一段 3-4 分钟的双人对话播客，支持浏览器零流量双音色倍速朗读！" }));
+    }
+    body.append(podCard);
+
+    // 4. 12-Week Study Activity & Pomodoro Focus Heatmap!
+    const hm = snap.focus_heatmap || { total_focus_minutes: 0, total_focus_sessions: 0, active_streak_days: 0, days: [], recent_sessions: [] };
+    const hmGrid = el("div", { class: "sw-hm-grid", id: "sw-hm-grid" });
+    for (const d of (hm.days || [])) {
+      hmGrid.append(el("div", {
+        class: `sw-hm-cell l${d.level || 0}`,
+        title: `${d.day} · 专注 ${d.minutes || 0} 分钟 · 学习互动 ${d.events || 0} 次`,
+      }));
+    }
+    const hmCard = el("div", { class: "sw-prev-card", id: "sw-heatmap-card" },
+      el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.45rem;margin-bottom:0.45rem;" },
+        el("h3", { style: "margin:0;", text: "🍅 12 周学习打卡热力图 & 番茄钟专注统计" }),
+        el("div", { style: "display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;" },
+          el("span", { class: "sw-tag mastered", text: `🔥 连续活跃 ${hm.active_streak_days || 0} 天` }),
+          el("span", { class: "sw-tag", text: `⏱️ 累计专注 ${hm.total_focus_minutes || 0} 分钟 (${hm.total_focus_sessions || 0} 个番茄)` }),
+          el("button", {
+            class: "sw-btn small primary", type: "button", id: "sw-eco-log-pomo",
+            disabled: state.busyPomoLog,
+            text: "🍅 记录 25 分钟专注打卡",
+            onclick: () => logPomodoroCheckin(25),
+          }),
+        ),
+      ),
+      hmGrid,
+    );
+    body.append(hmCard);
+
+    return body;
+  }
+
   function buildMainWorkspace() {
     const snap = state.snapshot;
     const summary = snap.summary;
@@ -4584,6 +5230,7 @@
       ["records", "📝", "tabRecords", summary.mistakes_open],
       ["quiz", "🧪", "tabQuiz", summary.quizzes_count || 0],
       ["notes", "✨", "tabNotes", summary.notes_count],
+      ["ecosystem", "🗺️", "tabEcosystem", summary.podcasts_count || 0],
       ["profile", "👤", "tabProfile", summary.weak_points_count || 0],
     ]) {
       tabs.append(el("button", {
@@ -4603,6 +5250,7 @@
     else if (state.activeTab === "profile") card.append(buildProfileTab());
     else if (state.activeTab === "handwriting") card.append(buildHandwritingTab());
     else if (state.activeTab === "records") card.append(buildRecordsTab());
+    else if (state.activeTab === "ecosystem") card.append(buildEcosystemTab());
     else card.append(buildNotesTab());
 
     return card;
